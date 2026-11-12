@@ -252,6 +252,17 @@ def patches():
     ch,lh_=asm(hm,0x8004f878); assert ch[-1][0]<0x8004f8a0
     P+=[('/SCES_009.92',a_,0,w) for a_,w in ch]; la['hm']=lh_['hm']
     P+=[('/MODE_SEL.BIN',0x8005b81c,0x08016e16,(2<<26)|((la['hm']>>2)&0x3ffffff))]
+    # TV hint of the mode select screen: its 3rd slot (GHOST L2+X, never shown) is shown like HARD on Competition,
+    # with the label 'H+M L1+R1+X' (HM_LABEL, drawn in /TITLE/MODE_SEL.FBD by apply())
+    P+=[('/MODE_SEL.BIN',0x800647dc,0x08019208,0x080191f9)]
+    # in-game progress page (progress.py): SELECT held on the mode select screen. MODE_SEL grows by the page's code
+    # (rest of its last sector): its heap now starts after it (exe table of overlay heap starts, entry 1)
+    import progress as _pg
+    _o,_b,_h=_pg.block()
+    P+=[('/MODE_SEL.BIN',_pg.HOOK,_pg.HOOK_OLD,_h),('/SCES_009.92',0x800100b4,0x800832c8,_pg.LIMIT)]
+    # Free Style lift (lift.py): the finish counts as usual, no celebration / replay, straight to ranking -> RETRY
+    import lift as _lf
+    P+=_lf.patches()
     P+=[('/SCES_009.92',a,0,w) for a,w in ca]
     assert la['rm']==RM,hex(la['rm'])
     # mdf: flip wrapper (separate small cave): effective delta = a0 ? -s7 : s7, modulated, written back to s7
@@ -446,6 +457,32 @@ def layout(im,blobs):
     a=blob('snow',blobs[1],a,loaddir)
     a=blob('gray',blobs[0],tail,65795)
     return pos
+# 'H+M L1+R1+X' label for the TV hint: glyphs of the HARD and MIRROR hints copied over the unused GHOST hint.
+# 4-bit image of MODE_SEL.FBD (20-byte header, 512 halfwords wide = VRAM x 512..1023); the hints are in the texture
+# page (704,256), at u 0x50, v 0x60 (HARD) / 0x78 (MIRROR) / 0x90 (GHOST), 80x24 pixels, transparent index 12.
+_PX0=(704-512)*4+0x50
+def _hm_blits():
+    H,M=256+0x60,256+0x78; parts=[(H,8,15),(H,51,58),(M,5,13),None,(H,40,58),(M,40,50),(H,51,58),(H,59,75)]
+    out=[]; x=2
+    for p in parts:
+        if p is None: x+=2; continue
+        sy,a,b=p; out.append([_PX0+a,sy,b-a,24,_PX0+x,256+0x90]); x+=b-a
+    return out
+HM_LABEL=['px4','/TITLE/MODE_SEL.FBD',20,512,[_PX0,256+0x90,80,24,12],12,_hm_blits()]
+def px4(d,op):
+    """['px4', file, header, width (halfwords), [x,y,w,h,fill] cleared first, transparent index, [[sx,sy,w,h,dx,dy]...]]:
+    copies the non-transparent 4-bit pixels of rectangles of the original image (d is modified in place)"""
+    _,_,hdr,W,(cx,cy,cw,ch,fill),tr,blits=op
+    import numpy as _n
+    img=_n.frombuffer(bytes(d[hdr:hdr+W*2*512]),'<u2').reshape(-1,W)
+    pix=_n.zeros((img.shape[0],W*4),_n.uint8)
+    for k in range(4): pix[:,k::4]=(img>>(4*k))&15
+    src=pix.copy(); pix[cy:cy+ch,cx:cx+cw]=fill
+    for sx,sy,w,h,dx,dy in blits:
+        g=src[sy:sy+h,sx:sx+w]; m=g!=tr; pix[dy:dy+h,dx:dx+w][m]=g[m]
+    o=_n.zeros(img.shape,_n.uint16)
+    for k in range(4): o|=(pix[:,k::4].astype(_n.uint16)&15)<<(4*k)
+    d[hdr:hdr+o.size*2]=o.tobytes()
 def apply(src,dst,verbose=True):
     im=Img(src,dst)
     blobs=bundles()
@@ -459,6 +496,7 @@ def apply(src,dst,verbose=True):
         assert old is None or cur==old,(p,hex(a),hex(cur),hex(old))
         d[o:o+4]=struct.pack('<I',new)
     # Boss <-> Jicchi identities (player Boss = rider 4 is shown as BOSS; the CPU rider 7 becomes Jicchi)
+    px4(get(HM_LABEL[1]),HM_LABEL)
     e=get('/DATA/CHR/ENEMY1.FBD'); e[:]=swap_boss_jicchi(e)
     for f in ['/SBC1.BIN','/SBC2.BIN','/OMT.BIN','/COMB.BIN']:
         d=get(f); nd,ok=swap_name_plates(d); assert ok,f; d[:]=nd
@@ -490,6 +528,15 @@ def apply(src,dst,verbose=True):
     slba,ssz,_=im.files['/MOVIE/SBCMOVE.STR']; sn=ssz//2048; mlba=slba+sn-nms
     im.set_record('/MOVIE/SBCMOVE.STR',size=(sn-nms)*2048)
     write_blob(im,mlba,bytes(ms)); im.set_record('/MAIN_SEL.BIN',lba=mlba,size=len(ms)); del files['/MAIN_SEL.BIN']
+    # progress page code at the end of MODE_SEL (same sectors, larger size)
+    import progress as _pg
+    m2=get('/MODE_SEL.BIN'); assert _pg.ORG==OVL+len(m2); org_,blob_,_=_pg.block(); m2+=blob_
+    n2=(len(m2)+2047)//2048
+    if n2>(im.files['/MODE_SEL.BIN'][1]+2047)//2048:     # one more sector: moves to the end of the credits movie (cut)
+        slba,ssz,_=im.files['/MOVIE/STAFFE.STR']; sn=ssz//2048; mlba=slba+sn-n2
+        im.set_record('/MOVIE/STAFFE.STR',size=(sn-n2)*2048)
+        write_blob(im,mlba,bytes(m2)); im.set_record('/MODE_SEL.BIN',lba=mlba,size=len(m2)); del files['/MODE_SEL.BIN']
+    else: im.set_record('/MODE_SEL.BIN',size=len(m2))
     for p,d in files.items():
         lba,size,_=im.files[p]; assert len(d)==size; im.write_user(lba,0,bytes(d))
     im.f.close()
