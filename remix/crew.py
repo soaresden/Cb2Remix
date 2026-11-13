@@ -85,16 +85,17 @@ EXE_BASE = 0x8000F800; OVL = 0x8005AEA8; G_FILES = 0x800583E8
 # dead functions of the exe (never called, no pointer to them anywhere); 0x8001E630..0x8001E7C4: mod news
 CAVES = [(0x80013940, 0x80013A34), (0x800169B4, 0x80016AB0), (0x800238E0, 0x80023998),
          (0x80029AE0, 0x80029B7C), (0x80021DA0, 0x80021E38), (0x80022B70, 0x80022C08), (0x80021BB0, 0x80021C38),
-         (0x8001829C, 0x80018320), (0x8001FA0C, 0x8001FA98),   # (0x800280B8, 0x8002E7D0: mod rear)
-         (0x800404E4, 0x80040640), (0x8003EAC4, 0x8003EB80), (0x800123C8, 0x80012448), (0x8001B69C, 0x8001B718),
+         (0x8001FA0C, 0x8001FA98),   # (0x800280B8, 0x8002E7D0: mod rear)
+         (0x800404E4, 0x80040640), (0x8001B69C, 0x8001B718),
          (0x8002DE10, 0x8002DE88), (0x8002E96C, 0x8002EA10), (0x80027E9C, 0x80027F04), (0x8002C49C, 0x8002C504),
          (0x800290C8, 0x80029128), (0x8003F028, 0x8003F088), (0x800439C4, 0x80043A24),
          (0x80017BF8, 0x80017C9C), (0x8002043C, 0x8002050C), (0x80021A88, 0x80021B28), (0x800312C4, 0x80031374), (0x80028078, 0x800280B8),
          # v26 (2 players): small unreferenced functions, checked against every jump, branch and pointer of every file
+         # (0x80031180, 0x8003BD98, 0x80040AA4, 0x8001829C, 0x8003EAC4, 0x800123C8: mod options)
          (0x80013BA0, 0x80013BD0), (0x80020288, 0x800202C4), (0x80020394, 0x800203BC), (0x80028D78, 0x80028DB4), (0x80028E18, 0x80028E40),
          (0x80029194, 0x800291CC), (0x8002A62C, 0x8002A694), (0x8002A798, 0x8002A7C4), (0x8002E6A4, 0x8002E6D0), (0x8002E79C, 0x8002E7D0),
-         (0x80031180, 0x8003120C), (0x80031230, 0x80031280), (0x8003BD98, 0x8003BE10), (0x8003C0A4, 0x8003C108), (0x8003C138, 0x8003C168),
-         (0x8003EFEC, 0x8003F028), (0x80040AA4, 0x80040B0C), (0x800435B4, 0x80043604)]
+         (0x80031230, 0x80031280), (0x8003C0A4, 0x8003C108), (0x8003C138, 0x8003C168),
+         (0x8003EFEC, 0x8003F028), (0x800435B4, 0x80043604)]
 DATA2 = 0x8003EE98; DATA2_END = 0x8003EF00             # menu models: file entries, rectangles, state
 ENT2, IDX2, RCOL, RCLUT, PENDING, DUMMY = (DATA2 + o for o in (0, 0x18, 0x20, 0x38, 0x50, 0x54))
 MENU_SHOWN = 0x4D575253                                 # 'SRWM' + k in MENU_SAVE: alias k's texture is in VRAM
@@ -105,6 +106,7 @@ CDMODE = 0x80013C94       # CdControl(CdlSetmode, 0xA0): data reading, as the ga
 DATA = 0x8001FBC4; DATA_END = 0x8001FCA8
 ALIASV, ACUR, AB, ASTP, BASEV, MODESV, IDX, STATS, PARAMS, ENT, VPITCH = (DATA + o for o in (0, 4, 8, 0xC, 0x10, 0x14, 0x18, 0x24, 0x48, 0x7C, 0xAC))
 ENT3, IDX3, ALIAS2 = DATA + 0xB4, DATA + 0xCC, DATA + 0xD4   # 2 players: player 2's models (files, indices), player 2's alias
+TEN = DATA + 0xD8; MAX_FLAG = 0x8002957C                        # a stat of 10 (MAX on the WEAR screen); mod max's on/off flag
 # voices: the base rider's, played higher or lower (SPU pitch, 0x5CE = the game's own): Jicchi -1.5, Nick -4, Kelly +3 semitones
 PLAY = 0x80015D18; VOICE_CH, VOICE_PITCH = 0x100000, 0x5CE
 VOICE_SEMI = [-1.5, -4, 3]
@@ -196,7 +198,11 @@ def routines(race_regs):
               'move v0, s0', 'lw ra, 0x28(sp)', 'lw s0, 0x24(sp)', 'jr ra', 'addiu sp, sp, 0x30']
     # stat bars: replaces "sll v0, v0, 2" (delay slot: addu v0, v0, X) -> v0 = row pointer offset
     for rr, xr in sorted({(r, x) for _, r, x in BARS}):
-        S += [f'bar_{rr}_{xr}:', f'lui at, {H(AB)}', f'lw at, {L(AB)}(at)', f'addiu {rr}, {rr}, 1', f'bne at, {rr}, br_{rr}_{xr}', f'addiu {rr}, {rr}, -1',
+        # WEAR screen (v1, s7; the value is then read at s2 + v0): with MAX on (mod max: its flag is 1), every bar
+        # reads TEN, as maxd does on the BOARDER screen (without the mod the word holds code, never 1)
+        mx = ([f'lui at, {H(MAX_FLAG)}', f'lw at, {L(MAX_FLAG)}(at)', 'nop', 'xori at, at, 1', f'bnez at, bm_{rr}_{xr}', 'nop',
+               f'lui v0, {H(TEN)}', f'addiu v0, v0, {L(TEN)}', 'jr ra', 'subu v0, v0, s2', f'bm_{rr}_{xr}:'] if (rr, xr) == ('v1', 's7') else [])
+        S += [f'bar_{rr}_{xr}:', *mx, f'lui at, {H(AB)}', f'lw at, {L(AB)}(at)', f'addiu {rr}, {rr}, 1', f'bne at, {rr}, br_{rr}_{xr}', f'addiu {rr}, {rr}, -1',
               f'lui at, {H(ASTP)}', f'lw v0, {L(ASTP)}(at)', 'jr ra', 'nop',
               f'br_{rr}_{xr}:', f'subu v0, v0, {xr}', 'sll v0, v0, 2', 'jr ra', f'addu v0, v0, {xr}']
     # file loads of the player's rider (P1 model / texture)
@@ -425,6 +431,7 @@ def patches(fs_read, placed):
     data += bytes(ENT3 - DATA - len(data)) + b''.join(msf_bcd(l) + struct.pack('<I', len(b)) for l, b in placed[9:12])
     data += struct.pack('<3h', *[(ENT3 + 8 * k - G_FILES) // 8 for k in range(3)]) + bytes(2) + struct.pack('<I', 0)
     assert (ENT3 - G_FILES) % 8 == 0 and DATA + len(data) == ALIAS2 + 4
+    data += struct.pack('<hh', 10, 0); assert DATA + len(data) == TEN + 4 <= DATA_END
     assert DATA + len(data) <= DATA_END and (ENT - G_FILES) % 8 == 0
     data += bytes((-len(data)) % 4)
     P += [('/SCES_009.92', DATA + i, struct.unpack_from('<I', data, i)[0]) for i in range(0, len(data), 4)]

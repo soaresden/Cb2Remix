@@ -52,8 +52,8 @@ FEATURES = [   # id, French name, English name, description FR, description EN
      'À l’arrivée, le temps compte comme d’habitude (classement, records, trophées) mais sans célébration ni replay : classement, START, résultats avec ton temps, X = RETRY et tu repars aussitôt d’en haut.',
      'At the finish the run counts as usual (ranking, records, trophies) but without the celebration and the replay: ranking, START, results with your time, X = RETRY and you start again from the top.'),
     ('skipq', 'Qualifications au choix', 'Optional qualifying',
-     'Sur l’écran « 1st STAGE » : START = jouer les qualifications, SELECT + START = les passer et partir 4e sur 8, au milieu du départ en handicap du Boarder Cross.',
-     'On the “1st STAGE” screen: START = play the qualifying, SELECT + START = skip it and start 4th of 8, in the middle of the Boarder Cross handicap start.'),
+     'Sur l’écran « 1st STAGE » : START = jouer les qualifications, SELECT = les passer et partir 4e sur 8, au milieu du départ en handicap du Boarder Cross.',
+     'On the “1st STAGE” screen: START = play the qualifying, SELECT = skip it and start 4th of 8, in the middle of the Boarder Cross handicap start.'),
     ('crew', 'Jicchi, Nick et Kelly jouables', 'Jicchi, Nick and Kelly playable',
      'Les trois riders de l’ordinateur rejoignent l’écran BOARDER après Irin, avec leur portrait (tiré de la vidéo de la Compétition), leur modèle 3D (celui de la fin du jeu dans le menu, celui des courses en piste) et leurs stats de course ; leur voix est celle du rider de base, plus grave (Nick, Jicchi) ou plus aiguë (Kelly). Free Style, Big Air, Halfpipe et Board Park (Free Style à 2 joueurs compris, pas en Compétition). Ils sont la récompense des 100 % (écran CONGRATULATIONS) ; avec « Tout débloqué », ils sont là d’office. Fin du film d’intro raccourcie d’environ une seconde.',
      'The three CPU riders join the BOARDER screen after Irin, with their portrait (from the Competition movie), their 3D model (the ending’s in the menu, the race one on the slopes) and their race stats; their voice is the base rider’s, deeper (Nick, Jicchi) or higher (Kelly). Free Style, Big Air, Halfpipe and Board Park (2-player Free Style included, not in Competition). They are the 100 % reward (CONGRATULATIONS screen); with “Everything unlocked” they are there from the start. End of the intro movie about one second shorter.'),
@@ -64,8 +64,8 @@ FEATURES = [   # id, French name, English name, description FR, description EN
      'En half-pipe, les cinq notes des juges (figures, amplitude, réception, rotation, mérite technique) et le total s’affichent en haut à droite pendant le run, et montent à chaque figure.',
      'In the half-pipe, the five judges’ marks (manoeuvres, amplitude, landing, rotation, technical merit) and the total are shown at the top right during the run, and go up with each trick.'),
     ('options', 'Options dans le jeu', 'In-game options',
-     'Sur l’écran de choix du mode, maintiens R1 : le panneau OPTIONS REMIX s’affiche, et L1 / L2 / R2 activent ou coupent la vue arrière, les notes du half-pipe en direct et les annonces de déblocage. Le réglage est gardé dans ta sauvegarde.',
-     'On the mode select screen, hold R1: the REMIX OPTIONS panel shows, and L1 / L2 / R2 switch the rear view, the live half-pipe marks and the unlock announcements on or off. The setting is kept in your save.'),
+     'Sur l’écran de choix du mode, maintiens R1 : le panneau REMIX OPTIONS s’affiche ; L1 descend d’une ligne, R2 active ou coupe : vue arrière, notes du half-pipe en direct, annonces de déblocage, figures en l’air, chocs en Boarder Cross, et écran large 16:9 (coupé au départ : à utiliser avec l’image étirée en 16:9 et sans le « widescreen hack » de l’émulateur). Dernière ligne, UNLOCK EVERYTHING : un premier R2 affiche un avertissement, un second débloque tout d’un coup (riders, pistes, planches SPECIAL, Mirror, Hard, trophées : la sauvegarde devient 100 %, sans retour arrière) pour tout essayer. Le réglage est gardé dans ta sauvegarde.',
+     'On the mode select screen, hold R1: the REMIX OPTIONS panel shows; L1 moves down a line, R2 switches it on or off: rear view, live half-pipe marks, unlock announcements, air control, Boarder Cross ramming, and widescreen 16:9 (off at first: use it with the picture stretched to 16:9 and without the emulator’s widescreen hack). Last line, UNLOCK EVERYTHING: a first R2 shows a warning, a second one unlocks everything at once (riders, courses, SPECIAL boards, Mirror, Hard, trophies: the save becomes 100 %, no undo) to try it all. The setting is kept in your save.'),
     ('news', 'Annonces de déblocage', 'Unlock announcements',
      'De retour au menu après une course, un bandeau qui brille annonce ce que tu viens de gagner : Boss, Gray, Snowman, planche SPECIAL, Mirror, Hard, nouvelles pistes, trophée, et les 100 % (CONGRATULATIONS, avec Jicchi, Nick et Kelly si leur mod est coché).',
      'Back in the menu after a race, a shining banner tells what you just won: Boss, Gray, Snowman, SPECIAL board, Mirror, Hard, new courses, trophy, and the 100 % (CONGRATULATIONS, with Jicchi, Nick and Kelly if their mod is on).'),
@@ -224,6 +224,11 @@ def generate(pal_chd, ref_chd, pal_fs, delta_gz):
         if p in O.files and O.files[p][:2] != R.files[p][:2] and p not in grown_files:
             pkg['ops']['riders'].append(['rec', p, R.files[p][0], R.files[p][1]])
     # Jicchi, Nick and Kelly: computed here (not in the reference build), portraits drawn by the patcher itself
+    import boardmax as _bmx
+    _bmx.fix_label_y(pkg['ops']['max'])          # MAX label of the BOARD screen: always under SPECIAL
+    import skipq as _skq
+    pkg['ops']['skipq'] = [op for op in pkg['ops']['skipq'] if not (op[0] == 'w' and op[2] + 0x8000F800 in _skq.SELECT_SITES)]
+    pkg['ops']['skipq'] += _skq.select_ops(O.read_file('/SCES_009.92'))   # SELECT alone on the 1st STAGE screen
     import crew as _cw
     pkg['ops']['crew'] = _cw.ops(O)
     import rear as _rv
@@ -678,13 +683,17 @@ def load(path): return json.loads(gzip.decompress(open(path, 'rb').read()))
 # (reserved), bit 3 = 60 Hz (reserved)), [up to 8] ready-to-wear skins (bit i = entry i of the site's skins/index.json);
 # trailing zero bytes dropped, then 1 check byte (crc32 & 255); Crockford base32, "CB2-XXXX-XXXX".
 B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
-IDS = [f[0] for f in FEATURES]
+# bit order of the configuration code: fixed (never reorder; new mods go at the end), the same as the site's seed.js
+IDS = ['unlock', 'special', 'hardmirror', 'riders', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'crew', 'rear',
+       'news', 'hplive', 'options']
+assert sorted(IDS) == sorted(f[0] for f in FEATURES)
 RETIRED = {'lift'}                       # kept in IDS so that old codes still decode; no longer offered
 SHOWN = [f for f in IDS if f not in RETIRED]
 
 def encode_config(mods, us_music=False, skins=()):
     m = sum(1 << IDS.index(f) for f in mods); s = sum(1 << i for i in skins if 0 <= i < 64)
-    b = bytearray([1, m & 255, m >> 8, 1 if us_music else 0]) + s.to_bytes(8, 'little')
+    # version 1: 2 bytes of mods (codes of 16 mods or fewer stay as they were); version 2: 3 bytes
+    b = (bytearray([1, m & 255, m >> 8]) if m < 0x10000 else bytearray([2, m & 255, (m >> 8) & 255, m >> 16])) + bytes([1 if us_music else 0]) + s.to_bytes(8, 'little')
     while len(b) > 2 and b[-1] == 0: b.pop()
     import zlib; b.append(zlib.crc32(bytes(b)) & 255)
     n = int.from_bytes(b, 'big'); nb = len(b) * 8; k = -(-nb // 5); n <<= k * 5 - nb
@@ -699,8 +708,10 @@ def decode_config(code):
     n = 0
     for c in s: n = n * 32 + B32.index(c)
     nb = len(s) * 5 // 8; n >>= len(s) * 5 - nb * 8; b = n.to_bytes(nb, 'big')
-    if len(b) < 2 or zlib.crc32(b[:-1]) & 255 != b[-1] or b[0] != 1: raise ValueError('code invalide')
-    b = b[:-1] + bytes(12); m = b[1] | b[2] << 8; s = int.from_bytes(b[4:12], 'little')
+    if len(b) < 2 or zlib.crc32(b[:-1]) & 255 != b[-1] or b[0] not in (1, 2): raise ValueError('code invalide')
+    if b[0] == 2: b = b[:-1] + bytes(13); m = b[1] | b[2] << 8 | b[3] << 16; b = b[:1] + b[1:3] + b[4:]
+    else: b = b[:-1] + bytes(12); m = b[1] | b[2] << 8
+    s = int.from_bytes(b[4:12], 'little')
     return {'mods': [f for i, f in enumerate(IDS) if m >> i & 1], 'us_music': bool(b[3] & 1), 'skins': [i for i in range(64) if s >> i & 1]}
 
 if __name__ == '__main__':
