@@ -1,6 +1,6 @@
 # Remix modulaire : un interrupteur par mod, et un code de configuration
 
-`remix/modular.py` découpe le Remix (v22) en 11 mods indépendants. Le site (onglet Patchs), `make_remix.py --config` et le
+`remix/modular.py` découpe le Remix (v23) en 11 mods indépendants. Le site (onglet Patchs), `make_remix.py --config` et le
 patcheur Batocera utilisent le même paquet (`remix/cb2remix_mods.json.gz`, 31 Ko) et donnent **le même fichier, à l'octet
 près**.
 
@@ -17,6 +17,7 @@ près**.
 | `bam` | Big Air Master | TM |
 | `lift` | Arrivée express en Free Style (pas de célébration ni de replay, résultats puis RETRY) | FREE 0x8005D5A4 — voir `freestyle_lift.md` |
 | `progress` | Progression dans le jeu (SELECT sur l'écran des modes) | fin de MODE_SEL (82 secteurs : déplacé à la fin de STAFFE.STR, coupé), crochet 0x800643B4, début du tas de MODE_SEL (exe 0x800100B4) — voir `progression.md` |
+| `skipq` | Compétition sans qualifications | exe 0x800291CC–0x8002934B, SBC1 0x8005B058 (docs/competition.md) |
 
 `max` et `air` partagent la lecture de la manette (`input`, ajoutée automatiquement). Sans `air`, les sauts du code
 partagé vers la partie « contrôle en l'air » retournent directement au jeu (`input_noair`).
@@ -28,7 +29,7 @@ partagé vers la partie « contrôle en l'air » retournent directement au jeu (
 - émulateur (Beetle PSX) : chaque mod seul et « tous sauf un » (18 images) démarrent, passent les menus et jouent une
   manche de compétition ;
 - « 100 % à gagner » (tout sauf `unlock` et `special`) : 4 riders seulement sur une nouvelle partie (0x80057440 = 0xF),
-  miroir et hard verrouillés, ○ : MAX présent.
+  miroir et hard verrouillés, ○ : MAX présent (rider), ligne MAX sur l'écran BOARD.
 
 ## Le paquet
 
@@ -79,3 +80,21 @@ Sur l'écran de sélection de mode, la télé affiche des aides en images (textu
   fichier du joueur : aucun pixel du jeu n'est stocké) ;
 - l'affiche sur Competition comme la ligne HARD (0x800647DC : `j 0x80064820` → `j 0x800647E4`), donc seulement quand le
   Hard est débloqué : en « 100 % à gagner », le Hard + Mirror se débloque avec le Hard.
+
+## Planche MAX (dans le mod `max`, v23, ligne MAX en v24)
+
+Écran BOARD : une ligne **MAX** sous SPECIAL (sous TYPE-3 tant que la SPECIAL du style est verrouillée). Bas sur la
+dernière ligne la choisit (le jeu, lui, ne bouge pas), Haut la quitte (Haut est retiré de la manette tant que MAX est
+choisie, puis jusqu'à ce qu'il soit relâché, pour que le curseur du jeu reste en place). « MAX » est le début du
+graphisme MAXSPEED de l'écran, recadré, orange quand la ligne est choisie ; le libellé du type n'est plus surligné
+(le test « planche d'origine » de la boucle des libellés répond oui) ; les barres passent à 10/10/10.
+Écran DESIGN : avec MAX, Gauche / Droite parcourent les **21 motifs** du jeu (0-17 : les 6 de chaque style, 18-20 : les
+SPECIAL) au lieu des 6 du style, le carrousel montre les voisins dans toute la liste, « MAX : 21 DESIGNS » en bas.
+Le numéro de motif est global dans le jeu : une course charge le motif n de BOARD.DAT quelle que soit la planche
+(vérifié dans l'émulateur), voir docs/boards.md.
+
+Course : la table des planches (10 octets par planche : vitesse max, réactivité, stabilité × 3 variantes selon le mode ;
+0x800988B0 dans FREE, une copie dans chacun des 9 modes de course) reçoit, à l'entrée du mode de course (exe
+0x8001228C, appel du point d'entrée de l'overlay), à la ligne de la planche du joueur (0x8005740A), les meilleures
+valeurs du jeu : 165/157/196, 100/110/80, 80/88/80. Code dans `func_8002815C` et `func_8001B774` (fonctions mortes de
+l'exe), voir remix/boardmax.py. Un concurrent de l'ordinateur qui aurait la même planche en profite aussi.
