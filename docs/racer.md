@@ -79,3 +79,58 @@ boutons de la manette (`g_padButtons`, bits actifs : 0x10 Triangle, 0x20 Rond, 0
 - Conversion : page → 9, u − 128 pour une moitié droite, palettes → 493/494 ; texture = 2 lignes de palette + la
   colonne de 128 × 256, au format de FR/FBD/FRM1_00.FBD. Essai : Jicchi à la place du modèle et des textures de Yaggi
   roule normalement en Free Style avec les animations de Yaggi (capture dans l'émulateur).
+
+### Jicchi, Nick et Kelly jouables (mod `crew`, v26)
+
+Fait en « alias » d'un rider existant (voir `docs/modular.md`) : l'écran BOARDER les propose après Irin, la course
+charge leur modèle et leur texture (fichiers ajoutés) et leurs paramètres de course de la Compétition (SBC2
+0x8008F1F8, 16 octets par place : Jicchi 4, Nick 5, Kelly 6). Le second chargeur de fichiers du joueur,
+`func_8001D694` (Halfpipe, Big Air…), range la texture en +0x20 du contexte (au lieu de +0x24 pour `func_8001D1B8`).
+
+## Snowman en Compétition (enquête, v26 — pas encore corrigé)
+
+- Symptôme : en Compétition (mod `riders`), Snowman est « mal assemblé » et penché ; en Free Style il est bon.
+- Modèle : SNOW.PMD (7 objets, contre 12 pour un humain), mis par `riders` à la place 6 du paquet PLAYER.
+  Chaque objet a son GsCOORDINATE2 (0x50 octets, `super` = 0) et un bloc d'animation propre au jeu (pointeur `param`,
+  rotation de type quaternion en unités de 4096) ; Free Style : les 7 objets de Snowman ont des rotations nulles et
+  leurs positions dans le repère du rider (0x8009E2CC…, objets 0x18 octets : attribut, coord, pmd, objet, base, n°) :
+  (-47,-762,-10) (-92,-821,-116) (0,-1326,46) (1,-2088,18) (-19,-491,83, échelle 696) (277,-1474,55) (-224,-1445,33).
+- Animations : fichiers TOD (format libgs) — TOD_MAN0..7 (fichiers 229..236, humains, ~377 Ko) et TOD_SM (237, Snowman,
+  82 Ko). Le Free Style charge les deux (`LoadRaceRiders` : TOD_MANx tiré au hasard dans une table par rider
+  D_80010CE4, puis TOD_SM) et anime Snowman avec TOD_SM. La Compétition (`func_8001CE..`, appel 0x8001D05C) ne charge
+  qu'un TOD_MANx, dans un tampon commun (0x80195394, pointeur en +0x14 du contexte) : les 7 objets de Snowman reçoivent
+  les 7 premiers os d'un humain (posture penchée, morceaux décalés).
+- Essai : charger TOD_SM à la place pour Snowman (0x8001D05C → petite fonction) bloque l'écran d'étape : le même TOD
+  sert aussi aux adversaires simulés, et TOD_SM n'a pas leurs mouvements. Piste : un second tampon (82 Ko) pour le
+  joueur et son pointeur d'animation dirigé dessus, ou un TOD_SM réduit aux mouvements utiles.
+
+## Compteur en bas à gauche (Free Style)
+
+- Les boules rouges : `func_8006CF34` (FREE) dessine jusqu'à 3 grosses boules puis des petites ; le nombre vient du
+  champ +0xCB6 du rider. Ce champ est remis à 0 avec le rider (0x800650A8) et augmente de 1 à chaque (re)départ d'une
+  descente (`func_8005C1C8`, qui vide aussi l'entrée +0xE10 + 4 n) ; une autre branche (0x80072074) le fait passer de
+  1 à 2. C'est donc un compteur de descentes / essais plutôt que de chutes ; ce qu'il change en jeu n'est pas trouvé.
+
+## Icônes des classements (records) — enquête
+
+- Les classements de fin de course (RANKING : TIME / TRICK / TOTAL) dessinent l'icône du rider du record par une table
+  de 7 mots `clut << 16 | v << 8 | u`, identique dans FREE (0x80097D60), HP (0x800934F4), BP (0x80097524) et OMT
+  (0x80093878) : icônes 16 × 16 en 4 bits, page de texture (448, 256), u 0xC0..0xF0, v 0x30 / 0x40, palettes ligne 463
+  (x 928..1008) et 464 (x 0). Le record ne garde que le numéro du rider (0..6) : un record de Kelly s'affiche avec Cindy.
+- Pour Jicchi / Nick / Kelly il faudrait des numéros 7..9 dans les records et trois icônes de plus, mais la page de
+  texture et les lignes de palettes sont pleines pendant les courses : il faut d'abord trouver de la place (VRAM) dans
+  chaque mode.
+
+## Écran large (widescreen hack de l'émulateur)
+
+- Avec `beetle_psx_widescreen_hack`, l'image s'élargit mais le décor n'est dessiné que dans le champ du 4:3 : bords
+  vides ou blancs (Free Style à gauche, half-pipe des deux côtés). Les bornes d'écran ne sont pas comparées en
+  coordonnées écran (pas de test x contre ±160 / 320 trouvé) : le décor est choisi plus tôt (blocs de piste selon la
+  caméra). Pas de correctif pour l'instant ; jouer en 4:3 reste conseillé.
+- Suite de l'enquête : les routines de subdivision de libgte/libgs de l'exe (`func_80024D98`, `func_80025198`,
+  `func_80037CD0`, `func_80038040`, `func_80038450`, `func_800388D0`, `func_80038DF0`, `func_80039340`) rejettent un
+  polygone dont tous les sommets sont hors de OFX ± l/2 (l en +4 d'une structure passée sur la pile) ; neutraliser ces
+  tests (56 branches, essai en RAM) ne change rien, pas plus que la largeur 320 de 0x80058E54. Sur le half-pipe, les
+  murs du haut vont jusqu'au bord : il ne manque que le sol tout près de la caméra sur les côtés, soit les polygones
+  rejetés parce qu'un sommet passe trop près de la caméra (limite de la GTE), invisibles en 4:3 et visibles en 16:9.
+  Les corriger demanderait de découper ces polygones contre le plan proche : hors de portée d'un patch.
