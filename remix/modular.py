@@ -37,25 +37,26 @@ FEATURES = [   # id, French name, English name, description FR, description EN
      'Tenues cachées en vestes 4 à 6 sur l’écran WEAR, avec aperçu dans le menu, dans tous les modes (fin de la vidéo d’info raccourcie).',
      'Hidden outfits as jackets 4 to 6 on the WEAR screen, previewed in the menu, in every mode (end of the info movie cut).'),
     ('max', 'Stats MAX', 'MAX stats',
-     '○ sur l’écran BOARDER : toutes les stats au maximum, « MAX » sous le portrait. Écran BOARD : ligne MAX sous SPECIAL, avec les 21 motifs.', '○ on the BOARDER screen: every stat maxed, “MAX” under the portrait. BOARD screen: a MAX line under SPECIAL, with all 21 designs.'),
+     'R1 sur l’écran BOARDER : toutes les stats au maximum, « MAX » sous le portrait. Écran BOARD : ligne MAX sous SPECIAL, avec les 21 motifs.', 'R1 on the BOARDER screen: every stat maxed, “MAX” under the portrait. BOARD screen: a MAX line under SPECIAL, with all 21 designs.'),
     ('air', 'Figures en l’air', 'Air control',
-     'La croix seule fait tourner (gauche/droite = spin, haut/bas = flip), Carré = rotations ×4, grabs « X to Y » en gardant R1.',
-     'The d-pad alone rotates (left/right = spin, up/down = flip), Square = rotations x4, “X to Y” grabs while holding R1.'),
+     'Figures comme d’habitude ; en l’air, la croix dans le sens de la rotation l’accélère (×1,5), à l’envers la freine (×0,5) pour bien atterrir. Carré = rotations ×2, grabs « X to Y » en gardant R1.',
+     'Tricks as usual; in the air, the d-pad in the rotation’s direction speeds it up (x1.5), the other way slows it (x0.5) to land right. Square = rotations x2, “X to Y” grabs while holding R1.'),
     ('ramming', 'Chocs en Boarder Cross', 'Boarder Cross ramming',
      'Fonce dans un adversaire : le plus rapide des deux reste debout.', 'Ram an opponent: the faster of the two stays up.'),
     ('bam', 'Big Air Master', 'Big Air Master',
-     'Touches toujours affichées et figures suivantes (NEXT) à droite.', 'Keys always shown and the next tricks (NEXT) on the right.'),
+     'Touches toujours affichées, figures suivantes (NEXT) à droite, et Exit dans la pause termine la session avec ta note et le classement.', 'Keys always shown, the next tricks (NEXT) on the right, and Exit in the pause menu ends the session with your grade and the ranking.'),
     ('progress', 'Progression dans le jeu', 'In-game progress',
      'SELECT maintenu sur l’écran des modes : riders cachés, Mirror, Hard, Hard + Mirror, planches SPECIAL, trophées et pourcentage.',
      'Hold SELECT on the mode select screen: hidden riders, Mirror, Hard, Hard + Mirror, SPECIAL boards, trophies and percentage.'),
     ('lift', 'Arrivée express en Free Style', 'Quick finish in Free Style',
      'À l’arrivée, le temps compte comme d’habitude (classement, records, trophées) mais sans célébration ni replay : classement, START, résultats avec ton temps, X = RETRY et tu repars aussitôt d’en haut.',
      'At the finish the run counts as usual (ranking, records, trophies) but without the celebration and the replay: ranking, START, results with your time, X = RETRY and you start again from the top.'),
-    ('skipq', 'Compétition sans qualifications', 'Competition without qualifying',
-     'Chaque manche passe directement au Boarder Cross (pas d’épreuve de figures avant) et tu pars 4e sur 8, au milieu du départ en handicap.',
-     'Each round goes straight to the Boarder Cross (no trick event first) and you start 4th of 8, in the middle of the handicap start.'),
+    ('skipq', 'Qualifications au choix', 'Optional qualifying',
+     'Sur l’écran « 1st STAGE » : START = jouer les qualifications, SELECT + START = les passer et partir 4e sur 8, au milieu du départ en handicap du Boarder Cross.',
+     'On the “1st STAGE” screen: START = play the qualifying, SELECT + START = skip it and start 4th of 8, in the middle of the Boarder Cross handicap start.'),
 ]
 INPUT = 'input'   # shared pad hook (needed by 'max' and 'air')
+BRAND = 'brand'   # "REMIX" on the title screen: with any mod (already inside the moved title files when 'riders' is on)
 
 def _r(*xs): return xs
 EXE_MAP = [   # (lo, hi, feature) in the executable
@@ -69,7 +70,7 @@ EXE_MAP = [   # (lo, hi, feature) in the executable
     (0x8004F920, 0x8004F93F, 'outfits'), (0x8004F96C, 0x8004F97F, 'outfits'), (0x8004F9E0, 0x8004F9EF, 'outfits'),
     (0x8001D140, 0x8001D140, 'outfits'), (0x8001003C, 0x8001003C, 'outfits'), (0x800100B8, 0x800100B8, 'outfits'),
     (0x800100B4, 0x800100B4, 'progress'),
-    (0x800291CC, 0x8002934B, 'skipq'),
+    (0x800291CC, 0x8002934B, 'skipq'), (0x8002934C, 0x8002936F, 'bam'), (0x80029370, 0x800293F7, 'air'),
 ]
 MODE_MAP = [(0x800643B4, 0x800643B4, 'progress'), (0x800832C8, 0x800836A8, 'progress')]
 MS_MAP = [*[(a, a, 'max') for a in (0x8006E0A8, 0x8006E0AC, 0x8006E120, 0x8006E124, 0x8006E1CC, 0x8006D478, 0x8006DC98, 0x8006E4B8, 0x8006D614, 0x8006D618,
@@ -81,7 +82,7 @@ SBC_MAP = {'/FREE.BIN': [(0x8005D5A4, 0x8005D5A4, 'lift')],
            '/SBC1.BIN': [(0x8005B058, 0x8005B058, 'skipq'), (0x800832DC, 0x800832DC, 'riders'), (0x8008D8C8, 0x8008D910, 'riders')],
            '/SBC2.BIN': [(0x8005FF70, 0x8005FF70, 'ramming'), (0x80064D70, 0x80064D70, 'riders'), (0x800666EC, 0x800666F0, 'riders'),
                          (0x80066CB4, 0x80066CB8, 'riders'), (0x80090300, 0x80090420, 'riders'), (0x800847AC, 0x800847AC, 'riders'), (0x800902A8, 0x800902F0, 'riders')],
-           '/TM.BIN': [(0x80075738, 0x80075758, 'bam'), (0x80074CFC, 0x80074CFC, 'bam'), (0x80094F18, 0x80095538, 'bam')]}
+           '/TM.BIN': [(0x8005CCC0, 0x8005CCC0, 'bam'), (0x80075738, 0x80075758, 'bam'), (0x80074CFC, 0x80074CFC, 'bam'), (0x80094F18, 0x80095538, 'bam')]}
 MAXC = {('/SBC1.BIN', 0x80063F04), ('/SBC2.BIN', 0x80065BE4), ('/VS.BIN', 0x80064E08), ('/OMT.BIN', 0x80063C58), ('/BP.BIN', 0x80063B1C),
         ('/HP.BIN', 0x80063D0C), ('/FREE.BIN', 0x8006465C), ('/TM.BIN', 0x80063C38), ('/COMB.BIN', 0x80064B88)}
 RACE = {'/SBC1.BIN', '/SBC2.BIN', '/VS.BIN', '/OMT.BIN', '/BP.BIN', '/HP.BIN', '/FREE.BIN', '/TM.BIN', '/COMB.BIN'}
@@ -133,7 +134,7 @@ def generate(pal_chd, ref_chd, pal_fs, delta_gz):
     O, R = cb2disc.Disc(pal_chd), cb2disc.Disc(ref_chd)
     pkg = {'format': 'cb2mods', 'version': open(os.path.join(ROOT, 'remix', 'VERSION')).read().strip(),
            'exe_crc': None, 'features': [], 'ops': {k[0]: [] for k in FEATURES}}
-    pkg['ops'][INPUT] = []; pkg['ops']['input_noair'] = []
+    pkg['ops'][INPUT] = []; pkg['ops']['input_noair'] = []; pkg['ops'][BRAND] = []
     exe = O.read_file('/SCES_009.92'); import zlib; pkg['exe_crc'] = zlib.crc32(exe); pkg['exe_size'] = len(exe)
     for fid, nfr, nen, dfr, den in FEATURES: pkg['features'].append({'id': fid, 'fr': nfr, 'en': nen, 'dfr': dfr, 'den': den})
     words = {}; grown_files = set()
@@ -175,6 +176,16 @@ def generate(pal_chd, ref_chd, pal_fs, delta_gz):
             while j < len(a) and (a[j] != b[j] or (j + 8 < len(a) and a[j:j + 8] != b[j:j + 8])): j += 1
             feat = feat_of_file.get(p) or classify(p, (i + EXE - 0x800) if p == '/SCES_009.92' else i + OVL)
             pkg['ops'][feat].append(['bs', p, i, segments(bytes(b[i:j]), bytes(O.read_file(p)))]); i = j
+    # title screen (title.py): drawn into the files at their original place; with 'riders' they are moved and the
+    # moved copies (sectors below) already carry the word
+    import title as _tt
+    for p in _tt.FILES:
+        a = O.read_file(p); b = _tt.draw(a); i = 0
+        while i < len(a):
+            if a[i] == b[i]: i += 1; continue
+            j = i
+            while j < len(a) and (a[j] != b[j] or (j + 8 < len(a) and a[j:j + 8] != b[j:j + 8])): j += 1
+            pkg['ops'][BRAND].append(['bs', p, i, segments(bytes(b[i:j]), bytes(a))]); i = j
     # MODE_SEL moved (progress page, one more sector): words of the other mods are in pkg, the page is appended
     if R.files['/MODE_SEL.BIN'][0] != O.files['/MODE_SEL.BIN'][0]:
         a = bytearray(O.read_file('/MODE_SEL.BIN')); r = R.read_file('/MODE_SEL.BIN')
@@ -226,6 +237,7 @@ def apply(disc, pkg, feats, log=lambda m: None):
     feats = [f for f in pkg['ops'] if f in feats]
     if 'max' in feats or 'air' in feats: feats.append(INPUT)
     if INPUT in feats and 'air' not in feats: feats.append('input_noair')
+    if feats and 'riders' not in feats and pkg['ops'].get(BRAND): feats.append(BRAND)
     files = {}; recs = {}; secs = {}
     origs = {}
     def orig(p):
@@ -234,7 +246,7 @@ def apply(disc, pkg, feats, log=lambda m: None):
     def buf(p):
         if p not in files: files[p] = bytearray(orig(p))
         return files[p]
-    order = [f for f in ('unlock', 'special', 'hardmirror', 'riders', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', INPUT, 'input_noair') if f in feats]
+    order = [f for f in ('unlock', 'special', 'hardmirror', 'riders', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', INPUT, 'input_noair', BRAND) if f in feats]
     for feat in order:
         for op in pkg['ops'][feat]:
             t = op[0]
@@ -326,6 +338,8 @@ def load(path): return json.loads(gzip.decompress(open(path, 'rb').read()))
 # trailing zero bytes dropped, then 1 check byte (crc32 & 255); Crockford base32, "CB2-XXXX-XXXX".
 B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 IDS = [f[0] for f in FEATURES]
+RETIRED = {'lift'}                       # kept in IDS so that old codes still decode; no longer offered
+SHOWN = [f for f in IDS if f not in RETIRED]
 
 def encode_config(mods, us_music=False, skins=()):
     m = sum(1 << IDS.index(f) for f in mods); s = sum(1 << i for i in skins if 0 <= i < 64)

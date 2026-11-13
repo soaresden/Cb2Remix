@@ -11,12 +11,12 @@ RM=0x8004fb28
 FLIP_DELAY=4
 PL_V=239; PL_SNOW_U=120; PL_GRAY_U=188; PL_W={'SNOWMAN':61,'GRAY':38}
 TL_N=1; TL_X0=int(__import__('os').environ.get('TL_X0','-40')); TL_DX=int(__import__('os').environ.get('TL_DX','84')); TL_Y0=int(__import__('os').environ.get('TL_Y0','-34')); TL_DY=int(__import__('os').environ.get('TL_DY','0')); TL_RX=int(__import__('os').environ.get('TL_RX','156')); TL_LY=int(__import__('os').environ.get('TL_LY','0x48'),0)
-FLIP_K=int(__import__('os').environ.get('FLIP_K','250'))
-SQ_SH=int(__import__('os').environ.get('SQ_SH','2'))
+FLIP_K=int(__import__('os').environ.get('FLIP_K','0'))
+SQ_SH=int(__import__('os').environ.get('SQ_SH','1'))
 MAXL_X=int(__import__('os').environ.get('MAXL_X','250')); MAXL_Y=int(__import__('os').environ.get('MAXL_Y','90')); MAXL_W=int(__import__('os').environ.get('MAXL_W','30'))
 KD_R=int(__import__('os').environ.get('KD_R','130')); KD_RY=int(__import__('os').environ.get('KD_RY','260')); KD_V=int(__import__('os').environ.get('KD_V','20')); KD_CD=int(__import__('os').environ.get('KD_CD','2'))
-HINT_X=int(__import__('os').environ.get('HINT_X','10')); HINT_Y=int(__import__('os').environ.get('HINT_Y','236')); HINT_F=int(__import__('os').environ.get('HINT_F','1')); HINT1=b'O : MAX'; HINT2=b'O : NORMAL'
-AIR_K=int(__import__('os').environ.get('AIR_K','45'))
+HINT_X=int(__import__('os').environ.get('HINT_X','10')); HINT_Y=int(__import__('os').environ.get('HINT_Y','236')); HINT_F=int(__import__('os').environ.get('HINT_F','1')); HINT1=b'R1 : MAX'; HINT2=b'R1 : NORMAL'
+AIR_K=int(__import__('os').environ.get('AIR_K','0'))
 CAVE_TEX=0x8004f800; CAVE_PL=0x8004f840; CAVE_EN=0x8004f8a0; CAVE_SLOT=0x8004f940; CAVE_PAD=0x8004f980; LOCTBL=0x8004f900
 def jal(a): return (3<<26)|((a>>2)&0x3ffffff)
 def br(w,src,dst): return (w&0xffff0000)|(((dst-(src+4))>>2)&0xffff)
@@ -84,14 +84,14 @@ def patches():
         # BOARDER screen bars: every stat shown at 10 while MAX is on
         # (+ Circle edge toggles MAX: this runs only while the BOARDER screen shows its bars)
         # (registers: only at/v0/a0 -- the bars loop keeps t0/t1 live across this call)
-        'maxd:',f'lui at, {_bm.hi(_bm.MASKV)}','addiu v0, zero, 0x20',f'sw v0, {_bm.lo(_bm.MASKV)}(at)','lui at, 0x8005','lw a0, -0x410(at)','lui at, 0x8003','addiu v0, zero, 8',f'sw v0, {lo(ACT)}(at)','andi a0, a0, 0x20',f'lw v0, {lo(EDGE)}(at)',f'sw a0, {lo(EDGE)}(at)','beqz a0, md0','nop','bnez v0, md0','nop',
+        'maxd:',f'lui at, {_bm.hi(_bm.MASKV)}','addiu v0, zero, 0x08',f'sw v0, {_bm.lo(_bm.MASKV)}(at)','lui at, 0x8005','lw a0, -0x410(at)','lui at, 0x8003','addiu v0, zero, 8',f'sw v0, {lo(ACT)}(at)','andi a0, a0, 0x08',f'lw v0, {lo(EDGE)}(at)',f'sw a0, {lo(EDGE)}(at)','beqz a0, md0','nop','bnez v0, md0','nop',
         f'lw v0, {lo(FLAG)}(at)','nop','xori v0, v0, 1',f'sw v0, {lo(FLAG)}(at)',
         'md0:','lh a0, 0(a1)',f'lw at, {lo(FLAG)}(at)','nop','beqz at, md1','nop','addiu a0, zero, 10','md1:','jr ra','nop',
         ]
     _ex=open(os.path.join(FS,'SCES_009.92'),'rb').read()
     cmx,lmx=asm(MX,DC); assert cmx[-1][0]<0x800297a0,hex(cmx[-1][0])
     MX2=[
-        # pad hook (port 0): while the BOARDER screen is up (ACT refreshed by maxd), Circle is eaten (it is the MAX toggle there)
+        # pad hook (port 0): while the BOARDER screen is up (ACT refreshed by maxd), R1 is eaten (it is the MAX toggle there)
         'padx:',f'lui at, {_bm.hi(_bm.RAWP)}',f'sw a2, {_bm.lo(_bm.RAWP)}(at)','lui at, 0x8003',f'lw t0, {lo(ACT)}(at)','nop','beqz t0, px9','addiu t0, t0, -1',f'sw t0, {lo(ACT)}(at)',
         f'lui at, {_bm.hi(_bm.MASKV)}',f'lw t0, {_bm.lo(_bm.MASKV)}(at)','nop','nor t0, t0, zero','and a2, a2, t0',
         'px9:',f'j {RM}','nop',
@@ -170,6 +170,14 @@ def patches():
     ckd,lkd=asm(KC,0x80028bf4); assert ckd[-1][0]<0x80028d3c,hex(ckd[-1][0])
     for a_,w_ in ckd: P.append(('/SCES_009.92',a_,struct.unpack_from('<I',_ex,a_-0x8000f800)[0],w_))
     P.append(('/SBC2.BIN',0x8005ff70,0x0c01cdc5,(3<<26)|((lkd['kc']>>2)&0x3ffffff)))
+    # --- Big Air Master: Exit of the pause menu ends the session as a finish (exit code 5: "YOUR GRADE IS ...", then
+    #     the TRICK MASTER ranking) instead of leaving without results (3). Mode 6 only (Master); code in the dead
+    #     func_8002934C of the exe. The pause handler stores v0 at 0x8005CCC8 with `at` already set: kept.
+    cbx,lbx_=asm(['bx:','lui t0, 0x8005','lw t0, 0x7420(t0)','addiu t1, zero, 6','bne t0, t1, bx9','addiu v0, zero, 3','addiu v0, zero, 5',
+                 'bx9:','jr ra','nop'],0x8002934c)
+    assert cbx[-1][0]<0x800293f8
+    for a_,w_ in cbx: P.append(('/SCES_009.92',a_,struct.unpack_from('<I',_ex,a_-0x8000f800)[0],w_))
+    P.append(('/TM.BIN',0x8005ccc0,0x24020003,(3<<26)|((lbx_['bx']>>2)&0x3ffffff)))
     # --- Big Air Master: always show the trick command box (was hidden from level 19)
     P+=[('/TM.BIN',0x80075758,0x10400009,0)]
     # Big Air Master: keys always shown (the game hides them on each new trick until a first failure: flag 0x8009cf2c)
@@ -289,9 +297,7 @@ def patches():
     import progress as _pg
     _o,_b,_h=_pg.block()
     P+=[('/MODE_SEL.BIN',_pg.HOOK,_pg.HOOK_OLD,_h),('/SCES_009.92',0x800100b4,0x800832c8,_pg.LIMIT)]
-    # Free Style lift (lift.py): the finish counts as usual, no celebration / replay, straight to ranking -> RETRY
-    import lift as _lf
-    P+=_lf.patches()
+    # (Free Style quick finish, lift.py: withdrawn in v25 at the player's request -- celebration and replay are back)
     # Competition: skip the qualifying stage (skipq.py): straight to the Boarder Cross, 4th start gap
     import skipq as _sq
     P+=_sq.patches(_ex,open(os.path.join(FS,'SBC1.BIN'),'rb').read())
@@ -313,6 +319,15 @@ def patches():
                 '/SBC2.BIN':0x8006841c,'/TM.BIN':0x80066414,'/VS.BIN':0x800676a0}
     for f,a in flip_sites.items():
         P+=[(f,a,0x8e0207a8,J(lw_['mdf'])),(f,a+4,0x10800003,0),(f,a+8,0,0),(f,a+0xc,None,0),(f,a+0x10,0x00571023,0),(f,a+0x14,0x00571021,0)]
+    # half-pipe (HP): same spin / flip code but the rider is in s1 (the helpers read the rotation through s0):
+    # two relays in the dead func_8002934C (after the Big Air Master test) swap s0 for the call
+    hpc,hpl=asm(['hps:','addiu sp, sp, -8','sw ra, 0(sp)','sw s0, 4(sp)','jal %d'%la['mds'],'move s0, s1','lw ra, 0(sp)','lw s0, 4(sp)','jr ra','addiu sp, sp, 8',
+                 'hpf:','addiu sp, sp, -8','sw ra, 0(sp)','sw s0, 4(sp)','jal %d'%lw_['mdf'],'move s0, s1','lw ra, 0(sp)','lw s0, 4(sp)','jr ra','addiu sp, sp, 8'],0x80029370)
+    assert hpc[-1][0]<0x800293f8
+    for a_,w_ in hpc: P.append(('/SCES_009.92',a_,struct.unpack_from('<I',_ex,a_-0x8000f800)[0],w_))
+    P+=[('/HP.BIN',0x8006649c,0x8e2207a4,J(hpl['hps'])),('/HP.BIN',0x800664a0,0,(18<<21)|(3<<11)|0x21),('/HP.BIN',0x800664a4,0x00521021,(3<<21)|(18<<11)|0x21)]
+    P+=[('/HP.BIN',0x80066584,0x8e2207a8,J(hpl['hpf'])),('/HP.BIN',0x80066588,0x10800003,0),('/HP.BIN',0x8006658c,0,0),('/HP.BIN',0x80066590,0x08019967,0),
+        ('/HP.BIN',0x80066594,0x00571023,0),('/HP.BIN',0x80066598,0x00571021,0)]
     T5_0=(9<<26)|(13<<16); T5_1=T5_0|1     # addiu t5, zero, 0/1
     for f in ['/SBC1.BIN','/TM.BIN','/OMT.BIN','/BP.BIN']:
         d=open(FS+f,'rb').read(); W=lambda i:_st.unpack('<I',d[i:i+4])[0]
@@ -476,6 +491,8 @@ def layout(im,blobs):
     assert ed+53==etcdir
     small=['/ETC/CB2T1E.FBD','/ETC/CB2T2E.FBD','/ETC/NENTRY.NEP','/ETC/PRESENTS.DAT','/ETC/SPBRD.TMD','/ETC/UEPLOGO.DAT']
     data={p:im.read_file(p) for p in small}
+    import title as _tt
+    for p in _tt.FILES: data[p]=_tt.draw(data[p])   # title screen: stylised REMIX (title.py)
     im.set_record('/DATA/CRS/VS/VS_CS1.DAT',lba=F['/DATA/CRS/CRS_CS1.DAT'][0])
     pos={}
     def put(p,a,lim):
