@@ -107,8 +107,8 @@ l'exe), voir remix/boardmax.py. Un concurrent de l'ordinateur qui aurait la mêm
 Code et données : `remix/crew.py` ; ses opérations sont calculées par `generate()` directement (hors build de
 référence et hors delta). Les trois riders sont des **alias** : le jeu garde un numéro de rider normal (BASE : Jicchi
 → Yaggi, Nick → Jin, Kelly → Cindy, pour les animations, voix, etc.) et une variable ALIAS (1 à 3) dit qu'il s'agit
-en fait de Jicchi / Nick / Kelly. Modes autorisés (0x80057420) : 2 Free Style, 5 Big Air, 6 Big Air Master,
-7 Halfpipe, 8 Board Park (pas 0/1 Compétition, ni 3/4 VS).
+en fait de Jicchi / Nick / Kelly. Modes autorisés (0x80057420) : 2 Free Style, 3 VS, 5 Big Air, 7 Halfpipe,
+8 Board Park (pas 0/1 Compétition ; pas 6 Big Air Master, réservé à Yaggi : y choisir Kelly chargeait à l'infini, v56).
 
 | Partie | Accroche |
 |---|---|
@@ -147,7 +147,8 @@ en fait de Jicchi / Nick / Kelly. Modes autorisés (0x80057420) : 2 Free Style, 
   et `amode` passent par elle, donc tant que le jeu n'est pas fini les trois alias restent gris dans la rangée de
   têtes et le curseur les saute. Avec `unlock` (mot 0x2403007F en 0x80063EA8), ils sont disponibles d'office.
   L'annonce (CONGRATULATIONS) est faite par le mod `news`.
-- Voix : celles du rider de base, jouées plus graves ou plus aiguës. La fonction de son de l'exe `func_80015D18`
+- Voix : celles du rider de base, jouées plus graves ou plus aiguës (v55 : voir plus bas, la voix SPU du rider ; ce
+  qui suit décrit l'ancien crochet, retiré). La fonction de son de l'exe `func_80015D18`
   (a0 hauteur, a1 voix SPU, a2 échantillon, a3 volume) passe par `vp` : en course (overlay 8), pour la voix 20
   (0x100000) à la hauteur normale 0x5CE, avec un alias pour ce rider de base dans un mode permis, la hauteur devient
   celle de l'alias (Jicchi −1,5, Nick −4, Kelly +3 demi-tons : 1363, 1179, 1767). Pas `aval` ici : son test du mod
@@ -258,6 +259,15 @@ Code : `remix/hplive.py` (HP.BIN seulement).
   fin du run sont celles de l'écran de fin (0,4 / 1,4 / 4,4 / 0,0 / 0,0 ; 6,2).
 
 ## Options dans le jeu (`options`, v26)
+
+v37 : le panneau (R1 maintenu) devient un écran REMIX, dans le style de l'écran OPTIONS du jeu : entrée « REMIX » sous
+le panneau OPTIONS de l'écran des modes (Bas depuis OPTIONS = curseur 5 du jeu, 0x80070B2C ; Haut pour revenir ; X
+ouvre), fond noir, titre en haut à gauche, trois onglets RACE / RIDERS / GAME (Gauche / Droite), Haut / Bas, X bascule,
+Triangle ou Rond revient. L'entrée de la manette : la routine de MODE_SEL `func_8005CCE4` (appelée en 0x8005CB94) passe
+par `pw`, qui garde les mots de la manette (0x800832BA..C5) et les vide tant que REMIX a la main (le menu du jeu ne
+bouge pas). `pw` n'agit que si l'écran des modes est dessiné (compteur `alive` remis à 2 par `opt` à chaque image) :
+l'écran OPTIONS du jeu n'est pas touché. MODE_SEL grandit d'un secteur (84, toggles.SCREEN : données et code de
+l'écran ; son tas commence 0x800 plus loin).
 
 Code : `remix/options.py` (MODE_SEL + six fonctions mortes de l'exe réservées) ; tests dans `rear.py`, `hplive.py`,
 `news.py`.
@@ -383,3 +393,119 @@ Code : `remix/radar.py` (SBC2.BIN, deux fonctions mortes : code dans `func_8007D
 - Vérifié dans l'émulateur : têtes et contour en course, option coupée (barre et carrés d'origine en haut), alias
   (tête de Jicchi pour le joueur), zone de VRAM vide sur les 8 pistes. COMB.BIN a une barre du même genre à 2 coureurs
   (`func_8006C884`), pas modifiée.
+
+## Boost de figures (`radar`, v43 : `remix/boost.py`)
+
+À la SSX / Speed Freaks, dans le Boarder Cross de la Compétition. Ligne SSX STYLE BOOST de l'onglet RACE de l'écran
+REMIX (bit 19 des options, actif par défaut ; le tableau des onglets passe à 16 octets par onglet, RACE en a 9).
+
+- **Jauge** (0..480) : en l'air (rider + 0x3E ≠ 0), +1 par image de jeu (25 / s), +2 tant qu'une figure joue
+  (mouvement + 0x6C4 ≠ 47, le saut simple), +1 tant qu'une touche de figure est tenue (L1 L2 R1 Triangle Rond Carré) ;
+  ces points restent « en attente » (en blanc translucide dans la barre) et ne comptent qu'à une réception propre
+  (10 images sans chute, + 0x740), avec 25 de bonus après 15 images en l'air ; une chute les perd. Exemple mesuré :
+  un saut avec grab de 17 images = 41 + 25.
+- **R2 au sol** (jauge > 0, pas de chute) : la vitesse du rider (+ 0x48F0, trois mots, environ 400 × son déplacement par
+  image) augmente de 1/32 à chaque image tant que le déplacement reste sous 310 (vitesse de pointe normale ~ 230) :
+  une vraie accélération, que la caméra suit (v43..v47 ajoutaient la moitié du déplacement à la position après la
+  physique : la caméra le montrait par à-coups). Jauge − 4 par image (une jauge pleine = 120 images, 4,8 s).
+  Mesuré (v48) : +35 % de distance sur 120 images, montée de 220 à ~315 par image en une seconde, compteur 123 km/h.
+- **Barre** sous les temps (x −140, y −54, 80 × 6, entrée 4 de la table d'ordre) : bord clair, fond noir, jauge à la
+  couleur du rider (table par `g_rider`), traits aux quarts ; pleine, elle clignote en blanc ; elle flashe à chaque gain.
+- **Traînée** (entrée 12, avant le HUD) : les 8 dernières positions projetées par la vue (GsWSMATRIX 0x80058E20,
+  translation 0x80058E34 : le rider est l'origine du monde, mêmes unités que la position ; sx = x · H / z, H = caméra
+  + 0xA) ; un ruban translucide (moitié-moitié, DR_TPAGE) qui s'affine en s'éloignant du rider, un cœur plus clair,
+  coupé à z = 60. Avec la caméra de poursuite, il part de la planche vers le bas de l'écran (la trace est entre le
+  rider et la caméra) ; en vue arrière il s'étire derrière. Plus 10 traits de vitesse (POLY_F3) qui partent du rider.
+- Une avance de plus de 4000 en une image (nouvelle course, recommencer) remet tout à zéro.
+
+Où : le code (3,4 Ko) tourne en RAM statique (0x801F3100, au-dessus de l'aide de snowtod ; ses variables en 0x801F3F40,
+sous B_PTR). SBC1 l'installe à chaque démarrage (l'appel de func_8001BFD4 en 0x8005AEC0 passe par `bins`, rangé
+avec l'image dans quatre fonctions mortes de SBC1 : func_8007E4D8, func_80073F20, func_8005EF1C, func_8006FAD8) :
+la 1re épreuve passe toujours avant le Boarder Cross. SBC2 : l'appel de la fonction des chutes (0x8005F33C, une fois
+par image, après la physique) passe par `btr` (fin de la fonction morte de données du radar) : `bmain` si l'image
+est là (mot MAGIC), sinon la fonction d'origine ; `bmain` garde a0..a3 et finit par elle.
+
+v45 : l'entrée REMIX sous le panneau OPTIONS et le titre de l'écran REMIX sont le REMIX de l'écran titre (`title.word` :
+Noto Sans Black Italic, dégradé doré, contour, penché), en petit (taille 16 → 60 × 25), calculé à la construction en
+16 couleurs, envoyé chaque image dans la VRAM libre de l'écran des modes (x 448, y 0 ; palette en y 64) et dessiné en
+SPRT avec son DR_TPAGE (`dlogo`) ; atténué quand le curseur est ailleurs, il pulse quand le curseur est dessus.
+
+v46 : dans l'écran REMIX, « TRIANGLE BACK » devient un triangle dessiné (deux POLY_F3 : contour vert façon bouton PlayStation, `dtri`, la police du menu n'a pas ce signe) suivi de BACK, et REAR VIEW (CIRCLE) devient REAR VIEW (O).
+
+v47 : l'aide de l'écran REMIX montre des flèches gauche / droite dessinées (deux POLY_F3 de plus dans `dtri`) à la place de « L R » : les onglets se changent avec la croix.
+
+v49 : **MAX pendant la pose** (`remix/maxanim.py`) : après le choix de la tenue, le rider prend la pose et dit sa
+réplique ; ces images dessinent les barres avec deux autres copies de la boucle (MAIN_SEL 0x80061300, 0x80061910 :
+`lh a0, 0(a1)` → `maxv`) et quatre lectures fixes (0x800644B4, 0x8006450C, 0x8006484C, 0x800648A4 : `addu v0, s2, v0`
+→ `maxw`, qui fait aussi la lecture ; le `lh v1, 0(v0)` suivant devient un nop, car le mot d'après, `addiu v0, zero, 1`,
+passait avant la routine). Les barres restaient à la valeur du rider. **Boost** : couleur du blouson (Yaggi rose,
+Jin orange, Cindy rouge, Irin bleu clair, Boss or, Gray argent, Snowman rouge).
+
+## RETRY en Compétition (v50, `radar` : `remix/boost.py`)
+
+Ligne RETRY ROUND (3 PER CUP) de l'onglet RACE (bit 20, active par défaut). Dans le jeu, RETRY sur l'écran GAME OVER
+d'un Boarder Cross remet tout le championnat à zéro (manche = -1, effectif réinitialisé, retour au panneau de départ).
+Ici : au premier passage de la boucle de course de chaque Boarder Cross (`bsnap`, avant `bmain`), l'état du
+championnat (0x80057458..0x800579A3 : manche, épreuve, …, l'effectif 8 × 0xA8) est copié en 0x801F2AB0 (RAM libre dans
+toutes les scènes, vérifié) ; à la sortie de SBC2 (`sbc2_entry` 0x8005B084, code de sortie → `rtr` → `rrest`), si la
+manche vaut -1 (RETRY choisi) en Compétition, option active, copie prise et moins de 3 essais utilisés (0x801F3FEC) :
+l'état est remis, mode 0 et épreuve 0, et la sortie prend le chemin d'une manche gagnée (0x8005B1A0 :
+`func_8005B220`, `func_8001C748(ctx, 1)`) : la manche recommence à son écran « 1st STAGE » (SELECT la passe avec
+`skipq`). Le compteur d'essais est remis à 0 au début de SBC1 sur une nouvelle coupe (manche 0, épreuve 0, sauf
+après un RETRY : SNAPR = 2). Vérifié dans l'émulateur : échec, RETRY → round 1 rejoué (Big Air puis Boarder Cross),
+essais 1/3. (Relancer seulement le Boarder Cross par `func_8001C748(ctx, 2)` laissait l'écran « 2nd STAGE » sans ses
+images.)
+
+## Ligne MAX dans le style des planches (v50, `remix/maxlabel.py`)
+
+Les libellés TYPE-1…SPECIAL sont des images 4 bits 64 × 16 (VRAM 320..383 × 496..511 de MAIN_SEL.FBD, palette
+0x71FC), dessinées en POLY_FT4 64 × 22 (0x7F7F7F choisi, 0x323232 sinon). Un « MAX » dans ce style (lettres blanches,
+ombre orange à gauche, contour sombre, Noto Sans Black Italic) est calculé à la construction avec les indices de cette
+palette, écrit dans MAIN_SEL.FBD en VRAM (1000, 360) (place libre), et `msp` saute à `mspl`, qui chaîne le même
+POLY_FT4 que le jeu (table d'ordre *(a0 + 0x14 × D_8005AE7C + 4) + 0x34, comme func_8005CC78).
+
+v51 : **couleur du boost selon la tenue portée** : `bcol` lit `g_rider` (0x80057408) et `g_jacket` (0x8005740C) et
+prend la couleur dominante de cette veste dans une table rider × veste (6) relevée dans l'émulateur sur l'écran
+BOARDWEAR (tenues cachées de Cindy et Irin : vestes 3..5, l'écolière d'Irin en bleu ; vestes sombres en gris acier pour
+que la traînée se voie), rangée dans SBC2 après `rtr` (0x8007C760 : index d'octets, 0x8007C7B0 : palette).
+**Sauvegarde après chaque round** : l'écran de résultats du Boarder Cross n'ajoutait la ligne SAVE (sauvegarde de la
+coupe en cours, reprise par LOAD dans le menu Compétition, `func_8008601C`) qu'après les rounds 3 et 6 (SBC2
+0x8008262C `beq v1, 2` / `5`) : un `b` la propose après chaque round. **Écran REMIX** : le X de l'aide est dessiné en
+bleu (deux barres de deux POLY_F3, table `crx` après `tri`).
+
+v52 : **STOP dans la pause du Big Air Master** (`remix/bamstop.py`, mod `bam`) : la session dure 60 s (TM compte ses
+images dans D_8009B954, 25 par seconde, -1 pendant l'essai d'entraînement ; fin à 0x5DC). Le menu de pause
+(Continue / Restart / Exit, choix écrit dans D_8009B950 via `bx`, exe 0x8002934C) : « Exit » devient « Stop » ; pendant
+la session, `bx` met le compteur à 0x5DC et revient sur le chemin de Continue (0x8005CCE8 : la pause se ferme) : le jeu
+termine la session lui-même comme à la fin du temps (YOUR GRADE IS…, puis le classement TRICK MASTER). Pendant
+l'entraînement, il quitte comme avant. Vérifié dans l'émulateur. (Jusqu'à la v51, Exit rendait le code de fin 5.)
+
+v53 : **Big Air Master, note en direct et NEXT sans nom** (`remix/bamlive.py`, mod `bam`). La note de fin
+(func_8007461C) vaut g = min(max(niveau − 1, 0) / 2, 10), niveau = D_8009CF10 (numéro de la figure à faire) ; Gray se
+débloque à g = 10 (func_800893C4 : 10 − g = 0), donc à partir de la 21e figure. Sous TIME / COOL / UNCOOL : « GRADE g/10 »
+et « GRAY IN n » (figures restantes) ou « GRAY OK! », pour savoir quand Stop suffit pour Gray. La colonne NEXT (`tl`)
+appelle la boîte de figure par `nxw`, qui lève un drapeau ; l'appel de la ligne du nom (0x80075908, func_8006A820)
+passe par `nnm`, qui la saute pendant ce temps : la figure suivante ne montre que ses touches. Les deux lignes sont
+écrites avec la police du jeu (0x8008FFF4) dans l'emplacement de table d'ordre suivant celui de `tl` (qui décale tout ce
+qui est lié dans le sien). Code dans la fonction morte func_8007EDA4 de TM. Vérifié dans l'émulateur.
+
+v54 : **Big Air Master** : la note est dessinée comme sur l'écran de fin (le sprite du nom de la note, table
+D_80093A18 de 11 entrées de 10 octets, routine func_800133B0, taille normale) en haut à droite, avec « GRAY IN n » /
+« GRAY OK! » dessous ; NEXT garde son libellé et les touches. **Musique du menu** : charger le modèle de Jicchi, Nick ou
+Kelly passe le lecteur en mode données (func_80013C94), ce qui arrêtait la musique CD de l'écran BOARDER pour de bon
+(mesuré dans l'émulateur : volume 6500 → 0) ; `mpoll` la relance à la fin du chargement comme l'entrée de MAIN_SEL
+(func_800171B4(3, 2)) : le volume reste à ~6700. Pour la place : `crew` reçoit deux fonctions mortes de l'exe que le mod
+options gardait sans s'en servir (0x8001829C, 0x80031180), et `place` de crew essaie toutes les répartitions.
+
+v55 : **voix de Jicchi, Nick et Kelly** : jusqu'à la v54, `vp` changeait la hauteur de la voix 20 de la fonction son de
+l'exe (0x80015D18) : c'est la voix des bruits et de la foule (échantillon 0x21…), pas celle du rider. La voix du rider
+est jouée par chaque overlay de course sur sa propre voix SPU (0x400000), avec une hauteur rangée dans son bloc de voix
+au début de la course (`addiu v0, zero, 0x5CE` puis `sw` : FREE 0x8007EBA4, TM 0x8007E420, HP 0x8007DCE8, BP 0x8007C700,
+OMT 0x8007CD70, COMB 0x8007E51C). Ces mots deviennent `jal apitch`, qui rend la hauteur de l'alias quand il est le rider
+choisi dans un mode permis (sinon 0x5CE) ; le crochet de 0x80015D18 est retiré (la foule retrouve sa hauteur). Vérifié
+dans l'émulateur : Nick en Free Style 1179, Kelly en half-pipe 1767.
+
+v56 : **Big Air Master réservé à Yaggi** : ce mode n'a pas d'écran de choix du rider (le jeu y met Yaggi). Le mode 6
+était dans `MODES` de `crew` : si Jicchi, Nick ou Kelly restait choisi d'un autre mode, le chargement du Big Air Master
+prenait les fichiers de l'alias et ne finissait jamais (Kelly). Le bit 6 est retiré ; vérifié dans l'émulateur (ALIAS
+forcé à Kelly, la session démarre avec Yaggi).

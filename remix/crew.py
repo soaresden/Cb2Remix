@@ -90,6 +90,7 @@ CAVES = [(0x80013940, 0x80013A34), (0x800169B4, 0x80016AB0), (0x800238E0, 0x8002
          (0x8002DE10, 0x8002DE88), (0x8002E96C, 0x8002EA10), (0x80027E9C, 0x80027F04), (0x8002C49C, 0x8002C504),
          (0x800290C8, 0x80029128), (0x8003F028, 0x8003F088), (0x800439C4, 0x80043A24),
          (0x80017BF8, 0x80017C9C), (0x8002043C, 0x8002050C), (0x80021A88, 0x80021B28), (0x800312C4, 0x80031374), (0x80028078, 0x800280B8),
+         (0x8001829C, 0x80018320), (0x80031180, 0x8003120C),   # v54: given by remix/options.py (unused there)
          # v26 (2 players): small unreferenced functions, checked against every jump, branch and pointer of every file
          # (0x80031180, 0x8003BD98, 0x80040AA4, 0x8001829C, 0x8003EAC4, 0x800123C8: mod options)
          (0x80013BA0, 0x80013BD0), (0x80020288, 0x800202C4), (0x80020394, 0x800203BC), (0x80028D78, 0x80028DB4), (0x80028E18, 0x80028E40),
@@ -99,7 +100,7 @@ CAVES = [(0x80013940, 0x80013A34), (0x800169B4, 0x80016AB0), (0x800238E0, 0x8002
 DATA2 = 0x8003EE98; DATA2_END = 0x8003EF00             # menu models: file entries, rectangles, state
 ENT2, IDX2, RCOL, RCLUT, PENDING, DUMMY = (DATA2 + o for o in (0, 0x18, 0x20, 0x38, 0x50, 0x54))
 MENU_SHOWN = 0x4D575253                                 # 'SRWM' + k in MENU_SAVE: alias k's texture is in VRAM
-MODELS = 0x8007C4E8; FN_MDL = 0x80064A08; MDL_SITES = [0x800602E8, 0x80061580]
+MODELS = 0x8007C4E8; FN_MDL = 0x80064A08; MUSIC = 0x800171B4; MDL_SITES = [0x800602E8, 0x80061580]
 UPLOAD = 0x8005DB60; WEAR_UPLOADS = [0x80064100, 0x80064124]
 LOADIMAGE = 0x80029B7C; STOREIMAGE = 0x80029BE0; DRAWSYNC = 0x800298B8; QPOLL = 0x80013CE0
 CDMODE = 0x80013C94       # CdControl(CdlSetmode, 0xA0): data reading, as the game's own loads do
@@ -109,9 +110,10 @@ ENT3, IDX3, ALIAS2 = DATA + 0xB4, DATA + 0xCC, DATA + 0xD4   # 2 players: player
 TEN = DATA + 0xD8; MAX_FLAG = 0x8002957C                        # a stat of 10 (MAX on the WEAR screen); mod max's on/off flag
 # voices: the base rider's, played higher or lower (SPU pitch, 0x5CE = the game's own): Jicchi -1.5, Nick -4, Kelly +3 semitones
 PLAY = 0x80015D18; VOICE_CH, VOICE_PITCH = 0x100000, 0x5CE
+VOICE_SITES = {'/FREE.BIN': 0x8007EBA4, '/TM.BIN': 0x8007E420, '/HP.BIN': 0x8007DCE8, '/BP.BIN': 0x8007C700, '/OMT.BIN': 0x8007CD70, '/COMB.BIN': 0x8007E51C}
 VOICE_SEMI = [-1.5, -4, 3]
 BASE = [0, 1, 2]
-MODES = (1 << 2) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8)   # Free Style (1P, 2P), Big Air, Big Air Master, Halfpipe, Board Park
+MODES = (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 8)   # Free Style (1P, 2P), Big Air, Halfpipe, Board Park (Big Air Master: Yaggi only)
 STAT_BARS = [(3, 4, 4, 6, 6, 8), (2, 4, 6, 4, 8, 6), (6, 8, 6, 6, 4, 4)]    # BOARDER screen bars (display only)
 SBC2_PARAMS = 0x8008F1F8; SBC2_SLOT = [4, 5, 6]                               # race parameters of the CPU riders
 NAV = 0x80063E7C; FACE = 0x80063324; NAME = 0x800637A4; ENQ = 0x80013BD0
@@ -226,14 +228,13 @@ def routines(race_regs):
     # play function of the exe (a0 pitch, a1 SPU voice bit, a2 sample, a3 volume): the rider's voice in a race
     # (voice 20, pitch 0x5CE) with an alias -> its own pitch. Replaces "lui v0 / lhu v0" at the entry. Not aval: its
     # 'unlock' test reads MAIN_SEL, gone in a race.
-    S += ['vp:', f'lui at, {VOICE_CH >> 16:#x}', 'bne a1, at, vp9', f'addiu at, zero, {VOICE_PITCH}', 'bne a0, at, vp9',
-          'lui at, 0x8006', 'lw at, -0x5158(at)', 'nop', 'addiu at, at, -8', 'bnez at, vp9',
-          # alias chosen (the BOARDER screen already checked it was won), for this base rider, in an allowed mode
-          f'lui at, {H(ALIASV)}', f'lw t0, {L(ALIASV)}(at)', 'nop', 'beqz t0, vp9', f'lui at, {H(BASEV)}', 'addu at, at, t0',
-          f'lbu t1, {L(BASEV)}(at)', 'lui at, 0x8005', 'lh t2, 0x7408(at)', 'lw t3, 0x7420(at)', 'bne t1, t2, vp9',
-          f'lui at, {H(MODESV)}', f'lw at, {L(MODESV)}(at)', 'nop', 'srlv at, at, t3', 'andi at, at, 1', 'beqz at, vp9',
-          'sll t3, t0, 1', f'lui at, {H(VPITCH - 2)}', 'addu at, at, t3', f'lhu a0, {L(VPITCH - 2)}(at)',
-          'vp9:', 'lui v0, 0x8005', 'lhu v0, 0x08a8(v0)', f'j {PLAY + 8}', 'nop']
+    # apitch -> v0: the pitch of the rider's voice channel (each race overlay stores 0x5CE in its voice block at its
+    # start: VOICE_SITES) -- the alias's pitch when it is the chosen rider in an allowed mode (v55; until v54 `vp` changed
+    # voice 20 of the exe's sound function: the crowd and the noises, not the rider)
+    S += ['apitch:', f'lui t0, {H(ALIASV)}', f'lw t0, {L(ALIASV)}(t0)', f'addiu v0, zero, {VOICE_PITCH}', 'beqz t0, ap9',
+          f'lui t1, {H(BASEV)}', 'addu t1, t1, t0', f'lbu t1, {L(BASEV)}(t1)', 'lui t2, 0x8005', 'lh t3, 0x7408(t2)', 'lw t4, 0x7420(t2)',
+          'bne t1, t3, ap9', f'lui t5, {H(MODESV)}', f'lw t5, {L(MODESV)}(t5)', 'nop', 'srlv t5, t5, t4', 'andi t5, t5, 1', 'beqz t5, ap9',
+          'sll t3, t0, 1', f'lui t6, {H(VPITCH - 2)}', 'addu t6, t6, t3', f'lhu v0, {L(VPITCH - 2)}(t6)', 'ap9:', 'jr ra', 'nop']
     S += ['ccom:', 'sh v0, 0x7408(at)', f'lui at, {H(ACUR)}', f'lw t9, {L(ACUR)}(at)', 'bnez s6, cc2', f'lui at, {H(ALIASV)}', f'j {CCOM + 8}',
           f'sw t9, {L(ALIASV)}(at)', 'cc2:', f'lui at, {H(ALIAS2)}', f'j {CCOM + 8}', f'sw t9, {L(ALIAS2)}(at)']
     # race parameters: replaces "sll v0, R, 4" (delay slot: lui v1, hi); the next instruction (at ra) is addiu v1, v1, lo
@@ -295,9 +296,12 @@ def routines(race_regs):
     # mpoll(): every frame of the BOARDER screen while a model is being loaded (keeps a0-a3)
     S += ['mpoll:', f'lui at, {H(PENDING)}', f'lw t0, {L(PENDING)}(at)', 'nop', 'bnez t0, mp1', 'nop', 'jr ra', 'nop',
           'mp1:', 'addiu sp, sp, -0x28', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'sw a0, 0x18(sp)', 'sw a1, 0x1c(sp)', 'sw a2, 0x20(sp)', 'sw a3, 0x24(sp)', 'move s0, t0',
-          f'jal {QPOLL}', 'nop', f'lui at, {H(MM)}', f'lw t0, {L(MM)}(at)', f'lui t1, {H(MENU_MAGIC)}', f'addiu t1, t1, {L(MENU_MAGIC)}', 'addu t1, t1, s0', 'bne t0, t1, mp9', 'nop',
-          f'lui at, {H(PENDING)}', f'sw zero, {L(PENDING)}(at)', f'lui at, {H(ACUR)}', f'lw t0, {L(ACUR)}(at)', 'nop', 'bne t0, s0, mp9', 'nop',
-          f'lui at, {H(BASEV)}', 'addu at, at, s0', 'jal mdl', f'lbu a0, {L(BASEV)}(at)',
+          f'jal {QPOLL}', 'nop', f'lui at, {H(MM)}', f'lw t0, {L(MM)}(at)', f'lui t1, {H(MENU_MAGIC)}', f'addiu t1, t1, {L(MENU_MAGIC)}', 'addu t1, t1, s0', 'bne t0, t1, mp9',
+          f'lui at, {H(PENDING)}', f'sw zero, {L(PENDING)}(at)',
+          # the read stopped the menu's CD music (data mode): it starts again, as MAIN_SEL's entry starts it (v54)
+          'addiu a0, zero, 3', f'jal {MUSIC}', 'addiu a1, zero, 2',
+          f'lui at, {H(ACUR)}', f'lw t0, {L(ACUR)}(at)', 'nop', 'bne t0, s0, mp9', f'lui at, {H(BASEV)}',
+          'addu at, at, s0', 'jal mdl', f'lbu a0, {L(BASEV)}(at)',
           'mp9:', 'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'lw a0, 0x18(sp)', 'lw a1, 0x1c(sp)', 'lw a2, 0x20(sp)', 'lw a3, 0x24(sp)', 'jr ra', 'addiu sp, sp, 0x28']
     # strip(a0 = primitive buffer, a1 = rider under the cursor, a2 = the name tag's primitive) -> v0 = buffer after the
     # 10 heads (POLY_FT4 written here, linked right after the name tag: drawn over the screen like it)
@@ -349,10 +353,19 @@ def place(S):
     blocks.append(cur)
     def size(b): return 4 * sum(1 for l in b if not l.endswith(':'))
     caves = [[lo, lo, hi, []] for lo, hi in CAVES]
-    for b in sorted(blocks, key=lambda b: -size(b)):          # best fit, largest first
-        fit = [c for c in caves if c[1] + size(b) <= c[2]]
-        if not fit: raise ValueError('plus de place pour ' + b[0])
-        c = min(fit, key=lambda c: c[2] - c[1]); c[3].append(b); c[1] += size(b)
+    order = sorted(blocks, key=lambda b: -size(b))            # best fit, largest first; backtracking when stuck (v54)
+    def fit_all(i):
+        if i == len(order): return True
+        b = order[i]; tried = set()
+        for c in sorted((c for c in caves if c[1] + size(b) <= c[2]), key=lambda c: c[2] - c[1]):
+            room = c[2] - c[1]
+            if room in tried: continue
+            tried.add(room); c[3].append(b); c[1] += size(b)
+            if fit_all(i + 1): return True
+            c[3].pop(); c[1] -= size(b)
+        return False
+    import sys; sys.setrecursionlimit(10000)
+    if not fit_all(0): raise ValueError('plus de place pour les routines de crew')
     cave_of = {}; bad = []
     for lo, _, _, bl in caves:
         for l in (l for b in bl for l in b):
@@ -377,7 +390,7 @@ def place(S):
 
 
 # block starts for place(); nx and mdq are not fallen into (an unconditional jump comes before them)
-TOP = {'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'vp', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
+TOP = {'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'apitch', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
 
 
 # ---------------------------------------------------------------------------------------------------- disc layout
@@ -457,8 +470,9 @@ def patches(fs_read, placed):
     for f, a in RACE.items(): P.append((f, a - 12, J(3, lb['rpv' if f == '/VS.BIN' else 'rp_' + race_regs[f]])))
     for a in MDL_SITES: assert w_ms(a) == J(3, FN_MDL), hex(a); P.append(('/MAIN_SEL.BIN', a, J(3, lb['mdl'])))
     for a in WEAR_UPLOADS: assert w_ms(a) == J(3, UPLOAD), hex(a); P.append(('/MAIN_SEL.BIN', a, J(3, lb['wup'])))
-    assert w_ex(PLAY) == 0x3c028005 and w_ex(PLAY + 4) == 0x944208a8          # lui v0, 0x8005 / lhu v0, 0x8a8(v0)
-    P += [('/SCES_009.92', PLAY, J(2, lb['vp'])), ('/SCES_009.92', PLAY + 4, 0)]
+    for f, a in VOICE_SITES.items():            # addiu v0, zero, 0x5CE -> jal apitch (sw v0 to the voice block follows)
+        d = fs_read(f); assert struct.unpack_from('<I', d, a - OVL)[0] == 0x240205CE, (f, hex(a))
+        P.append((f, a, J(3, lb['apitch'])))
     return P
 
 
