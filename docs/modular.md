@@ -509,3 +509,214 @@ v56 : **Big Air Master réservé à Yaggi** : ce mode n'a pas d'écran de choix 
 était dans `MODES` de `crew` : si Jicchi, Nick ou Kelly restait choisi d'un autre mode, le chargement du Big Air Master
 prenait les fichiers de l'alias et ne finissait jamais (Kelly). Le bit 6 est retiré ; vérifié dans l'émulateur (ALIAS
 forcé à Kelly, la session démarre avec Yaggi).
+
+v57 : **Boss en tenue noire** (`remix/bossout.py`, mod `crew`). La tenue « squelette » noire du Boss de l'ordinateur
+est déjà sur le disque en texture de joueur : FR/FBD3/BOSS1.FBD (fichier 0xD9), que le jeu ne prenait que pour le
+joueur 2 quand les deux joueurs choisissent Boss en VS (texture = 0xD8 + joueur).
+- Écran WEAR : MAIN_SEL ne l'ouvrait que pour les riders 0..3 (`slti v0, v0, 4` en 0x80060508, 0x800616F4, 0x80062310 :
+  5 maintenant). Pour Boss, une seule rangée comme les ensembles du jeu : `ensd` (0x80061DE8) prend le chemin du
+  libellé d'ensemble, `ensu` (0x80062198) ignore haut / bas, `ensr` (0x80061FFC, 0x800620CC) bascule la tenue 0 / 1
+  dans les curseurs veste et pantalon ; validée comme g_jacket.
+- Aperçu : func_800640AC (envoi des textures du WEAR, tables des riders 0..3 seulement) est sauté pour Boss (`ensp`) ;
+  la tenue va dans BOUT (0x8001FCA8) et le modèle est reconstruit par `mdl` de crew, qui appelle désormais `bossk` au
+  lieu de `aval` : modèle de menu 4 quand Boss porte la tenue noire. Ce modèle est fait par le patcheur comme ceux des
+  alias, depuis le modèle de fin de Boss (ENDING/S_CHR/ED_CHR71.DAT, texture ENDING.FBD x 704, y 256, palette 484),
+  mis dans la colonne VRAM du Boss du menu (x 640, y 256, palette 484). Sa tête est tournée d'un demi-tour (option
+  `flip` de crewmenu) et ses cheveux retirés (option `drop` : 60 primitives texturées dans un carré blanc, u 96..127,
+  v 0..31, que la fin du jeu remplit elle-même ; le Boss du joueur est chauve). `bossk` demande aussi le modèle à
+  l'avance quand Boss est sous le curseur (le menu montre l'autre en attendant). Tables de crew à 4 modèles (DATA2) ;
+  PENDING / DUMMY passés dans DATA (0x8001FCA0).
+- Courses : les chargements de texture du rider du joueur (crochets ld24 / ld20 de crew en 0x8001D55C, 0x8001D644,
+  0x8001D938) passent par `bt…` : le fichier 0xD8 / 0xD9 de Boss est xoré avec la tenue du joueur (le joueur 2 en VS
+  garde l'autre si les deux prennent Boss). Compétition (mod `riders`, `tex`) : les riders 4..6 prennent
+  0xD0 + 2 × rider + (3 veste + pantalon) / 4 & 1 ; avant, une veste / un pantalon laissés par un autre rider leur
+  donnaient un autre fichier (Boss après Yaggi veste 2 / pantalon 2 prenait SNOW0).
+- Place : code avec les routines de crew (`place`), plus deux fonctions PsyQ jamais appelées (0x80028F94..0x80029014,
+  0x8002F5E0..0x8002F644 : aucune référence à aucune adresse de leur corps). Écarté : 0x80025820 (gestionnaire
+  d'exceptions, recopié au démarrage) et 0x8001FA98 (entrée au milieu, 0x8001FAAC, 9 appels). La fin de l'exe à partir de
+  0x800505B8 est effacée au démarrage (BSS) : rien à y mettre.
+- Couleur du boost : gris acier pour la tenue noire.
+- Vérifié dans l'émulateur : WEAR (bascule, aperçu, validation), Free Style (BOSS0 / BOSS1 selon la tenue), Compétition
+  (Big Air en noir), Jicchi en Free Style inchangé.
+
+v58 : **tenue inédite de Cindy** (`remix/cgrider.py`, mod `crew`). `ENDING/S_CHR/ED_CHRCG.DAT` est un modèle de la fin
+que le jeu ne charge jamais (aucun chemin dans la table des fichiers) : c'est Cindy (elle lit l'emplacement de texture
+de Cindy dans la fin, x 384 de ENDING.FBD, palettes 480 / 481 : visage, cheveux, veste rouge, pantalon beige, chaussures
+rouges tombent juste), plus fine, à talons, queue de cheval, sans planche (15 pièces).
+- Menu : 7e tenue de Cindy sur l'écran WEAR (rangée des vestes, 0..6 ; 3..5 : ses tenues cachées du mod `outfits`), dans
+  les modes où la course la charge (Free Style, Big Air, Halfpipe, Board Park ; pas en Compétition ni en VS). Modèle de
+  menu 5 de crew : `crewmenu` gagne `pal2` (pièces sur la 2e ligne de palette : hanches, jambes, comme le modèle de fin
+  de Cindy) et `copy` (le carré u 96..127, v 0..31, blanc dans ENDING.FBD — la fin le remplit — reçoit des cheveux :
+  sa frange). Les chunks de menu ont leurs palettes en 0x7600 (2 lignes) ; la sauvegarde de la colonne du rider de base
+  passe à MENU_SAVE + 0x404 ; rectangles VRAM courts (COLXY, CLUTYH) et construits par `rcol` / `rclut`.
+  `bossk` rend 5 pour Cindy quand BOUT = 6 ; `ensr` fait défiler sa rangée de vestes ; `ensp` montre ce modèle pour la
+  tenue 6 et remet celui de Cindy pour les autres. Validée, la tenue devient veste 3 + tenue cachée (mod `outfits`).
+- Course : `ldg` (crochet `ld` de crew) charge ses deux fichiers à la place de ceux de Cindy (rider 2, tenue cachée,
+  veste 3) ; entrées de fichiers en 0x8001C1A0 (copie morte de la boucle de func_8001C748).
+  - Modèle (`cg_pmd`, fait par le patcheur) : les 12 objets de FR/1P/FRFM1.PMD. Ses 15 pièces sont mises dans la pose de
+    course de Cindy : pour chaque pièce, la transformation qui envoie la pièce de fin de Cindy (ED_CHR21) sur son objet
+    de course (−90° autour de y, échelle 0,59, puis centre / axe principal / longueur) — 15 petites matrices entières
+    calculées à la génération (`cgrider.params`). Ses pieds vont avec la planche (objet 3, bottes de Cindy retirées),
+    ses semelles noires (18 triangles plats) sont laissées de côté.
+  - Taille : le jeu garde le modèle du joueur dans un tampon à la taille du plus gros (Irin, 41 664 octets) ; le modèle
+    de fin donnait 80 Ko (blocage à l'écran de chargement : vérifié à 61 et 57 Ko, passe à 40 Ko). Simplification par
+    fusions d'arêtes (erreur quadrique, sommets existants, bords des pièces gardés, pas de triangle retourné ; liste de
+    paires de sommets dans le paquet, `cgrider.decimation`), puis triangles réunis en quads (type 0x13, deux triangles
+    qui partagent une arête et ses UV : le GPU dessine les mêmes) : 35 600 octets.
+  - Texture (`cg_fbd`) : ses UV lisent la texture 8 bits de la fin (128 × 256) ; la course veut 4 bits : pièces qui
+    partagent des texels regroupées, 16 couleurs par groupe (médiane, entiers seulement), une palette par groupe
+    (lignes 493 / 494).
+  - Le tout en entiers : disc.js fait les mêmes octets (vérifié).
+- Vérifié dans l'émulateur : WEAR (7 tenues en Free Style, 6 en Compétition), Free Style et Halfpipe avec elle, Jicchi
+  et Boss en noir inchangés. Non testé : VS, Big Air, Board Park.
+
+v59 : **tenue inédite de Cindy retirée** (`bossout.CG_ON = False`). En course, le modèle converti était trop maigre et
+couvert de traînées sombres sur les jambes : pas présentable. La 7e tenue n'est plus proposée (WEAR : 6 tenues), le
+menu ne précharge plus son modèle, ses fichiers de course ne sont plus construits. Le code (cgrider.py, cg_* de
+modular.py et disc.js, ldg, modèle de menu 5) reste, inactif, pour une reprise.
+
+v60 : **lettres R-E-M-I-X du Board Park** (`remix/bpletters.py`, mod `crew`), à la manière des lettres S-K-A-T-E de Tony
+Hawk's : Jicchi, Nick et Kelly ne se gagnent plus avec les 100 % mais en ramassant en une descente les cinq lettres qui
+flottent dans le Board Park.
+- BP.BIN : la boucle principale appelle à chaque image une fonction vide (func_80074344, 0x8005C31C, comme celle de HP
+  qu'utilise hplive) : l'appel passe par `rlx` (fonctions mortes 0x8006EA48..0x8006EE54, `rproj` 0x8006AB74, `rq`
+  0x800943B8 ; images en 0x8008ECAC / 0x80093FDC / 0x80070A64 ; tables et variables 0x8007CF1C).
+- Rider : D_8009FE24[0], position + 0x2C / 0x30 / 0x34 (32 bits, un rider fait ~265 de haut, y vers le bas), caméra
+  + 0x6D8 (H = + 0xA = 150). Projection comme la traînée du boost : (GsWSMATRIX 0x80058E20 (lettre − rider)) >> 12 +
+  translation 0x80058E34, écran = x H / z, y H / z (vérifié : le rider tombe sur ses pieds).
+- Lettres placées sur une descente enregistrée dans l'émulateur : sur la neige au début, en haut du 1er saut, sur la
+  neige, en haut du 2e saut, dans le bowl de la fin (150 au-dessus de la position enregistrée). Prise à moins de 450 sur
+  les trois axes (un son) ; dessinées jusqu'à 14 000 (POLY_FT4, demi-taille 220 H / z), images dans la police du logo
+  REMIX (remix/fonts, pas un fichier du jeu), 24 × 22, 4 bits, envoyées en VRAM libre (x 384, y 0 ; palette 448, 192).
+- Rangée REMIX en haut à gauche (prises en clair, les autres sombres) ; une nouvelle descente (la position saute) remet
+  à zéro ; les cinq : bit 31 du mot sauvegardé 0x80057438 (les interrupteurs du mod options utilisent 0..20), la rangée
+  clignote, et le MASK du mod news reçoit 0x10000 : bandeau JICCHI NICK KELLY UNLOCKED au retour au menu.
+- `acomp` de crew lit ce bit (ou le mot du mod unlock) au lieu de la formule des 100 % ; news : les 100 % donnent
+  CONGRATULATIONS + GAME COMPLETED seulement ; UNLOCK EVERYTHING (options) pose aussi le bit 31.
+- Vérifié dans l'émulateur : les cinq prises dans l'ordre, bit posé, bandeau au hub, Jicchi choisissable ; sans les
+  lettres (progression à 100 %), les trois restent gris ; RESTART remet les lettres à zéro.
+
+v61 : **lettres R-E-M-I-X refaites** (`remix/bpletters.py`).
+- Parcours décodé (DATA/CRS/CRS_BS.DAT, partie 1 « CJ ») : 234 sections de 0x38 octets (position monde x, y, z comme
+  les riders ; liens ; deux listes d'index ; objets TMD 1-based de la partie 0 : piste, décor, objets, terrain ; sommets
+  relatifs à la section). La hauteur du rider = celle des triangles piste + terrain (vérifié sur une descente
+  enregistrée, à l'unité près). Objets repérés : portes de slalom (sections 12..28), glissière métallique (52, 53),
+  tronc (130..137, voie gauche de l'îlot d'arbres), demi-tube en bois (142..150, voie droite), parking avec deux
+  semi-remorques, bus et taxis (186..201). Les camions, troncs et rails sont des murs pour le jeu (on les longe).
+- Lettres : R derrière la porte de la section 21, E / M en haut des deux grands sauts, I juste après le bout du tronc,
+  X sur le toit du premier camion (prise en le longeant : rayon 900 en x / z, 2300 en y). Rayons par lettre (table de
+  16 octets : x, y, z, rayon x / z, rayon y).
+- Les lettres tournent (demi-largeur = demi-taille × cos, 32 pas, phase par lettre ; largeur négative = image miroir).
+- Écran d'objectifs 300 images au départ de chaque descente et quand les cinq sont prises : GRAB THE LETTERS R E M I X /
+  TO UNLOCK JICCHI NICK KELLY / STATUS: LOCKED (rouge) ou UNLOCKED (vert), avec la routine de texte de BP
+  (func_80086F14 : OT, prims, chaîne, x, y en pile ; SPRT 8 × 12 de la police ASCII en VRAM x 320, y 256, palette
+  992, 460), sprites recolorés, puis un DR_MODE (0xE1000415) lié en dernier. Code `rov` en 0x800931BC, `rli`
+  (LoadImage) avec `rproj` en 0x8006AA7C ; tables 0x8007CED4..0x8007D084 (trois fonctions mortes de suite).
+- Sons (mesurés en différence de deux descentes identiques dans l'émulateur) : 0x13 à chaque lettre (court, aigu),
+  0x12 pour les cinq ; 0x11, 0x15, 0x16 ne s'entendent pas.
+- Écran REMIX, onglet RIDERS : interrupteur 21 PARK ICONS JICCHI NICK KELLY (bit posé = lettres absentes). Place : le bloc
+  `di1` coupé en deux, les tables tri / crx / lclut déplacées au début de DATA.
+- Vérifié : les cinq prises (lettres posées sur la trajectoire du pilote automatique), bit 31, UNLOCKED en vert,
+  rangée allumée ; positions réelles calculées sur la géométrie du parcours.
+
+v62 : lettres revues après retour du joueur : on **monte sur les camions** (rampe à l'arrière de la remorque) et on
+**glisse sur les rails / troncs** (L1 / R1 une fois dessus). Dans l'émulateur : un rider passé par la rampe roule sur
+le toit (y 154390..154520 à z −296800..−298100, la neige 156155 dessous) — X y est maintenant posé (rayon 450 partout)
+et ramassé en test (code v61 injecté dans un état du parking). E passe sur la glissière métallique près de son bout
+(dessus 47483 à z −96400, rayon y 500 : la neige est 660 plus bas), I sur le tronc près de son bout (dessus 126933 à
+z −246100, rayon y 400) : on ne les prend qu'en glissant dessus. M reste en haut du 2e grand saut, R derrière la porte.
+(Monter sur un rail n'a pas pu être automatisé : le pilote le longe.)
+
+v63 : **écran REMIX par mode de jeu** (`remix/options.py`) : six onglets COMP, FREE, AIR, PIPE, PARK, GAME au lieu de
+RACE / RIDERS / GAME ; chaque onglet de mode liste les options qui jouent dans ce mode (vue arrière, contrôle aérien
+dans plusieurs : c'est le même bit, partagé), GAME les réglages de tout le jeu. Les réglages restent dans le mot
+sauvegardé 0x80057438 (un seul mot libre dans la sauvegarde : pas de valeurs séparées par mode).
+- Place : MODE_SEL passe à 85 secteurs (`toggles.SCREEN` = 0x1000 octets, le tas du menu démarre 0x800 plus loin ;
+  vérifié : Board Park et une course Free Style démarrent) ; pointeurs des lignes en demi-mots.
+
+v64 : **réglages par mode** : VUE ARRIÈRE et CONTRÔLE AÉRIEN, les seules options présentes dans plusieurs modes, ont
+un bit par mode dans les bits libres du mot sauvegardé (REAR VIEW : COMP 22, FREE 23, AIR 24, PIPE 25, PARK 26 ; AIR
+CONTROL : COMP 3, FREE 27, AIR 28, PIPE 29, PARK 30) ; le reste est global (onglet GAME, ou option d'un seul mode).
+`pmd` (appelé par `opt` à chaque image de l'écran des modes, avant `oap`) lit le curseur (0x80070B2C : 0 COMP, 1 BIG
+AIR, 2 HALFPIPE, 3 FREE STYLE, 4 BOARD PARK ; table `pmt`) : la vue arrière du mode sous le curseur va dans le bit 0
+(lu par le mod rear en course), son contrôle aérien dans le bit 3 de `fx` (l'octet des drapeaux que lit `oap` pour
+les mots de l'exe). Vérifié : FREE coupé → bit 0 posé et mot 0x8004FA44 à sa valeur « off » curseur sur FREE,
+valeurs « on » sur les autres modes ; onglets FREE OFF / OFF, les autres ON.
+Site : la page Progression lit le mot 0x80057438 (déblocage des lettres, bit 31, et les réglages de l'écran REMIX
+par onglet). Sauvegarde de coupe après chaque round : déjà en place depuis la v51 (`boost.SAVE_SITE`).
+
+v65 : **Jicchi / Nick / Kelly : un seul réglage**, dans l'onglet PARK : JICCHI NICK KELLY PARK ICONS (bit 16 : les
+riders et les lettres du Board Park ensemble ; `bpletters.OPT_BIT` passe de 21 à 16). **Entrée PROGRESS** sur l'écran
+des modes, sous le logo REMIX (police du menu) : Bas depuis REMIX la choisit (si le mod progress est là : son hook
+0x800643B4 n'est plus `jal func_8002E228`, et son interrupteur 14 est actif), X affiche la page de progression (`pw`
+met SELECT dans les mots de manette du jeu tant que `pg` vaut 1), Triangle / Rond / X la ferme. Vérifié.
+
+v66 : **boost SSX en Free Style** (`remix/boost.py`, `free_ops`) : FREE.BIN a la même boucle de course que SBC2 (son
+appel de func_8006D274 en 0x8005EFAC, s0 = le rider) et les champs du rider décalés de 8 octets à partir de ~0x4800
+(vitesse en + 0x48E8). L'entrée de FREE (appel de func_8001BFD4 en 0x8005AED0) copie sa propre image du boost
+(`image(FREE_P)` : sans l'instantané / RETRY de la coupe) à BASE, depuis 10 fonctions mortes de FREE (les mêmes que
+BP) ; `bft` (0x80093A44) range s0 dans FREE_SLOT (0x801F3FFC) et saute à bmain ; tables de vestes après bft.
+Interrupteur propre : bit 21 (SSX STYLE BOOST, onglet FREE ; le bit des PARK ICONS jusqu'à la v64). Vérifié : jauge
+pleine, 120 images avec R2 → 30 % de distance en plus (140 km/h contre 103), jauge 480 → 377, traînée affichée ;
+Boarder Cross identique mot pour mot.
+
+v67 : **PROGRESS en logo vert** (même police et même style que le logo REMIX, `title.word(colors=, outline=)`,
+`options.logo('PROGRESS', 10, …)`, VRAM libre du menu x 384, y 0, palette 384, 64 ; dim, ou pulsant quand choisi) ;
+**SELECT n'ouvre plus la page** : `pw` retire le bit SELECT des mots de manette du jeu à chaque image, l'entrée PROGRESS
+le remet tant que la page est ouverte (ligne 14 : PROGRESS PAGE (MENU)). **Onglets** : noms espacés régulièrement
+entre le bord gauche des lignes et la colonne ON / OFF (table `tabx`) ; COMP réordonné (la course : vue arrière, boost,
+figures en l'air, classement, radar, chutes, chocs « KNOCK RIDERS DOWN » ; puis la coupe : RETRY, qualifications,
+Hard + Mirror, Boss / Gray / Snowman).
+
+v70 : **sortie du Free Style réparée** : depuis la v66, quitter une course de Free Style bloquait le chargement (tous
+les riders) : le boost rangeait le pointeur du rider en 0x801F3FFC = `toggles.NEXTA` (l'appel d'origine que le bloc
+des interrupteurs rappelle au chargement de l'overlay suivant) ; il est maintenant en 0x801F3FF8. Vérifié : Exit avec
+Kelly → retour au titre. **Couleur du boost** : la table suit la veste enregistrée (l'écran WEAR les montre dans
+l'ordre 0, 2, 1 : vestes 1 et 2 inversées jusqu'ici, la veste camouflage de Jin donnait du jaune) et les alias
+(Jicchi, Nick, Kelly : `crew.ALIASV`) ont leurs couleurs (Kelly : bleu glacier). **Boost plus franc** : vitesse + 1/8
+par image (avant 1/32) jusqu'au plafond 340 (avant 310) : 103 → 169 km/h en une seconde. **Barre du Free Style**
+sous les points de TOTAL TRICK (elle était cachée derrière l'étiquette). **Lettres du Board Park** : M à la
+séparation des pistes devant le premier sapin de l'îlot, I sur le toit du camion, X juste avant le saut final
+(section 222) sur la droite.
+
+v71 : **boost absent du replay** : bmain sort quand le mot d'état de la boucle de course vaut 6 (replay ; 2 en course) —
+FREE 0x8009E230, SBC2 0x8009144C (même code dans les deux : `sw` juste avant `jal func_80015D18(0x5CE, …)`). Les
+directions des traits de vitesse quittent l'image à BASE (pleine) pour l'overlay (SBC2 après JPAL, FREE après les
+tables de vestes). **Chutes en chiffres en Free Style** (`radar.free_fall_ops`) : même `rfall` sur l'appel des billes
+de FREE (0x8006D2C8), routines de texte du HUD de FREE trouvées par leur code (0x800942E4 / 0x80094670, police
+D_800A3FB8), code coupé en quatre petites fonctions mortes ; la ligne FALLS AS A NUMBER (bit 17) est aussi dans
+l'onglet FREE. Vérifié : une bille + « x3 » ; replay sans barre.
+
+v72 : **musique du menu qui ne redémarre plus sur Jicchi / Nick / Kelly** : la lecture de leur modèle 3D sur le CD
+coupait la musique (CD audio), relancée depuis le début (`MUSIC(3, 2)`, v54). Maintenant `mreq` appelle la pause des
+courses du jeu (func_800173F0 : position courante gardée en D_800509CC, CdlGetlocP) avant la lecture, et `mpoll`
+remet le mode « report » (CdControl(CdlSetmode, 4)) puis la reprise du jeu (func_800174F8 : CdlPlay depuis la
+position). Mesuré : plus de redémarrage (le niveau ne repart pas sur l'intro) ; il reste un silence d'environ 0,3 s
+pendant la lecture.
+
+v73 : **Big Air Master** : « GRAY IN n » / « GRAY OK! » (bamlive) passe en haut à gauche sous UNCOOL (x -150, y -56) :
+en haut à droite, sous le nom de la note, il était coupé par les combos. Notes du Big Air Master relevées : le
+compteur D_8009B954 vaut -1 pendant l'essai (PRACTICE) et passe à 0 au « GO!! » de la session (func_8005BBDC, appelée
+en 0x800749D8 quand le niveau D_8009CF10 vaut 0) ; Pause → Restart pendant l'essai le relance. STOP (bamstop) en
+session : TIME passe à 1'00"040, YOUR GRADE IS…, puis le classement TRICK MASTER avec 1'00"040 (vérifié, niveau 114
+→ GRAY).
+
+v74 : « GRAY IN n » du Big Air Master revient en haut à droite sous le nom de la note, 16 pixels plus haut (y -76)
+qu'en v53..v72 (il mordait sur les noms de figures) ; EXIT sous SAVE après une manche gagnée (voir competition.md).
+
+v75 : **STOP du Big Air Master réparé pour les longues sessions** : la session ne dure pas 60 s fixes. D_80094288 est
+la limite en millisecondes (60000 au départ), rallongée par les figures réussies (func_8005F960, appelée chaque image
+avec le temps écoulé D_8009B954 × 40) ; le gros compteur en haut au milieu = (limite − écoulé) / 1000, et la session
+finit quand il atteint 0. Jusqu'à la v74, STOP mettait l'écoulé à 60 s : après une longue session (limite de 25 min),
+la limite restait au-dessus, le jeu continuait comme après Continue et le compteur affichait 999. Maintenant STOP met
+la limite à 0 : la session finit tout de suite, avec le vrai temps (TIME n'est plus forcé à 1'00"). Vérifié : limite
+900000 ms (compteur 894), STOP → compteur 0, « YOUR GRADE IS… », TIME 0'07"640.
+
+v76 : **boost à 2 joueurs** (Free Style 2P, VS.BIN ; `boost.vs_ops`). La fonction du HUD de chaque joueur
+(func_8005F354, s0 = son rider, appelée pour chacun à chaque image) appelle func_8006C150 en 0x8005F464 : l'appel
+passe par `bvt`, qui reconnaît le joueur (rider == D_800A3668[1] : joueur 2) et remplit VS_CUR (0x801F3E80 : rider,
+mots de travail VARS / VARS2, mot de manette 0x800A2810 / 0x800A2812 (relevés dans l'émulateur), rider / veste
+0x80057408 / 0x80057412, alias crew.ALIASV / ALIAS2), puis bmain (image `image(VS_P)` copiée à l'entrée de VS depuis
+quatre fonctions mortes de VS). Barre sous les points de chaque moitié d'écran ; mot d'état de la course de VS
+0x8009DABC (replay) ; même interrupteur que le Free Style (bit 21). Vérifié : jauges pleines, R2 du joueur 1 seul →
++41 % de distance pour lui seul, jauge 480 → 377 ; idem pour le joueur 2.

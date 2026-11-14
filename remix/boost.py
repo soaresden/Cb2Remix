@@ -15,7 +15,7 @@
 #     + 1 while a trick button is held (L1 L2 R1 triangle circle square); a stumble (+ 0x740) loses it;
 #   - landing: LAND frames later, without a stumble, meter += pending (+ BONUS after an air of 15 frames or more);
 #   - R2 held on the ground, meter > 0, no stumble: the racer's velocity (+ 0x48F0, three words, about 400 x the move
-#     of a frame) grows by 1/32 each frame while the move is under CAP (normal top speed ~ 230; v43..v47 added half
+#     of a frame) grows by 1/8 each frame (v70; before 1/32) while the move is under CAP (normal top speed ~ 230; v43..v47 added half
 #     the move to the position afterwards, which the camera showed as jerks), meter - COST, the trail shown TRAILF
 #     more frames;
 #   - a move of more than 4000 (a new race, a retry) clears everything.
@@ -48,7 +48,7 @@ SAVE_SITE = 0x8008262C        # results of a Boarder Cross: "beq v1 (round), 2" 
 EXIT_SITE, EXIT_BACK, BX_AGAIN = 0x8005B084, 0x8005B08C, 0x8005B1A0   # sbc2_entry: exit code -> s0; reload the BX
 RIDERS, G_RIDER, PAD = 0x8009B9A8, 0x80057408, 0x8004FBF0
 WS, PRIMS = 0x80058E20, 0x80058E0C
-VEL, CAP = 0x48F0, 310                     # the racer's velocity (about 400 x its move per frame); boost cap (move per frame)
+VEL, CAP = 0x48F0, 340                     # the racer's velocity (about 400 x its move per frame); boost cap (move per frame)
 MAX, COST, BONUS, LAND, TRAILF = 480, 4, 25, 10, 10
 NH, ZMIN = 8, 60
 TRAIL_ENT, BAR_ENT = 12, 4
@@ -62,16 +62,18 @@ _C = dict(pink=(255, 105, 180), gold=(255, 200, 30), sky=(120, 195, 245), orange
           camo=(80, 140, 60), red=(230, 40, 60), peri=(140, 140, 250), green=(60, 190, 70), steel=(150, 155, 175),
           cyan=(70, 200, 245), brown=(170, 115, 60), teal=(90, 210, 200), navy=(50, 90, 230), blue=(40, 120, 220),
           silver=(205, 210, 225), ice=(130, 175, 240))
-JACKETS = [['pink', 'gold', 'sky'], ['orange', 'yellow', 'camo'], ['red', 'peri', 'green', 'steel', 'cyan', 'brown'],
-           ['teal', 'pink', 'gold', 'navy', 'blue', 'pink'],
-           ['gold'], ['silver'], ['red'],                              # g_rider 4..6: Boss, Gray, Snowman (one outfit)
+# v70: by the stored jacket (g_jacket): the WEAR screen shows them in the order 0, 2, 1 (checked: Jin's camo = 1)
+JACKETS = [['pink', 'sky', 'gold'], ['orange', 'camo', 'yellow'], ['red', 'green', 'peri', 'steel', 'cyan', 'brown'],
+           ['teal', 'gold', 'pink', 'navy', 'blue', 'pink'],
+           ['gold', 'steel'], ['silver'], ['red'],                     # g_rider 4..6: Boss (v57: black outfit 1), Gray, Snowman
            ['gold'], ['silver'], ['red'],                              # 7..9 (not used)
            ['yellow'], ['blue'], ['ice', 'peri', 'green', 'steel', 'steel', 'steel']]   # Jicchi, Nick, Kelly
 JNAMES = sorted(_C)
 JPAL_WORDS = [(_C[n][2] << 16) | (_C[n][1] << 8) | _C[n][0] for n in JNAMES]
 JTAB_BYTES = bytes(JNAMES.index(j[min(k, len(j) - 1)]) for j in JACKETS for k in range(6))
 JTAB, JPAL = 0x8007C760, 0x8007C7B0          # SBC2, after btr / rtr (radar's data function, to 0x8007C81C)
-assert len(JTAB_BYTES) <= JPAL - JTAB and JPAL + 4 * len(JPAL_WORDS) <= 0x8007C81C
+SBC2_DIRS = JPAL + 4 * len(JPAL_WORDS)       # v70: the speed lines' directions here (the image at BASE was full)
+assert len(JTAB_BYTES) <= JPAL - JTAB and SBC2_DIRS + 4 * 10 <= 0x8007C81C
 WTAB = [max(8, 48 - 14 * i) for i in range(NH + 1)]   # half width of the ribbon at history point i (world units)
 import math
 DIRS = [(round(128 * math.cos(math.radians(a))), round(-128 * math.sin(math.radians(a)))) for a in (-15, 10, 35, 60, 82, 98, 120, 145, 170, 195)]
@@ -92,7 +94,29 @@ def li(r, v):
 def xy(x, y): return ((y & 0xffff) << 16) | (x & 0xffff)
 
 
-def main_code(tables):
+# v66: the boost in the Free Style too (FREE.BIN: the same race loop, the racer's fields from about 0x4800 on 8 bytes
+# lower). Per race overlay: where the player's racer pointer is, the velocity, the function the hook replaced, the
+# jacket tables, the switch (REMIX screen: COMP bit 19, FREE bit 21)
+SBC2_P = dict(riders=RIDERS, vel=VEL, tail=SBC2_TAIL, jtab=JTAB, jpal=JPAL, bit=BOOST_BIT, phase=0x8009144C, dirs=SBC2_DIRS)   # v71: the race loop's state (6: replay)
+FREE_SITE, FREE_TAIL = 0x8005EFAC, 0x8006D274    # jal func_8006D274 in FREE's race loop (func_8005EEB0, s0 = the racer)
+FREE_ENTRY, FREE_ENTRY_TAIL = 0x8005AED0, 0x8001BFD4   # free_entry's call of func_8001BFD4
+FREE_SLOT = 0x801F3FF8                     # the racer pointer, stored by the FREE hook (`bft`) (v70: was 0x801F3FFC = toggles.NEXTA:
+                                           # the exit of the Free Style crashed in the loading)
+FREE_CAVES = [(0x80070A40, 0x80070E4C), (0x8008F534, 0x8008F878), (0x8007F378, 0x8007F528), (0x80094864, 0x800949D4),
+              (0x8006CD10, 0x8006CE78), (0x80072D1C, 0x80072E80), (0x80094C40, 0x80094D08), (0x800617C8, 0x80061868),
+              (0x8006A8D0, 0x8006A948)]    # dead functions of FREE.BIN (as BP's: the same engine)
+FREE_BFT = (0x80093A44, 0x80093B50)        # `bft` and the jacket tables
+FREE_BIT = 21
+FREE_JPAL = FREE_BFT[0] + 0x40; FREE_JTAB = FREE_JPAL + 4 * len(JPAL_WORDS)     # after bft (in FREE: no room left at BASE)
+FREE_DIRS = (FREE_JTAB + len(JTAB_BYTES) + 3) & ~3
+assert FREE_DIRS + 40 <= FREE_BFT[1]
+FREE_P = dict(riders=FREE_SLOT, vel=VEL - 8, tail=FREE_TAIL, jtab=FREE_JTAB, jpal=FREE_JPAL, bit=FREE_BIT, bx=-140, by=-28, phase=0x8009E230, dirs=FREE_DIRS)   # v70: bar under TOTAL TRICK's points
+
+
+def main_code(tables, P=None):
+    P = P or SBC2_P
+    RIDERS, VEL, SBC2_TAIL, JTAB, JPAL, BOOST_BIT = P['riders'], P['vel'], P['tail'], P['jtab'] or tables['jtab'], P['jpal'] or tables['jpal'], P['bit']
+    BX, BY = P.get('bx', globals()['BX']), P.get('by', globals()['BY'])
     V = lambda o: f'{o}(s1)'
     S = ['bsnap:', f'lui t0, {H(SNAPR)}', f'lw t1, {L(SNAPR)}(t0)', 'lui t2, 0x8005', 'bnez t1, bsn9', 'lw t3, 0x7420(t2)',
          'addiu t4, zero, 1', 'bne t3, t4, bsn9', 'lw t3, 0x745c(t2)', 'nop', 'bne t3, t4, bsn9', 'lw t3, 0x7458(t2)', 'nop',
@@ -110,11 +134,15 @@ def main_code(tables):
           'lui t2, 0x8005', 'sw zero, 0x7420(t2)', 'sw zero, 0x745c(t2)', 'addiu t4, zero, 2', f'sw t4, {L(SNAPR)}(t0)',
           f'j {BX_AGAIN}', 'nop',
           'rr9:', f'j {EXIT_BACK}', 'slti v0, s0, 5']
+    if P is not SBC2_P: S = []                  # FREE: no cup snapshot / retry
     S += ['bmain:', 'addiu sp, sp, -0x70', 'sw ra, 0x10(sp)', 'sw a0, 0x14(sp)', 'sw a1, 0x18(sp)', 'sw a2, 0x1c(sp)', 'sw a3, 0x20(sp)',
          'sw s0, 0x24(sp)', 'sw s1, 0x28(sp)', 'sw s2, 0x2c(sp)', 'sw s3, 0x30(sp)', 'sw s4, 0x34(sp)', 'sw s5, 0x38(sp)',
          'sw s6, 0x3c(sp)', 'sw s7, 0x40(sp)',
          f'lui t0, {H(OPT_FLAGS)}', f'lw t0, {L(OPT_FLAGS)}(t0)', f'lui t1, {(1 << BOOST_BIT) >> 16:#x}', 'and t0, t0, t1', 'bnez t0, bout', 'nop',
-         f'lui t0, {H(RIDERS)}', f'lw s0, {L(RIDERS)}(t0)', 'nop', 'beqz s0, bout', 'nop', *la('s1', VARS),
+         # v71: nothing in the replay (the race loop's state word P['phase'] is 6; 2 in the race)
+         f'lui t0, {H(P["phase"])}', f'lw t0, {L(P["phase"])}(t0)', 'addiu t1, zero, 6', 'beq t0, t1, bout', 'nop',
+         f'lui t0, {H(RIDERS)}', f'lw s0, {L(RIDERS)}(t0)', 'nop', 'beqz s0, bout', 'nop',
+         *(la('s1', VARS) if not P.get('vs') else [f'lui t0, {H(VS_CUR)}', f'lw s1, {L(VS_CUR) + 4}(t0)']),
          # this frame's move
          'lw t0, 0x2c(s0)', 'lw t1, 0x30(s0)', 'lw t2, 0x34(s0)', 'lw t3, 0(s1)', 'lw t4, 4(s1)', 'lw t5, 8(s1)',
          'subu s5, t0, t3', 'subu s6, t1, t4', 'subu s7, t2, t5', 'sw t0, 0(s1)', 'sw t1, 4(s1)', 'sw t2, 8(s1)']
@@ -122,7 +150,9 @@ def main_code(tables):
         S += [f'sra t7, {r}, 31', f'xor t6, {r}, t7', 'subu t6, t6, t7', 'slti at, t6, 4000', 'beqz at, breset', 'nop']
     S += ['or t6, s5, s6', 'or t6, t6, s7', 'beqz t6, bdraw', 'nop',
           f'lw t9, {V(FRM)}', 'nop', 'addiu t9, t9, 1', f'sw t9, {V(FRM)}',
-          'lbu t0, 0x3e(s0)', 'lh t1, 0x740(s0)', f'lui t2, {H(PAD)}', f'lhu t2, {L(PAD)}(t2)', 'nop',
+          'lbu t0, 0x3e(s0)', 'lh t1, 0x740(s0)',
+          *([f'lui t2, {H(PAD)}', f'lhu t2, {L(PAD)}(t2)', 'nop'] if not P.get('vs') else
+            [f'lui t2, {H(VS_CUR)}', f'lw t2, {L(VS_CUR) + 8}(t2)', 'nop', 'lhu t2, 0(t2)', 'nop']),
           'beqz t0, bground', 'nop',
           # in the air
           f'lw t3, {V(PEND)}', 'lh t4, 0x6c4(s0)', 'addiu t3, t3, 1', 'addiu t5, zero, 47', 'beq t4, t5, ba1', 'nop', 'addiu t3, t3, 2',
@@ -144,13 +174,13 @@ def main_code(tables):
           'bg3:', 'andi t5, t2, 2', 'beqz t5, bhist', 'nop', 'bnez t1, bhist', 'nop',
           f'lw t4, {V(METER)}', 'nop', 'blez t4, bhist', 'nop', f'addiu t4, t4, -{COST}', 'bgez t4, bb1', 'nop', 'move t4, zero',
           'bb1:', f'sw t4, {V(METER)}', f'addiu t5, zero, {TRAILF + 1}', f'sw t5, {V(BFR)}',
-          # speed of this frame ~ max(|d|) + (the two others) / 4; below CAP, the velocity (racer + VEL) grows by 1/32
+          # speed of this frame ~ max(|d|) + (the two others) / 4; below CAP, the velocity (racer + VEL) grows by 1/8 (v70)
           'sra t5, s5, 31', 'xor t6, s5, t5', 'subu t6, t6, t5', 'sra t5, s6, 31', 'xor t7, s6, t5', 'subu t7, t7, t5',
           'sra t5, s7, 31', 'xor t8, s7, t5', 'subu t8, t8, t5', 'addu t9, t6, t7', 'addu t9, t9, t8', 'move t5, t6',
           'slt at, t5, t7', 'beqz at, bv1', 'nop', 'move t5, t7', 'bv1:', 'slt at, t5, t8', 'beqz at, bv2', 'nop', 'move t5, t8',
           'bv2:', 'subu t9, t9, t5', 'sra t9, t9, 2', 'addu t5, t5, t9', f'slti at, t5, {CAP}', 'beqz at, bhist', 'nop',
-          f'lw t6, {VEL}(s0)', f'lw t7, {VEL + 4}(s0)', f'lw t8, {VEL + 8}(s0)', 'sra t5, t6, 5', 'addu t6, t6, t5',
-          'sra t5, t7, 5', 'addu t7, t7, t5', 'sra t5, t8, 5', 'addu t8, t8, t5',
+          f'lw t6, {VEL}(s0)', f'lw t7, {VEL + 4}(s0)', f'lw t8, {VEL + 8}(s0)', 'sra t5, t6, 3', 'addu t6, t6, t5',
+          'sra t5, t7, 3', 'addu t7, t7, t5', 'sra t5, t8, 3', 'addu t8, t8, t5',
           f'sw t6, {VEL}(s0)', f'sw t7, {VEL + 4}(s0)', f'sw t8, {VEL + 8}(s0)']
     # history: shift, the position now at HIST
     S += ['bhist:', *la('t0', VARS + HIST + 12 * (NH - 1)), *la('t1', VARS + HIST),
@@ -264,37 +294,45 @@ def main_code(tables):
           'jal btp', 'nop', 'lw ra, 0x44(sp)', 'nop', 'jr ra', 'nop']
     # bcol -> v0: the colour of the jacket worn (g_rider, g_jacket 0..5), tables in SBC2 (the boost is in the competition
     # only, where Jicchi / Nick / Kelly are not playable: their rows are for later)
-    S += ['bcol:', 'lui t1, 0x8005', 'lh v0, 0x7408(t1)', 'lh t2, 0x740c(t1)', 'nop',
+    S += (['bcol:', 'lui t1, 0x8005', 'lh v0, 0x7408(t1)', 'lh t2, 0x740c(t1)', f'lui t3, {H(ALIAS)}', f'lw t3, {L(ALIAS)}(t3)', 'nop'] if not P.get('vs') else
+          # VS: the player's rider / jacket (0x80057408 / 0x80057412 + 0, + 4) and alias (crew ALIASV / ALIAS2) from VS_CUR
+          ['bcol:', f'lui t3, {H(VS_CUR)}', f'lw t1, {L(VS_CUR) + 12}(t3)', f'lw t3, {L(VS_CUR) + 16}(t3)', 'lh v0, 0(t1)', 'lh t2, 4(t1)', 'lw t3, 0(t3)', 'nop'])
+    S += [
+          'beqz t3, bco1', 'nop', 'addiu v0, t3, 9', 'bco1:',
           'sll t1, v0, 1', 'addu t1, t1, v0', 'sll t1, t1, 1', 'addu t1, t1, t2', *la('t2', JTAB), 'addu t1, t1, t2',
           'lbu t1, 0(t1)', *la('t2', JPAL), 'sll t1, t1, 2', 'addu t1, t1, t2', 'lw v0, 0(t1)', 'jr ra', 'nop']
     return S
 
 
-def image():
-    """the words copied to BASE: MAGIC, the code, the tables"""
+def image(P=None):
+    """the words copied to BASE: MAGIC, the code, the tables (FREE: the jacket tables too)"""
     def build(tables):
-        c, l = asm(main_code(tables), BASE + 4)
+        c, l = asm(main_code(tables, P), BASE + 4)
         return c, l
-    c, l = build({'wtab': 0, 'dirs': 0})
+    c, l = build({'wtab': 0, 'dirs': 0, 'jtab': 0, 'jpal': 0})
     t0 = c[-1][0] + 4
-    tables = {'wtab': t0, 'dirs': t0 + 4 * len(WTAB)}
+    tb = JTAB_BYTES + bytes(-len(JTAB_BYTES) % 4)
+    P_ = P or SBC2_P
+    tables = {'wtab': t0, 'dirs': P_['dirs'], 'jpal': 0, 'jtab': 0}
     c, l = build(tables)
-    words = [MAGIC] + [w for _, w in c] + WTAB + [(dx & 0xffff) | ((dy & 0xffff) << 16) for dx, dy in DIRS]
+    words = [MAGIC] + [w for _, w in c] + WTAB
+    if P is not None and P['jtab'] is None:
+        words += JPAL_WORDS + list(struct.unpack('<%dI' % (len(tb) // 4), tb))
     assert BASE + 4 * len(words) <= BASE_END and VARS + VARS_LEN <= 0x801F3FF0
     return words, l
 
 
-def sbc1_code(img):
+def sbc1_code(img, CAVES=CAVES, SBC1_TAIL=SBC1_TAIL, snap=True, clear2=False):
     """`bins`: copies the image to BASE (in pieces: CAVES), clears VARS, FlushCache, then the call it replaces"""
     def S(chunks):
         out = ['bins:', 'addiu sp, sp, -0x20', 'sw ra, 0x10(sp)', 'sw a0, 0x14(sp)', 'sw a1, 0x18(sp)', 'sw a2, 0x1c(sp)', *la('t1', BASE)]
         for k, (src, n) in enumerate(chunks):
             out += [*la('t0', src), *la('t2', src + 4 * n), f'bi{k}:', 'lw t3, 0(t0)', 'addiu t0, t0, 4', 'sw t3, 0(t1)',
                     f'bne t0, t2, bi{k}', 'addiu t1, t1, 4']
-        out += [f'lui t1, {H(SNAPR)}', f'lw t5, {L(SNAPR)}(t1)', 'lui t2, 0x8005', f'sw zero, {L(SNAPR)}(t1)', 'addiu t6, zero, 2',
+        if snap: out += [f'lui t1, {H(SNAPR)}', f'lw t5, {L(SNAPR)}(t1)', 'lui t2, 0x8005', f'sw zero, {L(SNAPR)}(t1)', 'addiu t6, zero, 2',
                 'beq t5, t6, bit1', 'lw t3, 0x7458(t2)', 'lw t4, 0x745c(t2)',     # SNAPR 2: a retry, not a new cup
-                'nop', 'or t3, t3, t4', 'bnez t3, bit1', 'nop', f'sw zero, {L(TRIES)}(t1)', 'bit1:']
-        out += [*la('t1', VARS), *la('t2', VARS + VARS_LEN), 'biz:', 'sw zero, 0(t1)', 'addiu t1, t1, 4', 'bne t1, t2, biz', 'nop',
+                'nop', 'or t3, t3, t4', 'bnez t3, bit1', 'nop', f'sw zero, {L(TRIES)}(t1)', 'bit1:'] if snap else []
+        out += [*la('t1', VARS2 if clear2 else VARS), *la('t2', VARS + VARS_LEN), 'biz:', 'sw zero, 0(t1)', 'addiu t1, t1, 4', 'bne t1, t2, biz', 'nop',
                 f'jal {FLUSH}', 'nop', 'lw ra, 0x10(sp)', 'lw a0, 0x14(sp)', 'lw a1, 0x18(sp)', 'lw a2, 0x1c(sp)',
                 f'j {SBC1_TAIL}', 'addiu sp, sp, 0x20']
         return out
@@ -337,14 +375,115 @@ def ops(disc):
     assert c2[-1][0] < JTAB
     tb = JTAB_BYTES + bytes(-len(JTAB_BYTES) % 4)
     c2 += [(JTAB + i, struct.unpack_from('<I', tb, i)[0]) for i in range(0, len(tb), 4)] + [(JPAL + 4 * i, w) for i, w in enumerate(JPAL_WORDS)]
+    c2 += [(SBC2_DIRS + 4 * i, (dx & 0xffff) | ((dy & 0xffff) << 16)) for i, (dx, dy) in enumerate(DIRS)]
     out = [['w', '/SBC1.BIN', a - OVL, w1(a), x] for a, x in c1 + [(SBC1_SITE, J(3, l1['bins']))]]
     assert w2(SAVE_SITE) == 0x10620004 and w2(SAVE_SITE + 0x14) == 0x24040001
     c2 = c2 + [(SAVE_SITE, 0x10000004)]
     out += [['w', '/SBC2.BIN', a - OVL, w2(a), x] for a, x in c2 + [(SBC2_SITE, J(3, l2['btr'])),
                                                                       (EXIT_SITE, J(2, l2['rtr'])), (EXIT_SITE + 4, 0x00408021)]]
-    return out
+    return out + free_ops(disc) + exit_ops(disc) + vs_ops(disc)
+
+
+def free_ops(disc):
+    """v66: the Free Style: FREE's entry copies its own image (the boost with FREE_P) to BASE; its race loop's call of
+    func_8006D274 goes through `bft` (racer s0 -> FREE_SLOT; bsnap -> bmain when BASE holds MAGIC)"""
+    fr = disc.read_file('/FREE.BIN'); wf = lambda a: struct.unpack_from('<I', fr, a - OVL)[0]
+    assert wf(FREE_SITE) == J(3, FREE_TAIL) and wf(FREE_ENTRY) == J(3, FREE_ENTRY_TAIL)
+    img, l = image(FREE_P)
+    c1, l1 = sbc1_code(img, FREE_CAVES, FREE_ENTRY_TAIL, snap=False)
+    S = ['bft:', f'lui at, {H(FREE_SLOT)}', f'sw s0, {L(FREE_SLOT)}(at)', f'lui t0, {H(BASE)}', f'lw t0, {L(BASE)}(t0)', *li('t1', MAGIC),
+         'bne t0, t1, bf9', 'nop', f'j {l["bmain"]}', 'nop', 'bf9:', f'j {FREE_TAIL}', 'nop']
+    c2, l2 = asm(S, FREE_BFT[0]); assert c2[-1][0] < FREE_JPAL
+    tb = JTAB_BYTES + bytes(-len(JTAB_BYTES) % 4)
+    c2 += [(FREE_JPAL + 4 * i, w) for i, w in enumerate(JPAL_WORDS)] + [(FREE_JTAB + i, struct.unpack_from('<I', tb, i)[0]) for i in range(0, len(tb), 4)]
+    c2 += [(FREE_DIRS + 4 * i, (dx & 0xffff) | ((dy & 0xffff) << 16)) for i, (dx, dy) in enumerate(DIRS)]
+    return [['w', '/FREE.BIN', a - OVL, wf(a), x] for a, x in c1 + c2 + [(FREE_ENTRY, J(3, l1['bins'])), (FREE_SITE, J(3, l2['bft']))]]
 
 
 if __name__ == '__main__':
     img, l = image(); c1, _ = sbc1_code(img)
     print('image', len(img) * 4, 'bytes; last word', hex(c1[-1][0]), 'labels', {k: hex(v) for k, v in l.items() if k in ('bmain', 'btrail', 'bbarf')})
+
+
+# v74: EXIT under SAVE on the won round's menu (NEXT ROUND / GEAR SELECT / SAVE: SBC2 func_80085AFC draws them from a
+# table of sprites (10 bytes: uv, w, h, clut, tpage), at y 0x60 + 0x18 i, cursor in + 0x38 of the menu's context, the
+# SAVE flag in + 0x34 (always 1 with SAVE_SITE)). EXIT is the GAME OVER menu's sprite (func_80085804's table): drawn
+# 4th by `exd` (on the loop's exit, 0x80085D3C), the cursor may go one further (0x80083310: flag + 2), and X on it
+# (`exs`, on the "not SAVE" path) gives the menu's result -1, the GAME OVER's EXIT: back to the title.
+EX_CAVE, EX_CAVE_END = 0x80070D08, 0x80070E9C             # dead function of SBC2
+EX_DRAW_SITE, EX_BOUND, EX_SEL_SITE, EX_BACK = 0x80085D3C, 0x80083310, 0x80083390, 0x80083548
+EX_SAVE_TEST, EX_SAVE, EX_OTHER = 0x80083354, 0x80083360, 0x80083380   # "addiu v0, 2 / bne v1, v0": the SAVE test
+EX_SPR = (0x9088, 40, 16, 0x747B, 22)                      # EXIT (GAME OVER menu)
+EX_X, EX_Y = 144, 0x60 + 0x18 * 3
+SPRITE_FN, TPAGE_FN = 0x800129C0, 0x80012BDC
+
+
+def exit_ops(disc):
+    s2 = disc.read_file('/SBC2.BIN'); w2 = lambda a: struct.unpack_from('<I', s2, a - OVL)[0]
+    assert w2(EX_DRAW_SITE) == 0x02C02021 and w2(EX_BOUND) == 0x24420001 and w2(EX_SEL_SITE) == 0x24020001
+    assert w2(EX_SEL_SITE + 4) == J(2, EX_BACK) and w2(EX_SEL_SITE + 8) == 0xAE62003C
+    spr = EX_CAVE_END - 12
+    # v77: EXIT is line s5 (2 + the SAVE flag: after a save the game clears the flag and SAVE goes away)
+    S = ['exd:', 'addiu sp, sp, -0x28', 'sw ra, 0x20(sp)', 'addiu at, zero, 2', 'slt at, s5, at', 'bnez at, ex9', 'nop',
+         'lw t0, 0x38(fp)', 'addiu t1, zero, 0x60', 'bne t0, s5, ex1', 'nop', 'lbu t1, 0xc0(sp)',      # caller's 0x98
+         'ex1:', 'sw t1, 0x14(sp)', *la('t2', spr), 'sw t2, 0x10(sp)', 'move a0, s6', 'move a1, s2',
+         'sll a3, s5, 1', 'addu a3, a3, s5', 'sll a3, a3, 3', 'addiu a3, a3, 0x60',
+         f'jal {SPRITE_FN:#x}', f'addiu a2, zero, {EX_X}',
+         'move a0, s6', 'move a1, v0', *la('t2', spr), f'jal {TPAGE_FN:#x}', 'lhu a2, 8(t2)', 'move s2, v0',
+         'ex9:', 'lw ra, 0x20(sp)', 'addiu sp, sp, 0x28', 'move a0, s6', 'jr ra', 'move a1, s2',
+         # exs: X on the menu, not SAVE: v1 = cursor (1 = GEAR SELECT, 3 = EXIT)
+         'exs:', 'lw at, 0x34(s3)', 'addiu v0, zero, 1', 'addiu at, at, 2', 'bne v1, at, es1', 'nop', 'addiu v0, zero, -1',
+         'es1:', f'j {EX_BACK:#x}', 'sw v0, 0x3c(s3)',
+         # exv (X, in place of "cursor == 2: SAVE"): SAVE only while the flag is up, else the other lines
+         'exv:', 'lw at, 0x34(s3)', 'addiu t9, zero, 0xa', 'beqz at, ev1', 'addiu v0, zero, 2', 'bne v1, v0, ev1', 'nop',
+         f'j {EX_SAVE:#x}', 'nop', 'ev1:', f'j {EX_OTHER:#x}', 'nop']
+    c, l = asm(S, EX_CAVE); assert c[-1][0] < spr
+    blob = struct.pack('<HHHHH', *EX_SPR) + bytes(2)
+    c += [(spr + i, struct.unpack_from('<I', blob, i)[0]) for i in range(0, 12, 4)]
+    assert w2(EX_SAVE_TEST) == 0x24020002 and w2(EX_SAVE_TEST + 4) == 0x14620009 and w2(EX_SAVE) == 0x2419000B and w2(EX_OTHER) == 0x2418000D
+    c += [(EX_DRAW_SITE, J(3, l['exd'])), (EX_BOUND, 0x24420002), (EX_SEL_SITE, J(2, l['exs'])), (EX_SEL_SITE + 4, 0),
+          (EX_SAVE_TEST, J(2, l['exv'])), (EX_SAVE_TEST + 4, 0)]
+    return [['w', '/SBC2.BIN', a - OVL, w2(a), x] for a, x in c]
+
+
+# v76: the boost in the 2-player Free Style (VS.BIN). The per-player HUD function func_8005F354 (s0 = the player's
+# racer, called once per player and frame) calls func_8006C150 at 0x8005F464: that call goes through `bvt`, which
+# picks the player (racer == D_800A3668[1]: player 2) and fills VS_CUR (racer, work words VARS / VARS2, pad word
+# 0x800A2810 / 0x800A2812, rider / jacket 0x80057408 / 0x80057412, alias crew.ALIASV / ALIAS2), then bmain (image
+# image(VS_P), copied at VS's entry from dead functions of VS). Same switch as the Free Style (bit 21).
+VS_CUR = 0x801F3E80                          # racer, vars, pad pointer, rider base, alias pointer
+VARS2 = VS_CUR + 0x14
+assert VARS2 + VARS_LEN <= VARS
+VS_SITE, VS_TAIL = 0x8005F464, 0x8006C150
+VS_ENTRY, VS_RACERS = 0x8005AEC0, 0x800A3668
+VS_CAVES = [(0x8007F22C, 0x8007FA10), (0x80070034, 0x80070440), (0x8008EEF4, 0x8008F0F8), (0x800722E4, 0x80072448)]
+VS_BVT = (0x800932C4, 0x800933D0)
+VS_JPAL = 0x800944C0; VS_DIRS = VS_JPAL + 4 * len(JPAL_WORDS); VS_JTAB = 0x80093D44
+assert VS_DIRS + 40 <= 0x80094588 and VS_JTAB + len(JTAB_BYTES) <= 0x80093DB8
+VS_ALIAS2 = 0x8001FC98                       # crew.ALIAS2
+VS_P = dict(riders=VS_CUR, vel=VEL - 8, tail=VS_TAIL, jtab=VS_JTAB, jpal=VS_JPAL, bit=FREE_BIT, bx=-68, by=-46,
+            phase=0x8009DABC, dirs=VS_DIRS, vs=True)
+
+
+def vs_ops(disc):
+    vs = disc.read_file('/VS.BIN'); wv = lambda a: struct.unpack_from('<I', vs, a - OVL)[0]
+    assert wv(VS_SITE) == J(3, VS_TAIL) and wv(VS_ENTRY) == J(3, SBC1_TAIL)
+    img, l = image(VS_P)
+    assert BASE + 4 * len(img) <= VS_CUR, hex(BASE + 4 * len(img))
+    c1, l1 = sbc1_code(img, VS_CAVES, SBC1_TAIL, snap=False, clear2=True)
+    S = ['bvt:', f'lui t0, {H(VS_CUR)}', f'sw s0, {L(VS_CUR)}(t0)', f'lui t1, {H(VS_RACERS)}', f'lw t1, {L(VS_RACERS) + 4}(t1)',
+         *la('t2', VARS), *li('t3', 0x800A2810), *li('t4', G_RIDER), *la('t5', ALIAS),
+         'bne t1, s0, bv1', 'nop', *la('t2', VARS2), 'addiu t3, t3, 2', 'addiu t4, t4, 10', *la('t5', VS_ALIAS2),
+         'bv1:', f'sw t2, {L(VS_CUR) + 4}(t0)', f'sw t3, {L(VS_CUR) + 8}(t0)', f'sw t4, {L(VS_CUR) + 12}(t0)', f'sw t5, {L(VS_CUR) + 16}(t0)',
+         f'lui t0, {H(BASE)}', f'lw t0, {L(BASE)}(t0)', *li('t1', MAGIC), 'bne t0, t1, bv9', 'nop', f'j {l["bmain"]}', 'nop',
+         'bv9:', f'j {VS_TAIL}', 'nop']
+    c2, _ = asm(S, VS_BVT[0]); assert c2[-1][0] < VS_BVT[1]
+    tb = JTAB_BYTES + bytes(-len(JTAB_BYTES) % 4)
+    c2 += [(VS_JPAL + 4 * i, w) for i, w in enumerate(JPAL_WORDS)] + [(VS_JTAB + i, struct.unpack_from('<I', tb, i)[0]) for i in range(0, len(tb), 4)]
+    c2 += [(VS_DIRS + 4 * i, (dx & 0xffff) | ((dy & 0xffff) << 16)) for i, (dx, dy) in enumerate(DIRS)]
+    # bins also clears VARS2 (the work words of player 2): VARS2 .. VARS is cleared with VARS by widening its range
+    return [['w', '/VS.BIN', a - OVL, wv(a), x] for a, x in c1 + c2 + [(VS_ENTRY, J(3, l1['bins'])), (VS_SITE, J(3, l2_bvt(c2)))]]
+
+
+def l2_bvt(c2):
+    return VS_BVT[0]
