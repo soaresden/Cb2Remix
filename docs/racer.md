@@ -87,7 +87,7 @@ charge leur modèle et leur texture (fichiers ajoutés) et leurs paramètres de 
 0x8008F1F8, 16 octets par place : Jicchi 4, Nick 5, Kelly 6). Le second chargeur de fichiers du joueur,
 `func_8001D694` (Halfpipe, Big Air…), range la texture en +0x20 du contexte (au lieu de +0x24 pour `func_8001D1B8`).
 
-## Snowman en Compétition (enquête, v26 — pas encore corrigé)
+## Snowman en Compétition (corrigé en v29, `remix/snowtod.py`, mod `riders`)
 
 - Symptôme : en Compétition (mod `riders`), Snowman est « mal assemblé » et penché ; en Free Style il est bon.
 - Modèle : SNOW.PMD (7 objets, contre 12 pour un humain), mis par `riders` à la place 6 du paquet PLAYER.
@@ -103,6 +103,81 @@ charge leur modèle et leur texture (fichiers ajoutés) et leurs paramètres de 
 - Essai : charger TOD_SM à la place pour Snowman (0x8001D05C → petite fonction) bloque l'écran d'étape : le même TOD
   sert aussi aux adversaires simulés, et TOD_SM n'a pas leurs mouvements. Piste : un second tampon (82 Ko) pour le
   joueur et son pointeur d'animation dirigé dessus, ou un TOD_SM réduit aux mouvements utiles.
+- v27 (`remix/snowtod.py`, pas encore actif) :
+  - Place : le tas de l'exe (`func_8001F270` = réserve, `func_8001F448` = libère ; blocs à en-tête de 16 octets :
+    précédent, suivant, taille, occupé ; tête D_800592BC ; un tas par overlay) a ~200 Ko libres pendant le Boarder
+    Cross (bloc libre de 0x80162C90 jusqu'au tampon des TOD humains). Le chargeur de la Compétition `func_8001CCE0`
+    met ses fichiers en file avec `func_80013BD0(fichier, dest, &ptr, drapeaux)` (dest 0 = dans le tas) : son appel
+    en 0x8001D014 peut aussi mettre TOD_SM (fichier 237) en file quand g_rider = 6 → chargé à chaque épreuve.
+    (La fonction « morte » 0x80025820 est le gestionnaire d'interruptions écrit à la main, installé par adresse :
+    la toucher empêche le jeu de démarrer ; 0x8001FA98 a un point d'entrée 0x8001FAAC appelé par les overlays.)
+  - TOD en mémoire : « TO », 0, nombre de mouvements (100 humains, 46 Snowman), puis leurs adresses. Le fichier a
+    « TO2 » et des décalages en mots : chaque overlay les convertit (FREE : `func_8008F878` pour l'en-tête, puis
+    `func_80095F98` pour chaque mouvement : décalages + adresse du mouvement, octet 1 de 2 à 0xFE) ; SBC2 a les
+    mêmes en 0x8008655C / 0x8008CC7C, SBC1 en 0x80083DC0 / 0x8008A4E0.
+  - Tables d'un rider (init `func_80064674` de SBC2, rider + 0x1E4) : +0x204 adresse du mouvement + 8, +0x39C son
+    nombre d'images, +0x530 le numéro de sa première image, 100 entrées. Free Style avec Snowman : les 100 entrées
+    pointent dans TOD_SM selon une correspondance mouvement humain → mouvement de Snowman (MAP dans snowtod.py, lue
+    dans l'émulateur). Les trois tables écrites ainsi pour le joueur : la course tourne (avec la seule première,
+    erreur d'adresse en 0x8008C278 : le lecteur sortait des mouvements de Snowman, plus courts), mais les morceaux
+    de Snowman sont énormes et éparpillés autour de la caméra.
+- v29 — la cause : la **hiérarchie**. Le lecteur de TOD (SBC2 `func_8008C2F8`, le même que FREE à 0x931C près) gère
+  les paquets libgs : type 8 = créer l'objet, type 3 = parent (`super` du GsCOORDINATE2, +0x48), 1 = coordonnées…
+  Le mouvement 0 de chaque TOD est une « mise en place » : TOD_SM crée 14 nœuds (objets 5..11, os 12..18) et leurs
+  parents, TOD_MANx en crée 24 (5..0x1C). Au départ de l'épreuve, le jeu joue le mouvement 0 du TOD humain : les
+  7 morceaux de Snowman se retrouvent sous des os humains, et TOD_SM anime ses os 12..18, qui sont au milieu du
+  squelette humain. Liste des nœuds du rider : pointeur en rider + 0x1E4 (entrées de 0x18 octets : attribut,
+  coordonnées, PMD, objet, base, numéro), racine en rider + 0x1D4. Hiérarchie de Snowman (Free Style) :
+  racine → 12 → 9 → 13 → 8 → {14 → 7 → 15 → 5 → 16 → 6, 17 → 10, 18 → 11}.
+  v31 : `snw` ne recopie plus les parents, il fait jouer par le jeu la vraie mise en place de Snowman (le mouvement 0 de
+  TOD_SM, une image, avec le lecteur de TOD de l'overlay et les arguments de l'init des riders `func_800667CC` : table
+  d'objets = rider + 0x1E4), dès que la hiérarchie est encore humaine (l'os 17 n'est pas sous l'objet 8). Elle donne
+  aussi les positions et rotations de départ de chaque os : les animations n'ajoutent que des écarts, et avec les
+  valeurs humaines (os 17 à 340 au lieu de 1475) le bras droit était faux.
+  Le « bassin » : après la mise en place, `func_80066894` prend le nœud sans parent, le met sous la racine, et le
+  garde en rider + 0x6D4 (hauteur en + 0x6D0) ; le jeu remet cette hauteur à chaque image. Humains : os 17 à 340 ;
+  Free Style avec Snowman : os 12 à 219 (119 de la mise en place + 100). En Compétition c'était l'os 17 (le bras
+  droit de Snowman) : `snw` y met l'os 12 et 219 (sinon il flottait 100 unités au-dessus de son ombre).
+  Vérifié dans l'émulateur : les 14 nœuds fixes ont les mêmes parents et valeurs qu'en Free Style (Big Air, Boarder Cross).
+  Piège : `lbu a0` suivi tout de suite de `beqz a0` lisait l'ancien a0 (délai de chargement) → l'os 12 restait
+  sous un os humain → boucle dans la hiérarchie, récursion sans fin, mémoire écrasée.
+- SBC1 (1re étape, épreuves de figures) a le même problème : riders D_80090DF0, conversions 0x80083DC0 / 0x8008A4E0,
+  place libre `func_80061018` (morte), et les deux appels du lecteur de TOD `func_80089AB8` (0x80064B30, début d'un
+  mouvement, et 0x80065150, chaque image) passent par `snw` (ses arguments sur la pile restent en place). Avec le
+  seul premier appel, la hiérarchie humaine revenait. Vérifié dans l'émulateur : Big Air (1re étape) et Boarder
+  Cross (2e étape), Snowman entier, animé comme en Free Style.
+
+## Snowman : mémoire du Boarder Cross (v33)
+
+- Manches 3, 6 et 7 bloquées sur l'écran de chargement avec Snowman : TOD_SM (82 Ko) dans le tas, et la piste ne tenait
+  plus (`func_8001F270` = malloc s'arrête sur `break 1, 7` quand un fichier ne tient pas). Place libre en course
+  (avec Boss) : manches 1..8 = 206, 218, 62, 181, 305, 40, 51, 176 Ko ; pendant le chargement de la manche 6, un
+  bloc temporaire de 228 Ko et un de 32 Ko (libérés au démarrage de SBC2) ne laissent que ~15 Ko. 1re étape : ~600 Ko.
+- `func_8001CCE0` reçoit en a3 (s3) le paramètre de `func_8001C748` : 0 = 1re étape depuis le menu, 1 = 1re étape à
+  nouveau (2e essai), 2 = Boarder Cross. Le numéro de fichier de la file (`func_80013BD0`) est un index de la table
+  0x800583E8 (8 octets : MSF, taille) sans limite : des entrées à nous en RAM libre marchent.
+- v33 : 1re étape = TOD_SM entier (comme avant). Boarder Cross = TOD_SM « tassé » (`snowtod.pack`) : les paquets
+  parent / attribut répétés au début de chaque mouvement (945, identiques à la mise en place) retirés, et seulement
+  les mouvements que la course joue (mesurés : rider + 0x6C4 = mouvement en cours, échantillonné sur des courses avec
+  tous les boutons, 4 riders, plusieurs pistes) ; les autres renvoient à des voisins (DROP). 37 Ko en deux fichiers
+  (fin du générique) : A (32 Ko) en 0x801F4000 (RAM libre, la pile descend jusqu'à 0x801FDBC0), B (5 Ko) dans le tas.
+  SBC1 (`hins`, au début de chaque SBC1) copie `hlp` en 0x801F3000 et y dirige l'appel 0x8001D014 de l'exe.
+- Vérifié : manches 1, 3, 6 et 7 (forcées en 0x80057458) chargent et courent avec Snowman entier.
+
+## Voix de Gray et Snowman en Boarder Cross (v32, `remix/voices.py`, mod `riders`)
+
+- SBC2 n'a que 4 banques de voix de course (jeux de sons 35..38 = SBC2ND0..3, 48 échantillons : commentateur et
+  bruits 0..33, répliques du rider 34..47). Boss avait déjà la sienne (`bsnd`, remix.py) ; Gray et Snowman prenaient
+  celles de Jin et de Yaggi (Snowman parlait avec la voix de Yaggi).
+- Maintenant : la banque de Yaggi avec ses répliques remplacées par celles de leur banque de Big Air (SBC1ST5 / ST6 :
+  2 cris chacun, des silences ailleurs ; l'échantillon 38, réplique du Free Style, devient un silence). Même
+  disposition pour les deux (chaque échantillon complété au plus long), donc une seule table de positions.
+- Disque : les deux banques (106 secteurs chacune) juste avant les 96 derniers secteurs du générique STAFFE.STR
+  (gardés pour MODE_SEL quand il grandit) ; le générique est raccourci d'environ 1,5 s. Le moteur (modular.apply et
+  disc.js) prend la plus courte des deux tailles du générique.
+- SBC2 : l'appel de `bsnd` (0x80066CB4) va à `vsnd` dans la fonction morte `func_80070E9C` (entrées de fichier MSF +
+  taille, table de positions, code) : Boss comme avant, Gray et Snowman leur banque, à la place de l'entrée du jeu 35.
+- Vérifié dans l'émulateur : la mémoire du SPU contient leurs cris et le commentateur, plus la voix de Yaggi.
 
 ## Compteur en bas à gauche (Free Style)
 

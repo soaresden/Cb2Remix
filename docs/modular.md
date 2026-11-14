@@ -9,7 +9,7 @@ près**.
 | `unlock` | Tout débloqué | INIT (valeurs de départ), MAIN_SEL 0x80063EA8 (riders sélectionnables avec une ancienne sauvegarde) |
 | `special` | Planches SPECIAL partout | MAIN_SEL 0x8005B0C4 + lectures de 0x80057442 |
 | `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` |
-| `riders` | Boss, Gray et Snowman en championnat | caves de l'exe, MAIN_SEL, SBC1/SBC2, ENEMY1, EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
+| `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py) | caves de l'exe, MAIN_SEL, SBC1/SBC2, ENEMY1, EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
 | `outfits` | Tenues cachées de Cindy et Irin | MAIN_SEL (grandit : déplacé à la fin de SBCMOVE.STR, coupée), exe |
 | `max` | Stats MAX | MAIN_SEL + écrans de course |
 | `air` | Figures en l'air | overlays de course |
@@ -182,7 +182,12 @@ en fait de Jicchi / Nick / Kelly. Modes autorisés (0x80057420) : 2 Free Style, 
 - Vérifié dans l'émulateur (2 manettes) : joueur 1 Jicchi, joueur 2 Nick (écran BOARDER « 2P », portraits, modèles
   3D du menu, hub « 1P JICCHI / 2P NICK »), course à deux avec les bons modèles et textures, et les paramètres de course
   de chacun (pointeur +0x54 des coureurs) ; Free Style à un joueur inchangé.
-- Limites : animations et nom en course sont ceux du rider de base ; la voix du joueur 2 n'est pas transposée.
+- Limites : animations et nom en course sont ceux du rider de base.
+- Versus, vérifié dans le code (v28) : la seule « voix » d'une course est le grognement de collision du rider (canal
+  0x100000 à 0x5CE, échantillons 0xD / 0xE de la banque de voix : FREE `func_80074768`, SBC2 `func_800746F4`) ; dans
+  VS, un seul appel (`func_80073BF0`, collision entre les deux riders, un seul échantillon, sans joueur) : pas de voix
+  propre au joueur 2 à transposer (`vp` applique celle de l'alias du joueur 1). Le relais `func_8007E62C` (VS) /
+  `func_8007F134` (FREE) n'est appelé par personne. L'écran RESULTS du VS n'a ni noms ni têtes (« 1P / 2P » et scores).
 - Vérifié : émulateur (verrouillé / 100 % / `unlock` sans progression), Free Style, Big Air, Halfpipe, Board Park ; crew seul et avec tous les mods) ; JS = Python ;
   patcheur Batocera = build Python.
 
@@ -192,8 +197,12 @@ Code : `remix/rear.py` (opérations calculées par `generate()`). Les courses r�
 `GsSetView2` (libgs, exe 0x80030984), qui écrit GsWSMATRIX (0x80058E20) ; la vue est relative au rider (l'origine
 du monde est le rider). Rond maintenu (0x8004FBF0, bit 0x20) dans un overlay de course (mot 0 de l'overlay = 8, sauf
 ENDING) : à la fin de `GsSetView2`, GsWSMATRIX et sa copie de travail (0x80059220) tournent de 180° autour de l'axe
-vertical du monde (colonnes X et Z opposées) : la caméra passe devant le rider, même distance et même hauteur, et
-regarde derrière lui. Code dans deux fonctions mortes de l'exe (0x800280B8, 0x8002E7D0).
+vertical de la caméra passant par le rider (lignes X et Z opposées, v33) : la caméra passe devant le rider et regarde
+derrière lui avec le même angle par rapport à la pente. La caméra de course suit la pente (0 à 5° sur le plat,
+jusqu'à ~34° dans les descentes) ; la v26 tournait autour de la verticale du monde (colonnes opposées) : dans les
+grandes descentes, la caméra devant le rider regardait encore vers le bas et ne montrait que la neige. Vérifié sur la
+piste de la manche 2 (descentes, plat, porte de checkpoint visible derrière). Code dans deux fonctions mortes de l'exe
+(0x800280B8, 0x8002E7D0).
 Limite : le jeu ne dessine que la piste devant le rider, des trous blancs peuvent apparaître au loin derrière.
 `GsSetRefView2` (0x8002F830) n'est pas la caméra de course : il est appelé des dizaines de fois par image pour
 d'autres rendus.
@@ -255,7 +264,8 @@ Code : `remix/options.py` (MODE_SEL + six fonctions mortes de l'exe réservées)
 
 - Les interrupteurs sont des bits de 0x80057438 (bit à 1 = coupé) : 1 vue arrière, 2 notes du half-pipe en direct,
   4 annonces de déblocage, 8 figures en l'air (`air`), 16 chocs en Boarder Cross (`ramming`), 32 écran large (à 1 =
-  actif : coupé par défaut), 64 UNLOCK EVERYTHING fait. Cet octet fait partie
+  actif : coupé par défaut), 64 ligne du radar (`radar`), 128 classement (`radar`), puis les autres mods (section
+  suivante) et UNLOCK EVERYTHING (bit 18 depuis la v36 ; 17 = FALLS AS A NUMBER) : le mot 0x80057438 entier. Cet octet fait partie
   du bloc 0x80057434..0x8005744D copié dans la sauvegarde mais n'est jamais lu par le jeu (docs/progression.md) : le
   réglage suit la carte mémoire. À 0, tout est actif comme avant.
 - `rear`, `hplive`, `news` lisent leur bit. `air` et `ramming` sont coupés là où leur code vit, dans l'exe (toujours
@@ -267,10 +277,10 @@ Code : `remix/options.py` (MODE_SEL + six fonctions mortes de l'exe réservées)
   seulement lue par les fonctions de vue) passe de 0x1000 à 0xC00 : le jeu calcule lui-même un champ 16:9, à afficher
   étiré en 16:9 (sans le « widescreen hack » de l'émulateur). Valeur reprise du code DuckStation de PeterDelta pour ce
   disque (SCES-00992 : A7059288 10000C00, github.com/PeterDelta/PCSX2). Vérifié : course de Free Style en 16:9.
-- UNLOCK EVERYTHING (dernière ligne, bit 64 = fait, affiché ON) : une action, pas un interrupteur. Premier R2 : mot
+- UNLOCK EVERYTHING (dernière ligne, bit 256 = fait, affiché ON) : une action, pas un interrupteur. Premier R2 : mot
   `conf` à 1, trois lignes d'avertissement sous le panneau (`owr`) ; second R2 (`ounl`, dans l'exe) : le bloc de
   progression reçoit les valeurs d'une partie à 100 % (0x743C/0x743E = 10, 0x7440 |= 0x7F, 0x7442 |= 7,
-  0x7444/0x7446 = 1, 0x7448/0x744A/0x744C = 0x3FF), bit 64 mis, `conf` remis à 0. Bouger le curseur annule
+  0x7444/0x7446 = 1, 0x7448/0x744A/0x744C = 0x3FF), bit 256 mis, `conf` remis à 0. Bouger le curseur annule
   l'avertissement. La sauvegarde garde le tout (pas de retour arrière). Sert à essayer tous les modes et toutes les
   options d'un coup ; débloque aussi Jicchi, Nick et Kelly (porte 100 % de `crew`).
 - Tampon de primitives du panneau : 0x801F8000 + 0x2000 par image (0x801F0000..0x801FF000 n'est pas touché sur cet
@@ -283,3 +293,93 @@ Code : `remix/options.py` (MODE_SEL + six fonctions mortes de l'exe réservées)
   Style avec air et ramming coupés ; notes du half-pipe absentes avec le bit 2 ; vue arrière normale avec le bit 1 ;
   annonce non lancée avec le bit 4. Pas encore vérifié : l'octet relu après un vrai enregistrement puis chargement de
   la carte.
+
+## Tous les mods réglables dans le jeu (`options` + `remix/toggles.py`, v28)
+
+- Le panneau REMIX OPTIONS a 18 lignes (10 visibles, la liste défile avec le curseur) ; ligne i = bit i du mot
+  0x80057438 (32 bits : 0x80057438..0x8005743B sont sauvegardés et jamais lus par le jeu). Bits 0..7 : vue arrière,
+  notes du half-pipe, annonces, figures en l'air, chocs, 16:9, ligne du radar, classement ; 8..16 : `special`,
+  `hardmirror`, `riders`, `outfits`, `max`, `bam`, `progress`, `skipq`, `crew` ; 17 : FALLS AS A NUMBER (v36) ; 18 : UNLOCK EVERYTHING (fait).
+- Les « sites » de chaque mod (`remix/toggle_sites.py`, 232 mots) : les mots du jeu qu'il change et que le jeu atteint
+  (instructions remplacées, données), pas son code dans des fonctions mortes (que plus rien n'atteint une fois les
+  sites remis). Trouvés une fois depuis le désassemblage (fonction morte = aucun appel, saut ni pointeur dans aucun
+  fichier ; plus les zones que les mods déclarent). Exclus : les débuts de tas de MAIN_SEL / MODE_SEL (0x8001003C,
+  0x800100B8, 0x800100B4 : ces fichiers ont grandi) et l'appel de l'overlay 0x8001228C (déjà pris par `max`, chaîné).
+- La table (groupe par mod et par fichier : bit, sorte, nombre, adresse et mot témoins ; entrées : index du mot,
+  mot d'origine, et pour l'exe le mot modifié) et la routine `tap` sont à la fin de MODE_SEL, qui grandit d'un
+  secteur de plus (`padto` à 83 secteurs d'abord : même adresse avec ou sans la page de progression ; son tas commence
+  ensuite, mot 0x800100B4 écrit tel quel). À chaque image de l'écran des modes, `tins` (code des options) copie le
+  bloc en 0x801F2000 (RAM libre dans toutes les scènes : vérifié avec un motif à travers les menus, le Free Style, le
+  2 joueurs, le half-pipe et la Compétition ; la page de progression dessine donc maintenant en 0x801F4000 / 6000) et
+  remplace, dans l'exe en mémoire seulement, l'appel de l'overlay de la boucle principale (0x8001228C) par `jal tap`,
+  après avoir gardé l'appel qui y était (celui du jeu, ou celui de `max`) en 0x801F3FFC.
+- `tap`, à chaque scène avant l'overlay : groupe d'un overlay, mod coupé, et l'overlay qui vient d'être chargé a
+  encore le mot modifié au premier site (il arrive modifié du disque) → mots d'origine remis ; groupe de l'exe, si le
+  mod est sur le disque (un mot de son propre code est là) → chaque site reçoit son mot modifié ou d'origine selon
+  l'interrupteur ; puis FlushCache et l'appel gardé (ou l'overlay directement si `max` est coupé). Un mod coupé prend
+  donc effet en quittant l'écran des modes.
+- Restent en place même coupés (sans effet sur le jeu) : les fichiers ajoutés (modèles, voix, textures), les
+  couleurs et plaques de nom échangées Boss / Jicchi de `riders` dans ENEMY1 / EFCT_SBC, l'indice de la télé de
+  `hardmirror`, le code des mods dans les fonctions mortes.
+- Vérifié dans l'émulateur : défilement ; MAX coupé (MAIN_SEL : les 33 mots d'origine, plus de « R1 : MAX ») ;
+  SPECIAL, riders et Jicchi/Nick/Kelly coupés (mots de l'exe et de MAIN_SEL d'origine, écran BOARDER du jeu, course
+  du Free Style) ; remis (mots modifiés) ; page de progression.
+
+## Classement et radar de course (`radar`, v27)
+
+Code : `remix/radar.py` (SBC2.BIN, deux fonctions mortes : code dans `func_8007D614`, données dans `func_8007BEB8`).
+
+- Boules des chutes (v35) : la rangée de boules du bas à gauche (sprites 8 × 8 du modèle n° 8 de D_8009ABE0, dessinés
+  par `func_80078E58`, appelée en 0x8006D12C avec x -0x98, y 0x68) passait sous la ligne. Avec la ligne active,
+  `rfall` (dans `func_8007BEB8`, après les données) leur donne y -0x7C : en haut à gauche, à la place de la barre
+  d'origine, au-dessus de TIME. Ligne coupée : à leur place d'origine. Trouvé en neutralisant une à une, en mémoire,
+  les fonctions qui utilisent ces modèles.
+- Les boules comptent le champ rider + 0xCDE (`func_8006D0C0` le passe en a3) : une grosse boule par dizaine, une
+  petite par unité. v36 : option FALLS AS A NUMBER (bit 17 des options ; UNLOCK EVERYTHING passe au bit 18) : une seule
+  boule et « x13 » dans la police du HUD de SBC2 (`func_8008AFC8`). `rfall` garde HI et LO (le `mult` de l'appelant est
+  en cours pendant l'appel : `mfhi` / `mthi`, `mflo` / `mtlo`).
+
+- La barre de progression du Boarder Cross de la Compétition (en haut à gauche, S … F) est dessinée par
+  `func_8006D2A4` de SBC2 (appelée en 0x8005F56C avec le tableau des coureurs D_8009146C, 8 × 0x1288 octets) :
+  bande translucide (TILE 0x62, x -0x90, y -0x78, 0x70 × 0xD, rectangle en sp + 0x18), puis par coureur un carré 4×4
+  à x = -0x90 + (0x70 - 4) × `func_8007E4B0`(piste, coureur + 0) / 255, y = -0x78 + 1 + place, couleur de la table
+  D_8008DD88 (rouge, vert, bleu, jaune, magenta, cyan, blanc, noir) selon la place (coureur + 3), chaque carré dans
+  sa propre entrée de l'ordering table (3, 4, …, les plus basses dessinées en dernier), celui du joueur clignotant
+  (sp + 0x70) ; enfin la bande et les lettres S et F. Coureur + 0x58 = place dans la course (1 à 8).
+- Places de l'effectif de la Compétition : YAGGI JIN CINDY IRIN JICCHI NICK KELLY BOSS ; le joueur a la place
+  `g_rider` (Boss, Gray ou Snowman joueur remplacent Jicchi, Nick ou Kelly).
+- Crochet : 0x8006D410 (« addu s3, zero, zero », début de la boucle) → `rad`. Option coupée (bit 64 de 0x80057438) :
+  retour à la boucle d'origine. Sinon : la bande devient une longue ligne sombre en bas de l'écran (x -0x8C, y 112,
+  0x110 × 6 ; la place et la vitesse finissent en y 108, l'écran en 123 ; S et F suivent ses bouts ; son gris vient de
+  sp + 0x7C, mot libre du cadre de pile, lu en 0x8006D58C à la place du 0xFF d'origine, 0xFF option coupée), les dix
+  têtes de la rangée du menu BOARDER (YAGGI JIN CINDY IRIN JICCHI NICK KELLY BOSS GRAY SNOWMAN, faites par les
+  opérations `face` et `icons` du mod crew dans TITLE/MAIN_SEL.FBD, recopiées ici par `fcopy` ; le mod les répète
+  pour marcher seul) envoyées à chaque image par LoadImage en VRAM (768, 472) (4 bits) et leurs palettes en
+  (768.., 490) : zone vide pendant la course, vérifiée sur les 8 pistes de la Compétition. Par coureur : SPRT 16×16
+  (ordinateur : tête de sa place ; joueur : tête de `g_rider`, ou de l'alias du mod crew s'il est choisi pour ce
+  mode, même test que la voix) posé sur la ligne en y 107, le joueur entouré d'un contour jaune qui clignote comme le carré d'origine, et un DR_TPAGE
+  de la page des têtes en tête de chaque entrée (le texte du HUD, S et F compris, change la page dans les mêmes
+  entrées). Retour en 0x8006D540 avec s2 (primitives) et s6 (entrée suivante) comme la boucle les laisse.
+- Classement (bit 128 coupé), dessiné par `rank` avant la ligne, dans l'entrée 3 de l'ordering table comme le texte
+  du HUD : trois rangées (la place devant le joueur, la sienne, celle derrière ; 1er à 3e quand il mène, 6e à 8e quand
+  il est dernier ; place = coureur + 0x58) en x 76, y -24, 18 pixels d'écart : la place (« 1ST »…, texte de SBC2
+  `func_8008AFC8` avec la police D_8009BBC0, couleur par `func_8008B354` : or, argent, bronze, blanc, qui scintille avec
+  VSync(-1)), la tête (contour jaune pour le joueur) et l'écart avec le joueur en secondes (« -1.2 » devant, « +0.8 » derrière,
+  rien sur sa rangée, « -- » sans mesure), sur
+  un cadre sombre translucide (TILE 0x62 précédé d'une page en mode moitié-moitié). Le texte prend ses primitives à
+  D_80058E0C, que la fonction de la barre garde dans s2 et réécrit à la fin : `rtext` les synchronise autour de
+  l'appel (sans ça, les deux se recouvraient et le jeu se figeait). Mots libres du cadre de pile pendant `rad` : 0x24,
+  0x2C, 0x5C, 0x64, 0x6C, 0x74 (0x7C : gris de la ligne). Ligne coupée (bit 64) : retour à la boucle d'origine avec
+  ses registres (s1 = primitive + 0xA, a2 = 0xFF000000, s7 = 0xFFFFFF) ; les deux coupés : rien n'est changé.
+- Écarts, chronométrés par portes : coureur + 0 est le segment de la piste (un peu moins d'une seconde chacun) ;
+  `rgate` note pour chaque coureur le compteur de VSync (16 bits) à son entrée dans chaque segment, dans un anneau de
+  32 mots ((segment + 1) << 16 | compte) par coureur, dans deux fonctions mortes de SBC2 utilisées comme RAM
+  (0x8006C488 : coureurs 0 à 3, 0x80074F48 : 4 à 7), vidées quand le panneau n'a pas été dessiné depuis 30 images
+  (nouvelle course, recommencer). Devant : (entrée du joueur dans son segment) - (entrée de l'autre dans ce segment) ;
+  derrière : (entrée de l'autre dans son segment) - (entrée du joueur dans ce segment) ; en 1/50 s, affiché en
+  dixièmes. Précis à l'image, mis à jour à chaque porte, comme les temps intermédiaires d'une vraie course.
+- Première version en haut à gauche (barre plus haute, deux rangées) : têtes trop serrées sur 112 pixels ; la ligne du
+  bas en fait 272.
+- Vérifié dans l'émulateur : têtes et contour en course, option coupée (barre et carrés d'origine en haut), alias
+  (tête de Jicchi pour le joueur), zone de VRAM vide sur les 8 pistes. COMB.BIN a une barre du même genre à 2 coureurs
+  (`func_8006C884`), pas modifiée.
