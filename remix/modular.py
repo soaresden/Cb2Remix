@@ -73,6 +73,9 @@ FEATURES = [   # id, French name, English name, description FR, description EN
     ('news', 'Annonces de déblocage', 'Unlock announcements',
      'De retour au menu après une course, un bandeau qui brille annonce ce que tu viens de gagner : Boss, Gray, Snowman, planche SPECIAL, Mirror, Hard, nouvelles pistes, trophée, et les 100 % (CONGRATULATIONS, avec Jicchi, Nick et Kelly si leur mod est coché).',
      'Back in the menu after a race, a shining banner tells what you just won: Boss, Gray, Snowman, SPECIAL board, Mirror, Hard, new courses, trophy, and the 100 % (CONGRATULATIONS, with Jicchi, Nick and Kelly if their mod is on).'),
+    ('sign', 'Signature sur l’écran titre', 'Signature on the title screen',
+     'Sur l’écran titre, sous le copyright : « Mod by soaresden - 11-2026 », discret, dans le style du copyright. Décoche pour un écran titre sans signature.',
+     'On the title screen, under the copyright line: “Mod by soaresden - 11-2026”, small, in the copyright’s style. Untick for a title screen without it.'),
 ]
 INPUT = 'input'   # shared pad hook (needed by 'max' and 'air')
 BRAND = 'brand'   # "REMIX" on the title screen: with any mod (already inside the moved title files when 'riders' is on)
@@ -300,6 +303,8 @@ def apply(disc, pkg, feats, log=lambda m: None):
     if 'max' in feats or 'air' in feats: feats.append(INPUT)
     if INPUT in feats and 'air' not in feats: feats.append('input_noair')
     if feats and 'riders' not in feats and pkg['ops'].get(BRAND): feats.append(BRAND)
+    feats = [f for f in feats if f not in ('sign', 'sign_r')]
+    if feats and pkg['ops'].get('sign'): feats.append('sign_r' if 'riders' in feats else 'sign')   # v84: the title's signature, with any mod
     files = {}; recs = {}; secs = {}
     origs = {}
     def orig(p):
@@ -308,7 +313,7 @@ def apply(disc, pkg, feats, log=lambda m: None):
     def buf(p):
         if p not in files: files[p] = bytearray(orig(p))
         return files[p]
-    order = [f for f in ('unlock', 'special', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'options', INPUT, 'input_noair', BRAND) if f in feats]
+    order = [f for f in ('unlock', 'special', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'options', INPUT, 'input_noair', BRAND, 'sign', 'sign_r') if f in feats]
     for feat in order:
         for op in pkg['ops'][feat]:
             t = op[0]
@@ -332,9 +337,10 @@ def apply(disc, pkg, feats, log=lambda m: None):
             elif t == 'fcopy':     # ['fcopy', src, dst, [[src off, dst off, len]...]]: bytes of a file as patched so far
                 sb, db = buf(op[1]), buf(op[2])
                 for so, do, n in op[3]: db[do:do + n] = sb[so:so + n]
-            elif t in ('crewmenu', 'cgpmd', 'cgfbd'):
+            elif t in ('crewmenu', 'cgpmd', 'cgfbd', 'crewtex'):
                 if t == 'crewmenu': ch = crew_menu_chunk(orig(op[2]), orig(op[3]), op[4])
                 elif t == 'cgpmd': ch = cg_pmd(orig(op[2]), orig(op[3]), op[4])
+                elif t == 'crewtex': ch = crew_tex(orig(op[2]), orig(op[3]), orig(op[4]), op[5])
                 else: ch = cg_fbd(orig(op[2]), orig(op[3]), orig(op[4]), op[5])
                 nch = -(-len(ch) // 2048); ch += bytes(nch * 2048 - len(ch))
                 for k in range(nch):
@@ -653,8 +659,42 @@ def crew_menu_chunk(archive, fbd, p):
         su, sv, du, dv, cw, chh = p['copy']; io = p['img_off']
         for y in range(chh): chunk[io + 128 * (dv + y) + du:io + 128 * (dv + y) + du + cw] = chunk[io + 128 * (sv + y) + su:io + 128 * (sv + y) + su + cw]
 
+    if 'recolor' in p:   # 2nd outfit (v78): the palette row recoloured, at clut2_off (crew's mshow uploads one or the other)
+        for i in range(256):
+            c = struct.unpack_from('<H', chunk, p['clut_off'] + 2 * i)[0]
+            struct.pack_into('<H', chunk, p['clut2_off'] + 2 * i, recolor(c, p['recolor']))
     struct.pack_into('<I', chunk, p['magic_off'], p['magic'])
     return bytes(chunk)
+
+
+def recolor(c, rule):
+    """a 15-bit colour through a recolour rule (2nd outfits of Jicchi / Nick / Kelly, mod crew, v78): when every test
+    [a, b, c, t] gives a r + b g + c b + t > 0, each channel becomes (row . (r, g, b)) >> 4 (rows of rule['mat'], 0..31);
+    black (transparent) stays, a colour turned black becomes (1, 1, 1); bit 15 kept"""
+    if c & 0x7fff == 0: return c
+    v = (c & 31, (c >> 5) & 31, (c >> 10) & 31)
+    for a, b, cc, t in rule['test']:
+        if a * v[0] + b * v[1] + cc * v[2] + t <= 0: return c
+    n = [max(0, min(31, (m[0] * v[0] + m[1] * v[1] + m[2] * v[2]) >> 4)) for m in rule['mat']]
+    x = n[0] | (n[1] << 5) | (n[2] << 10)
+    return (c & 0x8000) | (x if x else 0x421)
+
+
+def crew_tex(enemy1, enemy2, header, p):
+    """['crewtex', lba, ENEMY1, ENEMY2, header fbd, p] (mod crew, v78): race texture of Jicchi / Nick / Kelly as
+    cpurider.texture builds it (20-byte header, 2 palette rows of the CPU rider, its 128 x 256 4-bit image), the
+    palettes of 16 colours not in p['skip'] (the board's) recoloured by p['recolor']"""
+    row, page, du = p['row'], p['page'], p['du']
+    out = bytearray(header[:20]); c0 = 20 + (row - 493) * 512; out += enemy1[c0:c0 + 1024]
+    if page == 6: src, base, w = enemy2, 0, 64
+    else: src, base, w = enemy1, 16 * 512, 192
+    for y in range(256):
+        o = base + 20 + (y * w + du // 4) * 2; out += src[o:o + 64]
+    for k in range(32):
+        if k in p['skip']: continue
+        for i in range(16):
+            o = 20 + 32 * k + 2 * i; struct.pack_into('<H', out, o, recolor(struct.unpack_from('<H', out, o)[0], p['recolor']))
+    return bytes(out)
 
 
 def icons_op(fbd, op):
@@ -734,9 +774,10 @@ def load(path): return json.loads(gzip.decompress(open(path, 'rb').read()))
 B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 # bit order of the configuration code: fixed (never reorder; new mods go at the end), the same as the site's seed.js
 IDS = ['unlock', 'special', 'hardmirror', 'riders', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'crew', 'rear',
-       'news', 'hplive', 'options', 'radar']
+       'news', 'hplive', 'options', 'radar', 'sign']
 assert sorted(IDS) == sorted(f[0] for f in FEATURES)
-RETIRED = {'lift'}                       # kept in IDS so that old codes still decode; no longer offered
+RETIRED = {'lift', 'sign'}               # kept in IDS so that old codes still decode; no longer offered (v84: the signature
+                                         # is always drawn, switched in the game: REMIX screen, GAME)
 SHOWN = [f for f in IDS if f not in RETIRED]
 
 def encode_config(mods, us_music=False, skins=()):

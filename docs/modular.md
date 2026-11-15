@@ -720,3 +720,95 @@ mots de travail VARS / VARS2, mot de manette 0x800A2810 / 0x800A2812 (relevés d
 quatre fonctions mortes de VS). Barre sous les points de chaque moitié d'écran ; mot d'état de la course de VS
 0x8009DABC (replay) ; même interrupteur que le Free Style (bit 21). Vérifié : jauges pleines, R2 du joueur 1 seul →
 +41 % de distance pour lui seul, jauge 480 → 377 ; idem pour le joueur 2.
+
+v78 : **2e tenue pour Jicchi, Nick et Kelly** (mod crew ; `crew.RECOLOR`, `modular.recolor`, `modular.crew_tex`).
+Ils n'avaient qu'une tenue ; la 2e est la même recolorée : jaune de Jicchi → vert, bleu de Nick → rouge, bleu ciel de
+Kelly → violet (peau, cheveux, visage et planche gardés). Une règle = des tests linéaires sur la couleur 15 bits
+(a r + b g + c b + t > 0, tous vrais) puis une matrice (canal = ligne · (r, g, b) >> 4) ; le noir (transparent) reste.
+- Écran WEAR : les crochets « ensemble » du Boss (bossout.ensd / ensu / ensr / ensp) passent par `ensa`, qui rend 4
+  pour le Boss ou l'alias (crew.ACUR) de Jicchi / Nick / Kelly ; gauche / droite basculent la veste et le pantalon 0 / 1.
+  ensp écrit BOUT = 0x10 + (veste & 1) (le Boss garde 0 / 1 : bossk ne voit la tenue noire que pour BOUT = 1).
+  Avant, la flèche droite chargeait les vestes du rider de base sur le modèle de l'alias (textures mélangées).
+- Aperçu : le fichier du modèle de menu (crewmenu) porte la palette recolorée à 0xFA10 (M_CLUT2, M_SIZE 0xFC10) ;
+  mshow envoie M_CLUT ou M_CLUT2 et note k + 8 dans MENU_SAVE pour la 2e tenue (munsh et wup effacent le bit 3).
+- Courses : trois fichiers de texture de plus (['crewtex', ...] : la texture du rider CPU comme cpurider.texture, palettes
+  0..31 sauf 22 et 23, celles de la planche, recolorées), aux entrées ENTO = ENTG (0x8001C1A0 : celles de la tenue de fin
+  de Cindy, coupée depuis la v59 ; son chemin ldg est désactivé avec elle). Le chargeur ld / ldq prend ENTO + alias − 1
+  quand la veste est impaire (t9 = veste & 1, posé par les crochets bt du Boss, ceux des chargements de texture),
+  joueur 2 compris (veste 0x80057416).
+- Boost : lignes 10..12 de JACKETS = [base, 2e tenue] × 3 (vert, rouge ; Kelly en « peri », plus de place pour une couleur).
+- asm.py vérifie maintenant que les immédiats tiennent sur 16 bits : un `addiu a1, a1, -0x8410` passait tronqué.
+Vérifié : WEAR des trois (bascule bleu ↔ violet, jaune ↔ vert, bleu ↔ rouge), Free Style (Kelly violette, Jicchi vert,
+barres de boost assorties), 2 joueurs (Kelly tenue 1 + Nick tenue 2 rouge), Boss (tatoué ↔ noir) et Cindy (ses tenues
+cachées) inchangés.
+
+v79 : **tenues cachées de Cindy / Irin : plus de plantage au chargement** (mods outfits + options). L'aperçu des tenues
+cachées sur l'écran WEAR (wearprev) copiait les TIM du menu à 0x801F2000 / 0x801F7000, là où le mod options garde le
+bloc des interrupteurs (toggles : copié à 0x801F2000 sur l'écran des modes, `tap` appelé à chaque changement de scène).
+Après un aperçu de tenue cachée, la scène suivante sautait dans l'image : exception « instruction réservée » (CAUSE 0x28,
+EPC 0x801F202C, relevés dans l'état de l'émulateur), BIOS en boucle, écran « Now Loading » figé — dans tous les modes,
+avec n'importe quelle tenue cachée vue en aperçu. Les copies vont maintenant à 0x801DB000 / 0x801E0000 (après MENU_SAVE
+de crew ; 0x801DA800..0x801E8000 vérifié intact dans les menus avec un motif). Vérifié : Irin en tenue cachée en Board
+Park et en Free Style, Cindy en tenue cachée en Free Style.
+
+v80 : **lettre M du Board Park avant la séparation des pistes** (-146750, z -216400 : milieu de la piste unique, sections
+125 / 126, 3000 avant la fourche de la section 127 vers 128 / 140 ; sol 121483 calculé sur les triangles piste + terrain).
+En v70..v79 elle était devant le premier sapin de l'îlot, impossible à attraper. **Écran BOARD : Bas ne saute plus
+de TYPE-2 / TYPE-3 à MAX** : maxb tourne dans la boucle des libellés, après que le jeu a déjà bougé son curseur pour ce
+même appui ; il voyait donc le curseur déjà sur la dernière ligne et prenait MAX tout de suite (TYPE-3, ou SPECIAL,
+sauté). Maintenant MAX n'est pris que si le curseur était déjà sur la dernière ligne à l'image d'avant (PREVCUR
+0x801E7FF0, écrit par maxb à chaque image, dans ses 10 nop ; `boardmax.fix_down`). Vérifié : Bas TYPE-1 → 2 → 3 →
+SPECIAL → MAX, Haut remonte. Half-pipe avec tenue cachée (Irin), 2e tenue (Kelly) et veste de Jin : chargent (v79).
+
+v82 : **Big Air Master : plus de stats MAX du rider, et JUMP AT MAX** (Big Air Master = TM.BIN ; OMT.BIN est le Big
+Air Contest, qui a un écran BOARDER et garde le MAX : la v81 l'avait retiré là par erreur). Le drapeau MAX (R1 sur l'écran BOARDER, 0x8002957C) est global :
+choisi dans un autre mode, il passait au Big Air Master, qui n'a pas d'écran BOARDER. Le crochet `maxc_s0` de TM.BIN
+(0x80063C38) est retiré (aussi de toggle_sites). À sa place `bamjump` (mod bam, `remix/bamjump.py`) : le premier mot de
+la ligne de paramètres du rider (16 octets par rider, D_80094300 dans TM, la même table que les autres overlays) est la
+**puissance du saut** : 4096 Yaggi, 3072 Jin / Cindy / Snowman, 3584 Irin, 5120 Boss / Gray, exactement les barres JUMP
+de l'écran BOARDER. Mesuré dans l'émulateur : 8192 au lieu de 4096 → 105 images en l'air au lieu de 58 ; les autres
+champs (0x4, 0x8, 0xA, 0xC, 0xE) ne changent pas le saut. `jmx` (dans le code mort func_8007EDA4 de TM, après bamlive)
+écrit 8192 dans la ligne quand le bit 0 des réglages est à 0 : nouvelle ligne REMIX « BIG AIR MASTER JUMP AT MAX »
+(onglet AIR, active au départ). 5120 (le meilleur du jeu) donnait trop peu d'air en plus (56 / 30 / 32 images contre
+62 / 50 / 42). Le bit 0 était une copie de travail de la vue arrière du mode (écrite par `pmd`) : elle va dans l'octet
+0x8005744E (remis à 0 au démarrage, hors sauvegarde, jamais lu par le jeu), que `rear` lit. **Message 16:9** : en
+activant WIDESCREEN 16:9 sur l'écran REMIX, trois lignes sous la liste (conf = 2, le même emplacement que
+l'avertissement d'UNLOCK EVERYTHING) : SET YOUR EMULATOR TO 16:9 / FOR THIS GAME. ON A REAL TV, / SET THE TV TO 16:9
+(WIDE). Vérifié : onglet AIR, message, ligne de Yaggi à 8192 (4096 réglage coupé), vue arrière en Free Style.
+
+v83 : **signature sur l'écran titre** (nouveau mod `sign`, coché par défaut, bit 18 du code de configuration) :
+« Mod by soaresden - 11-2026 » sous le copyright (y 229, centré, Liberation Sans 10 px gris clair, chaque pixel mélangé
+au noir puis ramené à la couleur la plus proche de la palette de l'image ; `title.sign`). Comme le mot REMIX, il est
+calculé au moment de construire le paquet, sans aucun pixel du jeu. Deux jeux d'opérations (`remix/titlesign.py`) :
+`sign` ('bs' sur CB2T1E / CB2T2E à leur place, après ceux de BRAND) et `sign_r` (les secteurs entiers des copies
+déplacées par `riders`, qui portent déjà le mot : copies du disque du joueur + les nouveaux pixels) ; apply() (Python et
+JS) prend `sign_r` à la place de `sign` quand `riders` est coché. Vérifié dans l'émulateur avec et sans `riders`.
+
+v84 : **signature réglable dans le jeu, plus sur le site**. `sign` n'est plus une case du patcheur (gardé dans IDS comme
+retiré, les anciens codes restent valides) : la signature est dessinée avec n'importe quel mod (comme le mot REMIX ;
+`sign` ou `sign_r` selon `riders`). Nouvelle ligne de l'écran REMIX, onglet GAME : SIGNATURE ON TITLE SCREEN (active au
+départ). Aucun bit libre dans 0x80057438 : la ligne 32 est le bit 15 du masque des riders 0x80057440 (sauvegardé,
+remis à 0 par une nouvelle partie ; le jeu et les mods ne testent que ses bits 0..9), à 1 = coupé ; l'affichage et la
+bascule de l'écran REMIX le traitent à part (di4 / po6). L'écran titre est affiché par MODE_SEL à partir de copies des
+images en mémoire (emplacements de scène 0x801FFFA4 / 0x801FFFA8, renvoyées en VRAM chaque fois que le titre revient,
+relevé dans l'émulateur) : à chaque image de l'écran des modes, `sgn` en retire les 9 lignes de la signature (128
+pixels, remplacées par le fond) quand le réglage est coupé, après les avoir copiées à 0x801E4000 (marque 0x801E7FE0), et
+les remet quand il est réactivé. Au démarrage le titre vient avant le chargement de la sauvegarde : il est toujours
+signé. MODE_SEL grandit d'un secteur (86, `toggles.SCREEN` 0x1800 ; voices.RESERVE = 96). Vérifié : réglage coupé puis
+Triangle → titre sans signature ; réactivé → signature revenue.
+
+v85 : **fin de la Compétition avec Boss, Gray ou Snowman** (mod `riders`, `remix/endvoice.py`). L'annonce du champion
+(ENDING) joue dans la banque VOENDING (jeu de sons 42, 16 kHz) le son n° g_rider (0..3 : Yaggi, Jin, Cindy, Irin) puis
+le n° g_rider + 7 (7..10 : leurs célébrations « yaaah », « yoshaa », « what did you expect », « yahoo » ; 4..6 =
+« first / second / third », identifiés à l'oreille par le joueur). Boss, Gray, Snowman (4..6) tombaient sur « first /
+second / third » puis sur des sons inexistants. Maintenant VOENDING reçoit 4 sons de plus, copiés du disque du joueur :
+le « great » du commentateur (SBC2ND0 n° 12) et un cri de chacun (Big Air : Boss n° 38 « yeah », Gray n° 33, Snowman
+n° 33), joués à 6 kHz (hauteur 0x22D de leurs banques ; les vitesses des banques sont lues dans la table 0x80047C0C).
+Le dernier mot de la table de positions de VOENDING (dans l'exe) devient la nouvelle taille (envoyée au SPU) ; `endn` /
+`endc` (fonctions mortes func_80061544 et, pour les données, func_80062664 d'ENDING) jouent « great » à la place du
+nom et le cri à la place de la célébration, en échangeant le temps de l'appel la table D_800592E0 et la hauteur
+D_80058300 de la banque. Sans cadre de pile : la pile de la fin descend jusqu'aux données de Snowman (TOD à
+0x801F4000) ; 32 octets de plus faisaient planter le podium avec Snowman (relevé dans l'émulateur). Le fichier agrandi
+va avant le TOD de Snowman à la fin du générique (raccourci d'environ 0,2 s de plus). Vérifié : avec Boss, Gray,
+Snowman et Yaggi, les deux appels (nom, célébration) passent par la routine, sans plantage, table et hauteur rendues ;
+« great » entendu dans l'enregistrement à la place du nom. Jicchi, Nick et Kelly ne sont pas jouables en Compétition.
