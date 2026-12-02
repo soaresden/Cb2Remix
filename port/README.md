@@ -14,17 +14,44 @@ Première étape : la « machine » en C, sur laquelle le code recompilé viendr
 - interruptions, DMA, timers, manette (clavier + manette XInput) ;
 - lecteur CD (lecture du `.chd` v5 directement : zlib, LZMA, FLAC ; ou `.bin/.cue`) ;
 - GPU logiciel (polygones, textures, transparences, transferts), MDEC (vidéos) ;
+- **rendu en haute résolution** x2, x3 ou x4 (réglage « Résolution interne ») : chaque primitive est dessinée deux fois,
+  dans la mémoire vidéo d'origine (exacte, le jeu la relit : textures, palettes, copies) et dans une copie agrandie qui
+  sert seulement à l'affichage. Arêtes des polygones et placage des textures deviennent fins ; les textures restent
+  celles du jeu ; les sprites, transferts et films (24 bits) gardent leurs pixels d'origine, agrandis. La copie agrandie
+  est dessinée par lots sur plusieurs cœurs (bandes de 8 lignes), sans changer l'image. Mesuré pendant une descente du
+  Big Air (processeur 16 cœurs) : x1 220 images/s, x2 et x3 125, x4 85 à 100 (il en faut 50) ;
+- **précision sous-pixel des sommets** (comme le PGXP des émulateurs ; réglage « Précision des sommets ») : à chaque
+  projection du GTE (RTPS/RTPT), la position d'écran exacte, avant l'arrondi à l'entier, est gardée dans une table
+  indexée par le mot SXY produit ; quand ce mot arrive au GPU comme sommet de polygone, le GPU reprend la position
+  exacte (au 1/256 de pixel). Les polygones ne sautent plus d'un pixel à l'autre. Table de 65 536 cases de 4 places
+  (une entrée sert 2 images). Descente du Big Air : 99,8 % des sommets retrouvés, 92 % tombent exactement sur
+  l'entier du matériel, les autres à 1 près ; pas de coût mesurable ;
+- **perspective des textures** (réglage « Perspective des textures ») : la table garde aussi la profondeur de chaque
+  sommet (SZ exact) ; le GPU interpole 1/z, u/z et v/z puis divise à chaque pixel, au lieu du placage affine de la
+  console qui fait « gondoler » les textures des grands polygones proches (piste, banderoles). Un polygone n'est
+  corrigé que si tous ses sommets ont une profondeur (quadrilatère entier, sinon la texture casserait le long de la
+  diagonale) ; les UV restent dans ceux du polygone ;
+- **images fluides** (réglage « Images par seconde ») : en course, le jeu ne calcule et ne dessine qu'une image toutes
+  les 2 VBlank (25 images/s, physique réglée « par image », donc impossible à accélérer). L'émulation garde sa cadence
+  et l'affichage suit le rafraîchissement de l'écran (60 Hz ou plus, attente par `DwmFlush`) : chaque image du jeu est
+  enregistrée (liste de primitives) et redessinée à l'instant voulu, chaque sommet glissant depuis sa position dans
+  l'image précédente. Identité d'un sommet d'une image à l'autre : adresse d'où le jeu l'a chargé dans le GTE (`lwc2`),
+  ses coordonnées dans le modèle et son rang parmi les sommets identiques (97 % retrouvés en course, déplacement moyen
+  1,7 pixel) ; positions comparées par rapport au coin de chaque image (double tampon). Un sommet non retrouvé suit
+  les autres sommets de son polygone ; changement de plan (sommets qui sautent loin) : pas de glissement. Prix : une
+  image du jeu de retard (40 ms). Les images qui contiennent des transferts vers la zone de dessin (films,
+  chargements) s'affichent telles quelles. Hors course (menus à 50 images/s), l'image est identique à l'originale ;
 - son : SPU (24 voix ADPCM, enveloppes ADSR), musique des pistes CD, audio XA des vidéos ;
 - carte mémoire (`carte_memoire_1.mcd` à côté de l'exe ; une carte `.srm` / `.mcd` de Batocera s'y copie telle quelle) ;
 - fenêtre Windows, cadence PAL 50 Hz, plein écran (Alt+Entrée ou F11), accéléré (Tab maintenu) ;
 - **menu intégré** (F1 ou Échap ; L3+R3 à la manette) : les interrupteurs de l'écran REMIX (onglets COMP FREE AIR
   PIPE PARK GAME, lus et écrits en direct dans la mémoire du jeu : 16:9 et chocs tout de suite, les autres à la scène
-  suivante), l'affichage (plein écran, format auto/4:3/16:9 — auto suit l'option 16:9 du Remix —, lissage, taille de
-  fenêtre) et le volume. Réglages gardés dans `cb2native.ini`.
+  suivante), l'affichage (plein écran, format auto/4:3/16:9 — auto suit l'option 16:9 du Remix —, lissage, résolution
+  interne, taille de fenêtre) et le volume. Réglages gardés dans `cb2native.ini`.
 
 Vérifié : BIOS → logo UEP → film d'intro → écran titre du Remix → menus → descente du Big Air en Compétition.
 
-Pas encore : réverbération et bruit du SPU, recompilation MIPS → C, rendu en haute résolution, 60 images/s.
+Pas encore : réverbération et bruit du SPU, recompilation MIPS → C, 60 images/s.
 À vérifier à l'oreille : l'audio des vidéos (XA) sort environ 1,45 fois plus fort que dans Beetle (même forme d'onde,
 corrélation 0,995).
 
@@ -45,4 +72,4 @@ Q/E = L1/R1, A/Z = L2/R2, Échap = quitter. Une manette Xbox (XInput) marche aus
 Tests sans fenêtre : `cb2native.exe --headless 3000 --press 2200-2206:START --shot 2300:titre.png --wav son.wav disque.chd`
 (`--no-cd-audio` coupe la musique pour n'écouter que les voix du SPU, `--trace` journalise CD / SPU / carte,
 `--card f.mcd` branche une carte, `--menu-key F:onglet:ligne` actionne une ligne du menu à l'image F,
-`--menu-shot onglet img.png` capture le menu à la fin).
+`--menu-shot onglet img.png` capture le menu à la fin, `--scale N` rend en xN ; sans fenêtre, x1 par défaut ; `--no-subpixel` garde les sommets entiers, `--no-perspective` le placage affine).
