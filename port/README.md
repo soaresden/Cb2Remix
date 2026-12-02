@@ -1,0 +1,48 @@
+# Cool Boarders 2 Remix natif (Windows)
+
+Un exécutable Windows qui fait tourner Cool Boarders 2 (et le Remix) sans émulateur à installer, avec à terme un menu
+intégré (interrupteurs du Remix en direct, résolution, 16:9, 60 images/s…), dans l'esprit des portages PC de jeux
+décompilés.
+
+**Aucune donnée du jeu ici** : l'exe lit le `.chd` (ou `.bin/.cue`) et le BIOS **du joueur** au lancement.
+
+## État (2 décembre 2026)
+
+Première étape : la « machine » en C, sur laquelle le code recompilé viendra se brancher.
+
+- processeur R3000A (interpréteur, filet de sécurité du code pas encore traduit), GTE (calculs 3D) ;
+- interruptions, DMA, timers, manette (clavier + manette XInput) ;
+- lecteur CD (lecture du `.chd` v5 directement : zlib, LZMA, FLAC ; ou `.bin/.cue`) ;
+- GPU logiciel (polygones, textures, transparences, transferts), MDEC (vidéos) ;
+- son : SPU (24 voix ADPCM, enveloppes ADSR), musique des pistes CD, audio XA des vidéos ;
+- carte mémoire (`carte_memoire_1.mcd` à côté de l'exe ; une carte `.srm` / `.mcd` de Batocera s'y copie telle quelle) ;
+- fenêtre Windows, cadence PAL 50 Hz, plein écran (Alt+Entrée ou F11), accéléré (Tab maintenu) ;
+- **menu intégré** (F1 ou Échap ; L3+R3 à la manette) : les interrupteurs de l'écran REMIX (onglets COMP FREE AIR
+  PIPE PARK GAME, lus et écrits en direct dans la mémoire du jeu : 16:9 et chocs tout de suite, les autres à la scène
+  suivante), l'affichage (plein écran, format auto/4:3/16:9 — auto suit l'option 16:9 du Remix —, lissage, taille de
+  fenêtre) et le volume. Réglages gardés dans `cb2native.ini`.
+
+Vérifié : BIOS → logo UEP → film d'intro → écran titre du Remix → menus → descente du Big Air en Compétition.
+
+Pas encore : réverbération et bruit du SPU, recompilation MIPS → C, rendu en haute résolution, 60 images/s.
+À vérifier à l'oreille : l'audio des vidéos (XA) sort environ 1,45 fois plus fort que dans Beetle (même forme d'onde,
+corrélation 0,995).
+
+## Compiler
+
+```sh
+CC=/chemin/vers/clang ./build.sh        # llvm-mingw ; donne build/cb2native.exe
+```
+
+## Lancer
+
+Mettre `scph5502.bin` (BIOS PAL) à côté de `cb2native.exe`, puis glisser le `.chd` du Remix sur l'exe (ou le mettre
+dans le même dossier).
+
+Touches : flèches, X = croix, C = rond, S = carré, D = triangle, Entrée = START, Retour arrière = SELECT,
+Q/E = L1/R1, A/Z = L2/R2, Échap = quitter. Une manette Xbox (XInput) marche aussi.
+
+Tests sans fenêtre : `cb2native.exe --headless 3000 --press 2200-2206:START --shot 2300:titre.png --wav son.wav disque.chd`
+(`--no-cd-audio` coupe la musique pour n'écouter que les voix du SPU, `--trace` journalise CD / SPU / carte,
+`--card f.mcd` branche une carte, `--menu-key F:onglet:ligne` actionne une ligne du menu à l'image F,
+`--menu-shot onglet img.png` capture le menu à la fin).
