@@ -19,7 +19,7 @@ u32 mem_read32(u32 a) {
     if (p < 0x00800000) return *(u32 *)(P->ram + (p & (RAM_SIZE - 1)));
     if (p >= 0x1fc00000 && p < 0x1fc80000) return *(u32 *)(P->bios + (p & (BIOS_SIZE - 1)));
     if ((p & 0xfffffc00) == 0x1f800000) return *(u32 *)(P->scratch + (p & 0x3ff));
-    if (p >= 0x1f801000 && p < 0x1f803000) return io_read(p, 4);
+    if (p >= 0x1f801000 && p < 0x1f803000) return rc_io_read(p, 4);
     if (a == 0xfffe0130) return P->cache_ctrl;
     if (p >= 0x1f000000 && p < 0x1f800000) return 0xffffffff;
     return 0;
@@ -29,7 +29,7 @@ u16 mem_read16(u32 a) {
     if (p < 0x00800000) return *(u16 *)(P->ram + (p & (RAM_SIZE - 1)));
     if (p >= 0x1fc00000 && p < 0x1fc80000) return *(u16 *)(P->bios + (p & (BIOS_SIZE - 1)));
     if ((p & 0xfffffc00) == 0x1f800000) return *(u16 *)(P->scratch + (p & 0x3ff));
-    if (p >= 0x1f801000 && p < 0x1f803000) return (u16)io_read(p, 2);
+    if (p >= 0x1f801000 && p < 0x1f803000) return (u16)rc_io_read(p, 2);
     if (p >= 0x1f000000 && p < 0x1f800000) return 0xffff;
     return 0;
 }
@@ -38,7 +38,7 @@ u8 mem_read8(u32 a) {
     if (p < 0x00800000) return P->ram[p & (RAM_SIZE - 1)];
     if (p >= 0x1fc00000 && p < 0x1fc80000) return P->bios[p & (BIOS_SIZE - 1)];
     if ((p & 0xfffffc00) == 0x1f800000) return P->scratch[p & 0x3ff];
-    if (p >= 0x1f801000 && p < 0x1f803000) return (u8)io_read(p, 1);
+    if (p >= 0x1f801000 && p < 0x1f803000) return (u8)rc_io_read(p, 1);
     if (p >= 0x1f000000 && p < 0x1f800000) return 0xff;
     return 0;
 }
@@ -47,7 +47,7 @@ void mem_write32(u32 a, u32 v) {
     u32 p = phys(a);
     if (p < 0x00800000) { *(u32 *)(P->ram + (p & (RAM_SIZE - 1))) = v; return; }
     if ((p & 0xfffffc00) == 0x1f800000) { *(u32 *)(P->scratch + (p & 0x3ff)) = v; return; }
-    if (p >= 0x1f801000 && p < 0x1f803000) { io_write(p, v, 4); return; }
+    if (p >= 0x1f801000 && p < 0x1f803000) { rc_io_write(p, v, 4); return; }
     if (a == 0xfffe0130) { P->cache_ctrl = v; return; }
 }
 void mem_write16(u32 a, u16 v) {
@@ -55,14 +55,14 @@ void mem_write16(u32 a, u16 v) {
     u32 p = phys(a);
     if (p < 0x00800000) { *(u16 *)(P->ram + (p & (RAM_SIZE - 1))) = v; return; }
     if ((p & 0xfffffc00) == 0x1f800000) { *(u16 *)(P->scratch + (p & 0x3ff)) = v; return; }
-    if (p >= 0x1f801000 && p < 0x1f803000) { io_write(p, v, 2); return; }
+    if (p >= 0x1f801000 && p < 0x1f803000) { rc_io_write(p, v, 2); return; }
 }
 void mem_write8(u32 a, u8 v) {
     if (ISOLATED) return;
     u32 p = phys(a);
     if (p < 0x00800000) { P->ram[p & (RAM_SIZE - 1)] = v; return; }
     if ((p & 0xfffffc00) == 0x1f800000) { P->scratch[p & 0x3ff] = v; return; }
-    if (p >= 0x1f801000 && p < 0x1f803000) { io_write(p, v, 1); return; }
+    if (p >= 0x1f801000 && p < 0x1f803000) { rc_io_write(p, v, 1); return; }
 }
 
 /* ------------------------------------------------------------------ interruptions et exceptions */
@@ -75,8 +75,10 @@ int cpu_irq_pending(void) {
 }
 
 /* exception : EPC = instruction en cours (ou le saut si elle est dans un délai de branchement) */
+int cpu_exc_taken;                /* une exception a eu lieu (fin de bloc) */
 void cpu_exception(int code, int bd) {
     Cpu *c = &P->cpu;
+    cpu_exc_taken = 1;
     u32 sr = c->cop0[C0_SR];
     c->cop0[C0_SR] = (sr & ~0x3fu) | ((sr << 2) & 0x3f);
     c->cop0[C0_CAUSE] = (c->cop0[C0_CAUSE] & ~0x8000007cu) | (code << 2);
@@ -117,12 +119,12 @@ static inline void load_delay(u32 r, u32 v) {
 
 static void branch(u32 target) { Cpu *c = &P->cpu; c->next_pc = target; c->branch_taken = 1; }
 
-void cpu_step(void) {
+static void step(int check_irq) {
     Cpu *c = &P->cpu;
     c->cur_pc = c->pc;
     int was_delay = c->in_delay;
     c->in_delay = c->branch_taken; c->branch_taken = 0;
-    if (cpu_irq_pending()) {
+    if (check_irq && cpu_irq_pending()) {
         /* la GTE : si l'instruction interrompue est une commande COP2, le vrai processeur l'exécute d'abord */
         u32 nop = mem_read32(c->pc);
         if ((nop >> 25) == 0x25) gte_command(nop);
@@ -261,4 +263,45 @@ void cpu_step(void) {
     }
     /* le chargement de cette instruction prendra effet après la suivante */
     if (dly_reg) { c->load_reg = dly_reg; c->load_val = dly_val; }
+}
+void cpu_step(void) { step(1); }
+
+/* ------------------------------------------------------------------ blocs
+ * Un bloc commence à une adresse quelconque et va jusqu'au premier saut ou branchement (pris ou non) et son
+ * instruction de délai, ou jusqu'à une instruction qui finit le bloc (syscall, break, COP0 sauf mfc0), une exception, ou
+ * RC_MAXB instructions (plus l'instruction de délai si la dernière est un saut). Les interruptions ne sont regardées qu'au début d'un bloc : l'interpréteur par blocs et le code
+ * recompilé (recomp.c) font exactement la même chose, au cycle près. */
+int rc_is_branch(u32 op) {
+    u32 o = op >> 26;
+    return (o >= 1 && o <= 7) || (o == 0 && ((op & 63) == 8 || (op & 63) == 9));
+}
+int rc_is_term(u32 op) {
+    u32 o = op >> 26;
+    if (o == 0) return (op & 63) == 0x0c || (op & 63) == 0x0d;
+    if (o == 0x10) return ((op >> 21) & 31) != 0;
+    return 0;
+}
+/* mot de code à une adresse (RAM ou BIOS), sans effet de bord ; NULL ailleurs */
+const u32 *rc_code_ptr(u32 a) {
+    u32 p = phys(a);
+    if (p < 0x00800000) return (const u32 *)(P->ram + (p & (RAM_SIZE - 1) & ~3u));
+    if (p >= 0x1fc00000 && p < 0x1fc80000) return (const u32 *)(P->bios + (p & (BIOS_SIZE - 1) & ~3u));
+    return 0;
+}
+
+void cpu_block_interp(void) {
+    Cpu *c = &P->cpu;
+    int prev_branch = 0;
+    cpu_exc_taken = 0;
+    /* un saut garde son instruction de délai dans le même bloc, même en 64e position (sinon le bloc suivant partirait
+     * de l'instruction de délai et filerait jusqu'à la cible : un retour vers l'adresse magique de game_call passerait
+     * inaperçu) ; le recompilateur ne traduit pas ces blocs-là (block_len) */
+    for (int n = 0; n < RC_MAXB || prev_branch; n++) {
+        const u32 *w = rc_code_ptr(c->pc);
+        u32 op = w ? *w : 0;
+        step(n == 0 && !rc_atomic);
+        if (cpu_exc_taken || !w) break;
+        if (prev_branch || rc_is_term(op)) break;
+        prev_branch = rc_is_branch(op);
+    }
 }

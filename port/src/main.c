@@ -4,6 +4,16 @@
  *   --logo               démarrage complet par le BIOS (logo PlayStation) au lieu du démarrage rapide
  *   --headless N         sans fenêtre : N images puis sortie (tests)
  *   --cpu N              cycles comptés par instruction (2 ; 1 = processeur émulé deux fois plus rapide)
+ *   --exec MODE          interp (instruction par instruction), blocs (interpréteur par blocs), recomp (code traduit en C
+ *                        quand il existe, défaut)
+ *   --collect fichier    note les blocs exécutés (ajoutés au fichier) ; en fenêtre : cb2native_blocs.bin à côté de l'exe
+ *   --gen-c dossier      traduit en C les blocs notés (avec --collect ; sans disque : rien d'autre)
+ *   --profile fichier    instructions exécutées par bloc traduit (adresse, nombre)
+ *   --couverture L R     appels de chaque fonction de la liste L (tools/fonctions.py tout) avec son code d'origine -> R
+ *   --verifier           compare chaque fonction lisible (src/game) au code d'origine, appel par appel
+ *   --verifier-seulement a,b   même chose pour ces fonctions seulement (les autres : version lisible)
+ *   --sans-lisible       code d'origine traduit partout (pas de fonctions lisibles)
+ *   --hash fichier       empreinte de la RAM et des registres à chaque image (comparaison des modes)
  *   --ibench             test de vitesse : 2 images interpolées par VBlank
  *   --interp             enregistre les images pour l'interpolation ; --ishot F:alpha:img.png capture l'image
  *                        interpolée (alpha 0 : image précédente du jeu, 1 : dernière) à l'image F ; --tshot F:r:img.png
@@ -14,7 +24,10 @@
  *   --shot F:fichier     capture PNG à l'image F (répétable, mode headless)
  *   --press F-G:BOUTONS  boutons tenus des images F à G (ex. 300-310:START ; noms : CROSS CIRCLE SQUARE TRIANGLE
  *                        START SELECT UP DOWN LEFT RIGHT L1 R1 L2 R2, séparés par +)
+ *   --hasard F-G:GRAINE  de F à G, un bouton tiré au hasard (graine donnée) toutes les 8 images, tenu 3 images : pour
+ *                        parcourir menus et modes au hasard (tests de --verifier)
  */
+#include <setjmp.h>
 #include "psx.h"
 #include "menu.h"
 #include <stdio.h>
@@ -30,6 +43,8 @@
 
 static Psx machine;
 extern u32 n_irq;
+extern int rc_mode, rc_collecting; extern u64 rc_hits, rc_misses;
+void rc_collect_load(const char *path); int rc_collect_save(const char *path); int rc_generate(const char *dir);
 
 /* ------------------------------------------------------------------ boutons */
 enum { B_SELECT = 1 << 0, B_START = 1 << 3, B_UP = 1 << 4, B_RIGHT = 1 << 5, B_DOWN = 1 << 6, B_LEFT = 1 << 7,
@@ -53,6 +68,9 @@ static int load_file(const char *path, void *dst, size_t n) {
     size_t r = fread(dst, 1, n, f); fclose(f); return r == n;
 }
 
+/* appelé à chaque VBlank pris pendant un appel fait depuis le C lisible (game.c) */
+extern void (*game_vblank_hook)(void);
+
 static int fastboot = 1, booted, remix_present;
 
 /* une image : le processeur tourne jusqu'au VBlank */
@@ -63,7 +81,7 @@ static void run_frame(void) {
             booted = 1;
             P->cpu.pc = P->cpu.r[31]; P->cpu.next_pc = P->cpu.pc + 4;
         }
-        cpu_step();
+        if (rc_mode) cpu_block(); else cpu_step();
         hw_tick();
     }
 }
@@ -396,6 +414,64 @@ static void menu_shot(const char *path, int tab) {
     menu_open = 0;
 }
 
+/* Fenêtre, une image (un VBlank) : win_vblank() est appelé après chaque VBlank du jeu, par la boucle de run_window()
+ * ou, quand une fonction lisible appelle du code d'origine qui attend un VBlank, depuis cet appel (game_vblank_hook) :
+ * le son, l'affichage, la manette et la cadence suivent les VBlank du jeu, même au milieu d'une fonction lisible. */
+typedef HRESULT (WINAPI *DwmFlushFn)(void);
+static DwmFlushFn w_dwm_flush;                /* attente du prochain rafraîchissement de l'écran (composition de Windows) */
+static LARGE_INTEGER w_freq, w_t0;
+static u64 w_frame;                           /* VBlank émulés depuis w_t0 */
+static int w_smooth;
+static void win_poll(void) {                  /* messages, manette, réglages du menu */
+    MSG m; while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
+    u16 xb = pad_xinput();
+    pad_buttons = menu_open ? 0 : (key_buttons | xb);
+    if (gpu_scale != cfg.res + 1) { gpu_set_scale(cfg.res + 1); grab(); }   /* changé dans le menu */
+    gpu_subpixel = cfg.subpix; gpu_perspective = cfg.persp; gpu_interp = cfg.interp;
+    /* images fluides : l'émulation garde sa cadence (50 VBlank par seconde), l'affichage suit l'écran
+     * (60 Hz ou plus) et redessine la dernière image du jeu à l'instant voulu, sommets interpolés */
+    int smooth = cfg.interp && !turbo && !menu_open && w_dwm_flush;
+    if (smooth != w_smooth) { QueryPerformanceCounter(&w_t0); w_frame = 0; w_smooth = smooth; }
+    if (!smooth) gpu_interp_display = 0;
+}
+static void win_vblank(void) {
+    LARGE_INTEGER now;
+    audio_feed();
+    w_frame++;
+    for (;;) {
+        win_poll();
+        if (!running) return;
+        if (menu_open) {                          /* menu ouvert : le jeu attend */
+            present();
+            Sleep(20);
+            QueryPerformanceCounter(&w_t0); w_frame = 0;
+            continue;
+        }
+        if (w_smooth) {
+            QueryPerformanceCounter(&now);
+            double want = (double)(now.QuadPart - w_t0.QuadPart) / w_freq.QuadPart * 50.0;   /* VBlank voulus depuis t0 */
+            if (want - w_frame > 12) { w_t0 = now; w_frame = 0; want = 0; }                 /* trop de retard : on repart */
+            if ((double)w_frame < want) return;                                             /* en retard : émuler encore */
+            grab_at(P->frames - ((double)w_frame - want), -1);
+            present();
+            if (FAILED(w_dwm_flush())) Sleep(4);
+            gpu_interp_display = 1;
+            continue;
+        }
+        grab();
+        present();
+        if (turbo) { QueryPerformanceCounter(&w_t0); w_frame = 0; return; }
+        /* cadence PAL : 50 images par seconde */
+        for (;;) {
+            QueryPerformanceCounter(&now);
+            double el = (double)(now.QuadPart - w_t0.QuadPart) / w_freq.QuadPart, want = w_frame / 50.0;
+            if (el >= want) { if (el - want > 0.25) { w_t0 = now; w_frame = 0; } break; }
+            if (want - el > 0.002) Sleep(1);
+        }
+        return;
+    }
+}
+
 static int run_window(void) {
     HINSTANCE hi = GetModuleHandle(0);
     WNDCLASS wc; memset(&wc, 0, sizeof wc);
@@ -410,47 +486,12 @@ static int run_window(void) {
     if (xi) xget = (XInputGetStateFn)(void *)GetProcAddress(xi, "XInputGetState");
     timeBeginPeriod(1);
     audio_open();
-    LARGE_INTEGER freq, t0, now; QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&t0);
-    u64 frame = 0;
-    /* attente du prochain rafraîchissement de l'écran (composition de Windows) */
-    typedef HRESULT (WINAPI *DwmFlushFn)(void);
+    QueryPerformanceFrequency(&w_freq); QueryPerformanceCounter(&w_t0);
     HMODULE dwm = LoadLibraryA("dwmapi.dll");
-    DwmFlushFn dwm_flush = dwm ? (DwmFlushFn)(void *)GetProcAddress(dwm, "DwmFlush") : 0;
-    int was_smooth = 0;
-    while (running) {
-        MSG m; while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
-        u16 xb = pad_xinput();
-        pad_buttons = menu_open ? 0 : (key_buttons | xb);
-        if (gpu_scale != cfg.res + 1) { gpu_set_scale(cfg.res + 1); grab(); }   /* changé dans le menu */
-        gpu_subpixel = cfg.subpix; gpu_perspective = cfg.persp; gpu_interp = cfg.interp;
-        /* images fluides : l'émulation garde sa cadence (50 VBlank par seconde), l'affichage suit l'écran
-         * (60 Hz ou plus) et redessine la dernière image du jeu à l'instant voulu, sommets interpolés */
-        int smooth = cfg.interp && !turbo && !menu_open && dwm_flush;
-        if (smooth != was_smooth) { QueryPerformanceCounter(&t0); frame = 0; was_smooth = smooth; }
-        if (!smooth) gpu_interp_display = 0;
-        if (smooth) {
-            QueryPerformanceCounter(&now);
-            double want = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart * 50.0;   /* VBlank voulus depuis t0 */
-            if (want - frame > 12) { t0 = now; frame = 0; want = 0; }                     /* trop de retard : on repart */
-            while ((double)frame < want) { run_frame(); audio_feed(); frame++; }
-            grab_at(P->frames - ((double)frame - want), -1);
-            present();
-            if (FAILED(dwm_flush())) Sleep(4);
-            gpu_interp_display = 1;
-            continue;
-        }
-        if (!menu_open) { run_frame(); audio_feed(); grab(); }
-        present();
-        frame++;
-        if (turbo && !menu_open) { QueryPerformanceCounter(&t0); frame = 0; continue; }
-        /* cadence PAL : 50 images par seconde */
-        for (;;) {
-            QueryPerformanceCounter(&now);
-            double el = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart, want = frame / 50.0;
-            if (el >= want) { if (el - want > 0.25) { t0 = now; frame = 0; } break; }
-            if (want - el > 0.002) Sleep(1);
-        }
-    }
+    w_dwm_flush = dwm ? (DwmFlushFn)(void *)GetProcAddress(dwm, "DwmFlush") : 0;
+    win_poll();
+    game_vblank_hook = win_vblank;
+    while (running) { run_frame(); win_vblank(); }
     settings_save();
     if (wo) { waveOutReset(wo); waveOutClose(wo); }
     timeEndPeriod(1);
@@ -462,12 +503,65 @@ static int run_window(void) {
 typedef struct { int from, to; u16 b; } Press;
 typedef struct { int frame; char path[260]; } Shot;
 
+/* options du mode test (--headless) */
+static const char *hashf, *wav; static int headless = -1, ibench;
+static struct { int f, t; double a; char path[260]; } ishots[256]; static int nishots;   /* test : --ishot F:alpha:img.png, --tshot F:retard:img.png */
+static Press press[256]; static int npress, hz_from, hz_to = -1; static u32 hz_seed = 1; static Shot shots[256]; static int nshots;
+static int mk_f[16], mk_t[16], mk_c[16], nmk;           /* test : --menu-key F:onglet:ligne (comme Entrée dans le menu) */
+
+/* Mode test, une image (un VBlank) : hl_vblank() est appelé après chaque VBlank du jeu, par la boucle de main() ou,
+ * quand une fonction lisible appelle du code d'origine qui attend un VBlank, depuis cet appel (game_vblank_hook) :
+ * le compteur d'images, les boutons programmés et les captures suivent donc les VBlank, comme avec le code d'origine. */
+static int hl_f; static FILE *hl_hf, *hl_wf; static u32 hl_wav_n;
+static void hl_pad(int f) {                                   /* boutons de l'image f */
+    u16 b = 0; for (int i = 0; i < npress; i++) if (f >= press[i].from && f <= press[i].to) b |= press[i].b;
+    if (f >= hz_from && f <= hz_to) {                         /* --hasard : bouton tiré toutes les 8 images */
+        static const char *hz_b[] = { "UP", "DOWN", "LEFT", "RIGHT", "CROSS", "CROSS", "CROSS", "START", "CIRCLE",
+                                      "TRIANGLE", "SQUARE", "L1", "R1", "LEFT+CROSS", "RIGHT+CROSS", "UP+CROSS" };
+        static u16 hz_cur; static u32 hz_x;
+        if ((f - hz_from) % 8 == 0) {
+            if (!hz_x) hz_x = hz_seed * 2654435761u + 12345;
+            hz_x ^= hz_x << 13; hz_x ^= hz_x >> 17; hz_x ^= hz_x << 5;
+            hz_cur = parse_buttons(hz_b[hz_x % (sizeof hz_b / sizeof *hz_b)]);
+        }
+        if ((f - hz_from) % 8 < 3) b |= hz_cur;
+    }
+    pad_buttons = b;
+    for (int i = 0; i < nmk; i++) if (mk_f[i] == f) { menu_tab = mk_t[i]; menu_cursor = mk_c[i]; menu_input(MK_OK); }
+}
+/* Fin du test : une fonction lisible qui dure plusieurs images (écran qui attend une touche) fait passer les images
+ * par game_vblank_hook sans rendre la main à la boucle ; à la dernière image, on en sort par longjmp. */
+static jmp_buf hl_jb; static int hl_jb_on;
+static void hl_vblank(void) {
+    int f = hl_f;
+    if (f > headless) return;
+    { s16 tmp[4096 * 2]; int n = spu_out_pull(tmp, 4096); if (hl_wf && n) { fwrite(tmp, 4, (size_t)n, hl_wf); hl_wav_n += (u32)n; } }
+    for (int i = 0; i < nshots; i++) if (shots[i].frame == f) { grab(); save_png(shots[i].path); }
+    if (ibench) { grab_at(P->frames - 0.5, -1); grab_at(P->frames, -1); }
+    for (int i = 0; i < nishots; i++) if (ishots[i].f == f) {
+        if (ishots[i].t) grab_at(P->frames - ishots[i].a, -1); else grab_at(0, ishots[i].a);   /* --tshot : instant d'affichage, comme la fenêtre */
+        save_png(ishots[i].path);
+    }
+    if (f % 100 == 0 || (P->trace && f < 30))
+        fprintf(stderr, "image %d pc=%08x istat=%03x imask=%03x sr=%08x irqs=%u vs=%u t=%ld msflips %u rtp %u/%u\n", f, P->cpu.pc, P->i_stat, P->i_mask, P->cpu.cop0[C0_SR], n_irq, *(u32 *)(P->ram + 0x4f6c4), (long)(clock() * 1000 / CLOCKS_PER_SEC), gpu_flips, gte_rtp_known, gte_rtp_total);
+    if (f % 100 == 0) { if (rc_mode) fprintf(stderr, "  blocs : %llu traduits, %llu interprétés\n", (unsigned long long)rc_hits, (unsigned long long)rc_misses); n_irq = 0; }
+    if (hl_hf) {
+        u64 h = 1469598103934665603ull;
+        for (u32 k = 0; k < RAM_SIZE / 8; k++) { h ^= ((u64 *)P->ram)[k]; h *= 1099511628211ull; }
+        for (int k = 0; k < 32; k++) { h ^= P->cpu.r[k]; h *= 1099511628211ull; }
+        h ^= P->cpu.pc; h *= 1099511628211ull; h ^= P->cpu.cycles; h *= 1099511628211ull;
+        fprintf(hl_hf, "%d %016llx %08x %llu\n", f, (unsigned long long)h, P->cpu.pc, (unsigned long long)P->cpu.cycles);
+    }
+    if (P->trace && f % 500 == 0) { void spu_debug(void); spu_debug(); }
+    hl_f = ++f;
+    if (f <= headless) hl_pad(f);
+    else if (hl_jb_on) { hl_jb_on = 0; longjmp(hl_jb, 1); }
+}
+
 int main(int argc, char **argv) {
     P = &machine;
-    const char *bios = 0, *cue = 0, *wav = 0, *cardf = 0, *mshot = 0; int headless = -1, mtab = 0, scale_opt = 0, nosub = 0, nopersp = 0, interp_opt = 0, ibench = 0;
-    struct { int f, t; double a; char path[260]; } ishots[256]; int nishots = 0;   /* test : --ishot F:alpha:img.png, --tshot F:retard:img.png */
-    Press press[256]; int npress = 0; Shot shots[256]; int nshots = 0;
-    int mk_f[16], mk_t[16], mk_c[16], nmk = 0;           /* test : --menu-key F:onglet:ligne (comme Entrée dans le menu) */
+    const char *collectf = 0, *gendir = 0, *proff = 0, *coverf = 0;
+    const char *bios = 0, *cue = 0, *cardf = 0, *mshot = 0; int mtab = 0, scale_opt = 0, nosub = 0, nopersp = 0, interp_opt = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--bios") && i + 1 < argc) bios = argv[++i];
         else if (!strcmp(argv[i], "--logo")) fastboot = 0;
@@ -489,14 +583,32 @@ int main(int argc, char **argv) {
             ishots[nishots].f = atoi(s); ishots[nishots].t = tm; ishots[nishots].a = atof(c1 + 1); snprintf(ishots[nishots].path, 260, "%s", c2 + 1); nishots++; interp_opt = 1;
         }
         else if (!strcmp(argv[i], "--cpu") && i + 1 < argc) cpu_cyc = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--exec") && i + 1 < argc) { const char *m = argv[++i]; rc_mode = !strcmp(m, "interp") ? 0 : !strcmp(m, "blocs") ? 1 : 2; }
+        else if (!strcmp(argv[i], "--collect") && i + 1 < argc) collectf = argv[++i];
+        else if (!strcmp(argv[i], "--gen-c") && i + 1 < argc) gendir = argv[++i];
+        else if (!strcmp(argv[i], "--hash") && i + 1 < argc) hashf = argv[++i];
+        else if (!strcmp(argv[i], "--couverture") && i + 2 < argc) { void game_cover_load(const char *); game_cover_load(argv[++i]); coverf = argv[++i]; }
+        else if (!strcmp(argv[i], "--verifier")) { extern int game_verify; game_verify = 1; }
+        else if (!strcmp(argv[i], "--verifier-seulement") && i + 1 < argc) { extern int game_verify; extern const char *game_verify_only; game_verify = 1; game_verify_only = argv[++i]; }
+        else if (!strcmp(argv[i], "--sans-lisible")) { extern int game_on; game_on = 0; }
+        else if (!strcmp(argv[i], "--profile") && i + 1 < argc) { extern int rc_profiling; rc_profiling = 1; proff = argv[++i]; }
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc && nshots < 256) {
             char *s = argv[++i], *c = strchr(s, ':'); if (!c) continue;
             shots[nshots].frame = atoi(s); snprintf(shots[nshots].path, 260, "%s", c + 1); nshots++;
+        } else if (!strcmp(argv[i], "--hasard") && i + 1 < argc) {
+            char *s = argv[++i], *c = strchr(s, ':'), *d = strchr(s, '-');
+            hz_from = atoi(s); hz_to = d ? atoi(d + 1) : hz_from; if (c) hz_seed = (u32)strtoul(c + 1, 0, 10);
         } else if (!strcmp(argv[i], "--press") && i + 1 < argc && npress < 256) {
             char *s = argv[++i], *c = strchr(s, ':'); if (!c) continue;
             int a = atoi(s), b = a; char *d = strchr(s, '-'); if (d && d < c) b = atoi(d + 1);
             press[npress].from = a; press[npress].to = b; press[npress].b = parse_buttons(c + 1); npress++;
         } else cue = argv[i];
+    }
+    if (collectf) rc_collect_load(collectf);
+    if (gendir && !cue) {                                       /* traduction seule */
+        int n = rc_generate(gendir);
+        fprintf(stderr, "%d blocs traduits en C dans %s\n", n, gendir);
+        return n > 0 ? 0 : 1;
     }
     /* dossier de l'exe : on y cherche le BIOS et, sans argument, le .chd du Remix */
     char dir[600] = "";
@@ -567,39 +679,39 @@ int main(int argc, char **argv) {
     cpu_reset(); hw_reset();
 
     if (headless >= 0) {
-        FILE *wf = wav ? fopen(wav, "wb") : 0; u32 wav_n = 0; u8 wh_[44] = { 0 };
-        if (wf) fwrite(wh_, 1, 44, wf);
-        for (int f = 1; f <= headless; f++) {
-            u16 b = 0; for (int i = 0; i < npress; i++) if (f >= press[i].from && f <= press[i].to) b |= press[i].b;
-            pad_buttons = b;
-            for (int i = 0; i < nmk; i++) if (mk_f[i] == f) { menu_tab = mk_t[i]; menu_cursor = mk_c[i]; menu_input(MK_OK); }
-            run_frame();
-            { s16 tmp[4096 * 2]; int n = spu_out_pull(tmp, 4096); if (wf && n) { fwrite(tmp, 4, (size_t)n, wf); wav_n += (u32)n; } }
-            for (int i = 0; i < nshots; i++) if (shots[i].frame == f) { grab(); save_png(shots[i].path); }
-            if (ibench) { grab_at(P->frames - 0.5, -1); grab_at(P->frames, -1); }
-            for (int i = 0; i < nishots; i++) if (ishots[i].f == f) {
-                if (ishots[i].t) grab_at(P->frames - ishots[i].a, -1); else grab_at(0, ishots[i].a);   /* --tshot : instant d'affichage, comme la fenêtre */
-                save_png(ishots[i].path);
-            }
-            if (f % 100 == 0 || (P->trace && f < 30))
-                fprintf(stderr, "image %d pc=%08x istat=%03x imask=%03x sr=%08x irqs=%u vs=%u t=%ld msflips %u rtp %u/%u\n", f, P->cpu.pc, P->i_stat, P->i_mask, P->cpu.cop0[C0_SR], n_irq, *(u32 *)(P->ram + 0x4f6c4), (long)(clock() * 1000 / CLOCKS_PER_SEC), gpu_flips, gte_rtp_known, gte_rtp_total);
-            if (f % 100 == 0) n_irq = 0;
-            if (P->trace && f % 500 == 0) { void spu_debug(void); spu_debug(); }
-        }
+        hl_hf = hashf ? fopen(hashf, "w") : 0;
+        hl_wf = wav ? fopen(wav, "wb") : 0; u8 wh_[44] = { 0 };
+        if (hl_wf) fwrite(wh_, 1, 44, hl_wf);
+        game_vblank_hook = hl_vblank;
+        hl_f = 1; hl_pad(1);
+        if (!setjmp(hl_jb)) { hl_jb_on = 1; while (hl_f <= headless) { run_frame(); hl_vblank(); } }
+        hl_jb_on = 0;
 #ifdef _WIN32
         if (mshot) { grab(); menu_shot(mshot, mtab); }
 #endif
-        if (wf) {                                              /* en-tête WAV 44 100 Hz stéréo 16 bits */
-            u32 v; memcpy(wh_, "RIFF", 4); v = 36 + wav_n * 4; memcpy(wh_ + 4, &v, 4); memcpy(wh_ + 8, "WAVEfmt ", 8);
+        if (hl_hf) fclose(hl_hf);
+        { void game_report(void); game_report(); }
+        if (coverf) { void game_cover_save(const char *); game_cover_save(coverf); }
+        if (proff) { void rc_profile_save(const char *); rc_profile_save(proff); }
+        if (collectf) fprintf(stderr, "%d blocs notés dans %s\n", rc_collect_save(collectf), collectf);
+        if (gendir) fprintf(stderr, "%d blocs traduits en C dans %s\n", rc_generate(gendir), gendir);
+        if (hl_wf) {                                              /* en-tête WAV 44 100 Hz stéréo 16 bits */
+            u32 v; memcpy(wh_, "RIFF", 4); v = 36 + hl_wav_n * 4; memcpy(wh_ + 4, &v, 4); memcpy(wh_ + 8, "WAVEfmt ", 8);
             v = 16; memcpy(wh_ + 16, &v, 4); u16 t = 1; memcpy(wh_ + 20, &t, 2); t = 2; memcpy(wh_ + 22, &t, 2);
             v = 44100; memcpy(wh_ + 24, &v, 4); v = 44100 * 4; memcpy(wh_ + 28, &v, 4); t = 4; memcpy(wh_ + 32, &t, 2); t = 16; memcpy(wh_ + 34, &t, 2);
-            memcpy(wh_ + 36, "data", 4); v = wav_n * 4; memcpy(wh_ + 40, &v, 4);
-            fseek(wf, 0, SEEK_SET); fwrite(wh_, 1, 44, wf); fclose(wf);
+            memcpy(wh_ + 36, "data", 4); v = hl_wav_n * 4; memcpy(wh_ + 40, &v, 4);
+            fseek(hl_wf, 0, SEEK_SET); fwrite(wh_, 1, 44, hl_wf); fclose(hl_wf);
         }
         return 0;
     }
 #ifdef _WIN32
-    return run_window();
+    {
+        char cbf[700]; snprintf(cbf, sizeof cbf, "%scb2native_blocs.bin", dir);
+        if (!collectf) { collectf = cbf; rc_collect_load(cbf); }
+        int r = run_window();
+        rc_collect_save(collectf);
+        return r;
+    }
 #else
     fprintf(stderr, "fenêtre : Windows seulement (utiliser --headless)\n"); return 1;
 #endif
