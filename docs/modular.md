@@ -812,3 +812,44 @@ D_80058300 de la banque. Sans cadre de pile : la pile de la fin descend jusqu'au
 va avant le TOD de Snowman à la fin du générique (raccourci d'environ 0,2 s de plus). Vérifié : avec Boss, Gray,
 Snowman et Yaggi, les deux appels (nom, célébration) passent par la routine, sans plantage, table et hauteur rendues ;
 « great » entendu dans l'enregistrement à la place du nom. Jicchi, Nick et Kelly ne sont pas jouables en Compétition.
+
+v86 : **compteur de vitesse dans toutes les épreuves, en km/h ou mph** (nouveau mod `speedo`, `remix/speedo.py`, bit 19
+du code de configuration). Chaque overlay de course a la routine riderSpeed (par rider, à chaque image) : d = distance
+horizontale parcourue en une image du jeu (positions +0x84/+0x8C et +0xDC/+0xE4), gardée en +0x1E0 ; quand son
+argument `show` n'est pas nul elle dessine aussi km/h = d·90000/170500·100/110 (~0,48 d) avec NUM (3 chiffres rouges)
+et le sprite 0 du HUD (UNIT, « km/h »). draw_shadows(a0 = état, a1 = show) ne le passe qu'au joueur, en course et hors
+caméra 3 ; les boucles de course passent -1 en Boarder Cross (SBC2), Free Style (FREE) et course à deux (VS), 0
+ailleurs (SBC1, BP, HP, OMT, TM), alors que le sprite est chargé partout. Trois crochets par overlay, code dans une
+fonction morte vérifiée (début de la cave : la chaîne "MPH") :
+S = draw_shadows+0x10 (`move s5, a1` → `j sps`, le `sw s1, 28(sp)` reste en délai) : s5 = -1 si l'interrupteur est
+mis (pas dans VS, toujours affiché) ; N = riderSpeed+0xE8 (`jal NUM` → `jal spn`) : en mph a1 = (d·19542)>>16 (km/h du
+jeu / 1,609) ; U = riderSpeed+0xF8 (`jal UNIT` → `jal spu`) : en mph le texte « MPH » avec la routine de texte du HUD
+PRINT(entrée, police, chaîne, x, y+4, 0), coloré en vert (40, 190, 90) par FONT_COLOR = PRINT+0x38C (identique dans
+tous les overlays, vérifié), remis à 128 ensuite. Le corps de riderSpeed est vérifié identique d'un overlay à l'autre
+(jal et immédiats des addiu masqués). Interrupteurs : bits du masque des riders 0x80057440 (sauvegardé) : bit 14 à 1 =
+compteur comme le jeu d'origine (ligne 33 SPEEDOMETER), bit 13 à 1 = mph (ligne 34 SPEED IN MPH, affichage inversé :
+MPH_SHOWN) ; l'écran REMIX bascule le bit 47 - ligne pour les lignes ≥ 32. L'image du jeu dure 1/25 s : le km/h du jeu
+vaut environ 1,4 fois la vitesse réelle ; le mod garde la formule du jeu (celle que les joueurs voient déjà en Boarder
+Cross). Vérifié dans l'émulateur : km/h, mph et coupé dans SBC1, FREE, BP, HP, OMT ; course de half-pipe réelle depuis
+le disque patché (« 63 MPH », « 101 km/h ») ; lignes et bits de l'écran REMIX. JS = Python avec `speedo`.
+
+v87 : **deux vues de caméra de plus** (nouveau mod `camview`, `remix/camview.py`, bit 20 du code de configuration).
+Triangle (le bouton de caméra du jeu) fait défiler NORMALE → BASSE → LOINTAINE → subjective → NORMALE, dans toutes les
+épreuves à un joueur (SBC1, SBC2, FREE, BP, HP, OMT, TM ; pas la course à deux VS). La caméra du rider (+0x6D8) : mode
+(+0), distance de projection (+10), hauteur au sol (+0x84), hauteur en l'air (+0x86), recul (+0x14) ; la caméra qui
+suit fait aller sa hauteur courante (+0x11C) de 5 par image vers -[+0x84] au sol, de 10 vers -[+0x86] en l'air. Mode 0
+du jeu : 150, 350, 200, 512 ; BASSE : 120, 60, 512 ; LOINTAINE : 450, 300, 700 (essayés en RAM dans BP, FREE, HP, OMT).
+next_camera (0 → 1 → 0, appelé par le bouton ou par les changements du jeu : chute ou freinage en subjective) et
+set_camera_mode sont à la même place relative dans les 7 overlays (set = next + 0x6C, épilogue = set + 0x284 ; têtes et
+épilogues vérifiés). Crochets, code dans la fonction morte de `speedo.py` après le code du compteur (cave + 0xF0, la
+place juste suffisante dans SBC1) : C = next_camera+0 → `j ncm` (le `lw a1, 0x6D8(a0)` passe en délai) : en mode 0, si
+Triangle vient d'être appuyé (pad +0x80, précédent +0xD8, mot des boutons de caméra de l'overlay, comme le jeu) et la
+vue est NORMALE ou BASSE, la vue avance et la caméra reste en mode 0 (pas de transition) ; sinon la vue revient à
+NORMALE et next_camera continue comme dans le jeu. M = épilogue de set_camera_mode (`lw ra` / `lw s0` → `j scm` / nop,
+s0 = caméra) : en mode 0 avec BASSE ou LOINTAINE, ses hauteurs (et son recul) remplacent ceux du mode, et la hauteur
+courante passe tout de suite à la nouvelle (sinon 2,6 s pour monter). La vue est gardée dans le dernier mot de la
+fonction morte 0x8002E7D0 de l'exe (0x8002E860, son `nop` : 0 au démarrage ; rear.py s'arrête à 0x8002E834) : elle
+reste d'une course à l'autre. Mots des boutons : SBC1 0x8008E9E4, SBC2 0x800913CC, FREE 0x8009E1FC, BP 0x8009DA08,
+HP 0x80099838, OMT 0x80099D34, TM 0x8009B91C (0x10 = Triangle partout). Vérifié : cycle complet en RAM dans BP, FREE,
+HP, OMT, et au Half-pipe depuis le disque patché avec tous les mods ; le jeu d'origine refuse lui aussi Triangle au
+compte à rebours, en l'air et au Big Air de la Compétition. JS = Python avec `camview`.
