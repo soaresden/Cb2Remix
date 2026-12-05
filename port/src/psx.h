@@ -98,7 +98,8 @@ extern u16 *gpu_hvram;               /* (1024 x 512) x gpu_scale², NULL en x1 :
 extern int gpu_scale;
 void gpu_set_scale(int s);
 int  gte_precise(u32 sxy, float *x, float *y, float *z, u32 *id);   /* position exacte et profondeur d'un sommet projeté */
-typedef struct { float x, y, z; u32 id; } GteCand;
+typedef struct { float x, y, z; u32 id; float vx, vy; s16 m[3]; } GteCand;   /* vx, vy, z : espace de la caméra ; m : modèle */
+extern float gte_hproj;
 int  gte_precise_all(u32 sxy, GteCand *out);   /* les (au plus 8) sommets projetés récemment sur ce pixel, le plus récent d'abord */
 extern u32 gte_prec_lookups, gte_prec_hits;
 extern int gpu_subpixel, gpu_perspective, gpu_hdtex, gpu_hd2d;
@@ -107,6 +108,15 @@ extern int gpu_interp, gpu_interp_display;               /* interpolation des im
 extern u16 *gpu_ivram;               /* image interpolée (même format que gpu_hvram) */
 int  gpu_interp_info(u32 *shown, u32 *dt);
 int  gpu_interp_render(double alpha, int *dx, int *dy);
+void gpu_hv_refresh(void);            /* avant de lire gpu_hvram : la refaire si elle est périmée (mode fluide) */
+/* aperçu « sans / avec » du menu (apercu.c) : dernière image redessinée telle quelle dans gpu_ivram à l'échelle S
+ * (1 à 4), réglages globaux du moment + mode simulé (bits RR_*) ; what : primitives dont la boîte (pixels d'origine,
+ * relatifs au coin dx, dy) est rendue dans box[4] ; alpha : 1 telle quelle, 0,5 à mi-chemin de l'image précédente ;
+ * renvoie 0 : aucune image, sinon bit 0 : faite, bit 1 : boîte trouvée, bit 2 : glissement fait (alpha < 1) */
+extern int gpu_record;               /* 1 : enregistrer la dernière image même sans interpolation */
+enum { RR_SNAP = 1, RR_PRECISE = 2, RR_NOPERSP = 4, RR_PERSP = 8, RR_NOSNOW = 16, RR_SNOW = 32 };
+enum { RR_WHAT_NONE, RR_WHAT_HDTEX, RR_WHAT_HD2D, RR_WHAT_CIEL, RR_WHAT_SNOW, RR_WHAT_3D };
+int  gpu_rerender(int S, int mode, int what, double alpha, int *dx, int *dy, int box[4]);
 void gte_vsrc(int reg, u32 addr);   /* lwc2 : adresse d'où vient un sommet du GTE */
 extern u32 gte_rtp_known, gte_rtp_total;
 extern int cpu_cyc;
