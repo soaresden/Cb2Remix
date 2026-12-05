@@ -1,21 +1,25 @@
-# Cool Boarders 2 : Remix et décompilation
+# Cool Boarders 2 : décompilation et portage PC
 
-Tout le code du projet **Cool Boarders 2 Remix** (PlayStation, version PAL **SCES-00992**) :
+Décompilation de **Cool Boarders 2** (PlayStation, version PAL **SCES-00992**) et portage natif pour Windows.
 
-- **`remix/`** : les sources du Remix (riders cachés jouables, contrôle en l'air, stats MAX, collisions…) ;
-- **`make_remix.py`** : **une commande** qui construit le Remix à partir de ton propre disque ;
-- **`batocera/`** : le patcheur pour Batocera (un fichier `.pygame`) ;
-- **`skins/`** : appliquer les skins et la planche perso faits sur le site, en ligne de commande ;
-- **`decomp.py`**, **`config/`** : la décompilation du jeu. Les 15 binaires (exécutable et 14 overlays) se reconstruisent
-  déjà à l'identique depuis l'assembleur ; on les remplace par du C petit à petit.
+Site : **https://soaresden.github.io/Cb2Remix/**
+
+Le dépôt a deux branches :
+
+| Branche | Contenu |
+|---|---|
+| `main` | la décompilation (`decomp.py`, `config/`, `include/`), les notes (`docs/`), le portage natif (`port/`), l'accueil du site (`site/`) |
+| [`remix`](https://github.com/soaresden/Cb2Remix/tree/remix) | `main` + le **Remix** : les mods (`remix/`), `make_remix.py`, les patcheurs Batocera / PC (`batocera/`), le patcheur du site (`site/remix/`, en ligne sous [/remix/](https://soaresden.github.io/Cb2Remix/remix/)) |
 
 **Aucune donnée du jeu n'est dans ce dépôt.** Tout part de ton disque : CHD ou BIN de *Cool Boarders 2 (Europe)*.
+
+# Le Remix (branche `remix`)
 
 ## Pour jouer (sans rien installer)
 
 | Où | Comment |
 |---|---|
-| Navigateur | [soaresden.github.io/CB2Remix](https://soaresden.github.io/CB2Remix/) : ouvre ton CHD, installe le Remix, retouche les tenues, dessine ta planche. |
+| Navigateur | [soaresden.github.io/Cb2Remix/remix](https://soaresden.github.io/Cb2Remix/remix/) : ouvre ton CHD, installe le Remix, retouche les tenues, dessine ta planche. |
 | Batocera | `CB2_Remix_Patcher.pygame` dans `/userdata/roms/pygame/`, lance-le depuis le système Pygame : il trouve le jeu dans `/userdata/roms/psx` et écrit `Cool Boarders 2 Remix (Europe).chd` à côté. |
 | PC | Le CHD produit se joue dans n'importe quel émulateur PS1 (DuckStation, pcsx_rearmed…). |
 
@@ -37,7 +41,7 @@ Avec `--release`, la commande produit aussi tout ce qu'on distribue :
 |---|---|
 | `cb2remix.delta.gz` | le patch (uniquement les octets nouveaux et des instructions de copie depuis le disque du joueur) |
 | `CB2_Remix_Patcher.pygame` | le patcheur Batocera (environ 50 Ko) |
-| `patches.js` | le patch pour le site (à copier dans le dépôt `CB2Remix`) |
+| `patches.js` | le patch pour le site (à copier dans `site/remix/`) |
 
 Le patcheur Batocera de la version publiée se régénère aussi sans le disque : `python3 batocera/mkpygame.py`.
 
@@ -68,7 +72,7 @@ Détails : [docs/modular.md](docs/modular.md). Sauvegarde, conditions de débloc
 
 Les éditeurs restent sur le site : le Prêt-à-porter enregistre des skins `.cb2skin.json` ; l'Atelier exporte la planche
 en PNG 128×64. `skins/cb2skins.js` (Node.js, sans dépendance) les applique avec le même code que le site. Il faut aussi
-une copie du dépôt du site, à côté de celui-ci (`../CB2Remix`) ou indiquée avec `--site`.
+le site (`site/remix/`, ou indiqué avec `--site`).
 
 ```
 # Remix + skins sur le jeu d'origine
@@ -114,20 +118,12 @@ Repères :
 - Les zones « mortes » utilisées par le Remix sont des fonctions Sony jamais appelées : `SetGraphReverse` / `SetGraphDebug`
   (0x8002957C) et `DrawOTagEnv` (0x8002A030).
 
-## Et une version PC native ?
+## Portage natif (Windows)
 
-C'est l'aboutissement possible d'une décompilation, mais il faut d'abord avoir passé presque tout le jeu en C, puis remplacer
-ce qui parle directement au matériel de la PlayStation (affichage, son, CD). En attendant, le Remix se joue sur PC via un
-émulateur.
+`port/` : une machine PS1 en C (processeur, GTE, GPU logiciel, MDEC, CD qui lit directement le `.chd`) et le code du jeu
+recompilé en C par-dessus, avec la décompilation lisible dans `port/src/game/`. Résolution interne x2 à x4, 16:9,
+images fluides en course, textes redessinés en vectoriel, menu intégré. Détails : [port/README.md](port/README.md).
 
 ## Vérifications
 
-- `tools/cb2disc.py` (lecture CHD/BIN, application du patch, écriture CHD) donne les mêmes fichiers que le code du site
-  (`disc.js`), testé en BIN et en CHD (cdlz, cdzl) ; le CHD écrit est relu correctement par chdman.
-- Les sources du Remix appliquées au jeu d'origine reproduisent l'exécutable et les 14 overlays de la v16 à l'octet près
-  (comparaison avec le patch publié). Les étapes qui touchent aux autres fichiers du disque (textures, sons, films) n'ont pas
-  encore été relancées depuis le portage : le premier `make_remix.py --release` sur un vrai disque doit redonner exactement
-  `remix/cb2remix.delta.gz`.
-- `skins/cb2skins.js` : décodeur PNG vérifié sur tous les formats 8 bits, carte mémoire de planche relue par `board.js`.
-  L'application des skins reprend le code du bouton « Créer le jeu modifié » du site, mais n'a pas encore tourné sur un vrai
-  disque.
+- `tools/cb2disc.py` (lecture CHD/BIN, écriture CHD) : relu correctement par chdman, testé en BIN et en CHD (cdlz, cdzl).
