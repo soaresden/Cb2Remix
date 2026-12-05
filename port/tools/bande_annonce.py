@@ -6,12 +6,18 @@ tissus, HUD, sapins, montagnes, éclairage, vitesse) : `--menu-key F:onglet:lign
 appliqué tout de suite par hl_apply dans main.c). Une pastille par nouveauté s'empile sur le côté.
 Partie 2 : les menus (riders cachés, Jicchi / Nick / Kelly puis leur course en écran partagé, tenues, Boss en noir,
 planches MAX, menu F1), puis le logo « REMIX by Soaresden ».
-Musique : une piste audio du disque du joueur (--musique, en .wav ; la piste 2, musique des menus), les coupes tombent sur
-ses temps (100 bpm : un temps = 0,6 s = 30 images du jeu à 50 Hz). Les bruitages du jeu sont mélangés dessous
-(enregistrés avec --no-cd-audio : pas de musique du jeu par-dessus).
+Textes de la vidéo en anglais (bandeaux, pastilles, carton du menu F1, logo).
+Pilotage : le rider tourne (appuis Gauche / Droite de 12 à 20 images, VIRAGES, trouvés par un pilote glouton qui essaie
+chaque appui depuis une sauvegarde rapide et garde celui qui avance le plus le long de la piste en restant près du
+milieu) et saute trois fois avec une vrille et un grab (X tenu, direction pendant l'élan, rond ou carré en l'air). Les
+riders de l'écran partagé reprennent ces appuis, décalés sur leur propre GO.
+Musique : une piste audio du disque du joueur (--musique, en .wav ; la piste 10, rock, choisie par le propriétaire),
+158 bpm (beat.py) : un temps = 0,3797 s = 18,98 images du jeu à 50 Hz. --depart cale le GO sur la reprise de la
+batterie (50,59 s dans la piste), les nouveautés s'allument tous les 6 temps et les coupes de la partie 2 tombent sur
+les temps. Les bruitages du jeu sont mélangés dessous (enregistrés avec --no-cd-audio : pas de musique du jeu).
 
     python bande_annonce.py --exe ../build/cb2native.exe --remix remix_complet.chd --card carte.mcd --bios scph5502.bin
-        --ffmpeg ffmpeg.exe --musique piste2.wav --work D:/travail --out cb2remix_promo.mp4 [--seulement course,riders] [--monter]
+        --ffmpeg ffmpeg.exe --musique piste10.wav --work D:/travail --out cb2remix_promo.mp4 [--seulement course,riders] [--monter]
 
 Le disque Remix doit avoir tous les mods (code CB2-0BZZ-ZZW5) et la carte tout débloqué. Rien du jeu n'est écrit dans
 le dépôt par ce script : seulement le mp4 final (exception décidée par le propriétaire).
@@ -23,7 +29,8 @@ from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import promo                                         # polices, fond des cartons, logo
 W, H, FPS = 1280, 720, 60
-BEAT = 0.6                                           # 100 bpm
+BEAT = 60 / 158.03                                   # piste 10 : 158 bpm (beat.py)
+TEMPS = 50 * BEAT                                    # un temps en images du jeu (50 Hz)
 CARTE = W / 1920
 
 ORIG = ['--scale', '1', '--no-subpixel', '--no-perspective', '--no-textes', '--no-hdtex', '--no-ciel', '--no-tissus-hd', '--no-arbres']
@@ -44,25 +51,44 @@ def course(r, w=0):                                  # -> appuis jusqu'au dépar
     return p + [(tw, 'CROSS'), (tw + 250, 'DOWN'), (tw + 350, 'DOWN'), (tw + 450, 'CROSS')], tw + 1200
 
 # ------------------------------------------------------------------ partie 1 : ce qui s'allume, et quand
-A0, AGO = 4380, 4560                                 # START / READY de la 1re course, GO
-ETAPES = [   # image du jeu, touches du menu (onglet, ligne), titre, sous-titre
-    (4680, [(5, 5)], 'ÉCRAN LARGE 16:9', 'toute la piste, sans bandes noires'),
-    (4800, [], 'VUES CAMÉRA', 'basse et lointaine, sur Triangle'),
-    (4920, [(6, 3)] * 3 + [(6, 4), (6, 5)], 'IMAGE HD', 'quatre fois plus fine, sans tremblement'),
-    (5040, [(6, 12)], 'FLUIDE', '60 images par seconde au lieu de 25'),
-    (5160, [(6, 10)], 'NEIGE POUDREUSE', 'soulevée par la planche'),
-    (5280, [(6, 16)], 'TENUES EN TISSU HD', 'on voit les mailles et les fils'),
-    (5400, [(6, 6)], 'HUD REDESSINÉ', 'chrono, compteur et textes nets'),
-    (5520, [(6, 9)], 'SAPINS REDESSINÉS', 'des vrais arbres le long de la piste'),
-    (5640, [(6, 8)], 'MONTAGNES ET CIEL', 'des panoramas au lieu des pixels'),
-    (5760, [(6, 11)], 'ÉCLAIRAGE', 'reliefs, ombres et brume'),
-    (5880, [(6, 14)], 'SENSATION DE VITESSE', 'la neige vole vers l’écran'),
+A0, AGO = 4380, 4560                                 # START / READY de la 1re course, GO (sur un temps fort de la musique)
+def temps(n): return round(AGO + n * TEMPS)          # image du jeu du n-ième temps après le GO
+ETAPES = [   # image du jeu (tous les 6 temps), touches du menu (onglet, ligne), titre, sous-titre
+    (temps(8), [(5, 5)], 'WIDESCREEN 16:9', 'the whole slope, no black bars'),
+    (temps(14), [], 'CAMERA VIEWS', 'low and far, on Triangle'),
+    (temps(20), [(6, 3)] * 3 + [(6, 4), (6, 5)], 'HD GRAPHICS', 'four times sharper, rock steady'),
+    (temps(26), [(6, 12)], '60 FPS', 'smooth, instead of 25'),
+    (temps(32), [(6, 10)], 'POWDER SNOW', 'kicked up by the board'),
+    (temps(38), [(6, 16)], 'HD FABRIC OUTFITS', 'see every stitch'),
+    (temps(44), [(6, 6)], 'REDRAWN HUD', 'crisp timer, speedometer and text'),
+    (temps(50), [(6, 9)], 'REDRAWN TREES', 'real pines along the slope'),
+    (temps(56), [(6, 8)], 'MOUNTAINS & SKY', 'painted panoramas, not pixels'),
+    (temps(62), [(6, 11)], 'LIGHTING', 'relief, shadows and haze'),
+    (temps(68), [(6, 14)], 'SENSE OF SPEED', 'snow flying at the screen'),
 ]
-A1 = 6060
-CAMERA = [4810, 4870, 4930, 4990]                    # Triangle : vues du Remix puis retour à la vue normale
+A1 = temps(78)
+CAMERA = [temps(14) + 10 + round(3 * TEMPS * i) for i in range(4)]   # Triangle : vues du Remix puis retour à la vue normale
+# appuis de la descente (image de début, image de fin, bouton), trouvés par le pilote glouton (voir l'en-tête ; il part
+# d'une sauvegarde rapide, après laquelle les appuis arrivent une image plus tard : +1 ici pour un démarrage complet) :
+# virages Gauche / Droite et trois sauts (X tenu, vrille pendant l'élan, grab en l'air)
+VIRAGES = [
+    (4560, 4579, 'LEFT'), (4585, 4596, 'RIGHT'), (4609, 4620, 'RIGHT'), (4633, 4644, 'RIGHT'), (4657, 4668, 'RIGHT'),
+    (4681, 4700, 'LEFT'), (4705, 4742, 'CROSS'), (4721, 4742, 'RIGHT'), (4745, 4754, 'CIRCLE'), (4767, 4786, 'LEFT'),
+    (4791, 4810, 'RIGHT'), (4815, 4834, 'LEFT'), (4839, 4858, 'LEFT'), (4863, 4882, 'LEFT'), (4887, 4906, 'LEFT'),
+    (4911, 4930, 'LEFT'), (4935, 4946, 'LEFT'), (4959, 4978, 'LEFT'), (4983, 4994, 'LEFT'), (5007, 5018, 'LEFT'),
+    (5031, 5050, 'LEFT'), (5055, 5074, 'RIGHT'), (5079, 5090, 'RIGHT'), (5103, 5114, 'RIGHT'), (5127, 5138, 'RIGHT'),
+    (5151, 5162, 'RIGHT'), (5175, 5186, 'RIGHT'), (5199, 5210, 'LEFT'), (5223, 5242, 'RIGHT'), (5247, 5258, 'LEFT'),
+    (5271, 5282, 'RIGHT'), (5295, 5306, 'RIGHT'), (5319, 5330, 'LEFT'), (5343, 5354, 'RIGHT'), (5367, 5378, 'RIGHT'),
+    (5391, 5402, 'RIGHT'), (5415, 5426, 'RIGHT'), (5463, 5474, 'RIGHT'), (5487, 5498, 'LEFT'), (5511, 5557, 'CROSS'),
+    (5560, 5569, 'SQUARE'), (5581, 5600, 'RIGHT'), (5605, 5624, 'RIGHT'), (5629, 5640, 'LEFT'), (5653, 5672, 'LEFT'),
+    (5677, 5696, 'LEFT'), (5701, 5720, 'LEFT'), (5725, 5744, 'RIGHT'), (5749, 5768, 'LEFT'), (5773, 5792, 'LEFT'),
+    (5797, 5816, 'LEFT'), (5821, 5840, 'LEFT'), (5845, 5864, 'RIGHT'), (5869, 5888, 'RIGHT'), (5893, 5923, 'CROSS'),
+    (5909, 5923, 'RIGHT'), (5926, 5935, 'CIRCLE'), (5947, 5958, 'LEFT'), (5971, 5990, 'LEFT'), (5995, 6006, 'LEFT'),
+    (6019, 6038, 'RIGHT'), (6043, 6062, 'RIGHT'),
+]
 
 def seq_course():
-    p = [(f, b) for f, b in MENU] + [(3600, 'DOWN'), (3700, 'DOWN'), (3800, 'CROSS')] + [(f, 'TRIANGLE') for f in CAMERA]
+    p = [(f, b) for f, b in MENU] + [(3600, 'DOWN'), (3700, 'DOWN'), (3800, 'CROSS')] + [(f, 'TRIANGLE') for f in CAMERA] + VIRAGES
     keys = [(f, t, l) for f, ks, *_ in ETAPES for t, l in ks]
     return dict(nom='course', press=p, keys=keys, debut=A0, fin=A1, opts=ORIG + NARROW)
 
@@ -77,7 +103,9 @@ def seqs():
         S.append(dict(nom=nom, press=p, debut=ts + 100, fin=ts + 130 + 60 * nw + 60, opts=FULL + NARROW))
     for nom, r, w in (('c_jicchi', 4, 0), ('c_nick', 5, 0), ('c_kelly', 6, 0), ('c_cindy', 2, 1), ('c_irin', 3, 1), ('c_boss', 7, 1)):
         p, go = course(r, w)
-        S.append(dict(nom=nom, press=[(f, b) for f, b in MENU] + p, debut=go + 60, fin=go + 360, opts=FULL + WIDE,
+        d = go + 10 - AGO                            # leur GO réel : 760 images après le dernier X, comme la 1re course
+        vir = [(f + d, g + d, b) for f, g, b in VIRAGES if f < AGO + 360]                    # mêmes virages, sur leur GO
+        S.append(dict(nom=nom, press=[(f, b) for f, b in MENU] + p + vir, debut=go + 60, fin=go + 360, opts=FULL + WIDE,
                       ecran=go + 300 if nom == 'c_boss' else None))
     p = [(f, b) for f, b in MENU] + [(3450, 'RIGHT'), (3520, 'DOWN'), (3600, 'CROSS')] + [(3700 + 20 * i, 'DOWN') for i in range(12)]
     S.append(dict(nom='planches', press=p, debut=3660, fin=3960, opts=FULL + NARROW))
@@ -97,7 +125,7 @@ def enregistrer(a, s, log):
     carte = os.path.join(a.work, 'carte_' + s['nom'] + '.mcd'); shutil.copy(a.card, carte)
     cmd = [a.exe, '--bios', a.bios, '--card', carte, '--headless', str(s['fin'] + 2), '--no-cd-audio',
            '--record', f"{s['debut']}-{s['fin']}:{d}:{W}x{H}"] + s['opts']
-    for f, b in s['press']: cmd += ['--press', f'{f}-{f + 4}:{b}']
+    for x in s['press']: cmd += ['--press', f'{x[0]}-{x[1] if len(x) == 3 else x[0] + 4}:{x[-1]}']
     for f, t, l in s.get('keys', []): cmd += ['--menu-key', f'{f}:{t}:{l}']
     if s.get('ecran'): cmd += ['--menu-taille', '1280x720', '--ecran', f"{s['ecran']}:{os.path.join(a.work, 'menu_f1.png')}"]
     sh(cmd + [a.remix], log)
@@ -139,7 +167,7 @@ def bandeau_png(path, titre, sous=None, haut=False):
 def menu_png(src, path):
     im = promo.fond(W, H).convert('RGBA'); m = Image.open(src).convert('RGBA')
     m.thumbnail((W - 160, H - 190)); im.alpha_composite(m, ((W - m.width) // 2, 40))
-    d = ImageDraw.Draw(im); bandeau(d, 'TOUT SE RÈGLE EN DIRECT', 'menu F1 : chaque option s’allume pendant la partie'); im.save(path)
+    d = ImageDraw.Draw(im); bandeau(d, 'TWEAK IT LIVE', 'F1 menu: change everything live'); im.save(path)
 
 # ------------------------------------------------------------------ montage
 class Graphe:
@@ -191,24 +219,24 @@ def monter(a, log):
         fc.append(''.join(f'[{x}]' for x in aus) + f"amix=inputs={n}:normalize=0,volume={1 / n:.2f}[{oa}]")
         png = P(f'b_partage_{n}.png'); bandeau_png(png, titre, sous); o = calque(o, png, 0.1, d)
         segs.append((o, oa, d))
-    morceau('riders', 0.2, 6 * BEAT, 'JICCHI, NICK ET KELLY', 'les riders de l’ordinateur, enfin jouables', True)
-    partage(['c_jicchi', 'c_nick', 'c_kelly'], 0.6, 8 * BEAT, 'TOUS LES TROIS EN COURSE', 'avec leurs voix et leurs figures')
-    morceau('riders', 3.8, 6 * BEAT, 'BOSS, GRAY ET SNOWMAN', 'les riders cachés, dès le départ', True)
-    morceau('tenues_cindy', 0.4, 6 * BEAT, 'TOUTES LES TENUES', 'Cindy…', True)
-    morceau('tenues_irin', 0.4, 6 * BEAT, 'TOUTES LES TENUES', '…et Irin, tenues cachées comprises', True)
-    partage(['c_cindy', 'c_irin'], 0.6, 8 * BEAT, 'EN COURSE AUSSI', 'chaque tenue se porte sur la piste')
-    morceau('tenue_boss', 0.3, 3 * BEAT, 'BOSS EN NOIR', 'sa deuxième tenue', True)
-    morceau('c_boss', 0.6, 5 * BEAT)
-    morceau('planches', 0.4, 6 * BEAT, 'PLANCHES MAX', 'toutes les planches, au maximum', True)
+    morceau('riders', 0.2, 8 * BEAT, 'JICCHI, NICK & KELLY', 'the CPU riders, finally playable', True)
+    partage(['c_jicchi', 'c_nick', 'c_kelly'], 0.6, 12 * BEAT, 'ALL THREE RACING', 'with their own voices and tricks')
+    morceau('riders', 3.8, 8 * BEAT, 'BOSS, GRAY & SNOWMAN', 'hidden riders, unlocked from the start', True)
+    morceau('tenues_cindy', 0.4, 8 * BEAT, 'EVERY OUTFIT', 'Cindy…', True)
+    morceau('tenues_irin', 0.4, 8 * BEAT, 'EVERY OUTFIT', '…and Irin, secret ones included', True)
+    partage(['c_cindy', 'c_irin'], 0.6, 12 * BEAT, 'ON THE SLOPE TOO', 'race in any outfit')
+    morceau('tenue_boss', 0.3, 4 * BEAT, 'BOSS IN BLACK', 'his second outfit', True)
+    morceau('c_boss', 0.6, 8 * BEAT)
+    morceau('planches', 0.4, 8 * BEAT, 'MAX BOARDS', 'every board, maxed out', True)
     menu_png(P('menu_f1.png'), P('menu_f1_carte.png'))
-    i = g.entree('-loop', '1', '-framerate', str(FPS), '-t', f'{4 * BEAT:.3f}', '-i', P('menu_f1_carte.png')); v = g.lab(); au = g.lab()
-    n = int(4 * BEAT * FPS)
+    i = g.entree('-loop', '1', '-framerate', str(FPS), '-t', f'{8 * BEAT:.3f}', '-i', P('menu_f1_carte.png')); v = g.lab(); au = g.lab()
+    n = int(8 * BEAT * FPS)
     fc.append(f"[{i}:v]scale={int(W * 1.05)}:{int(H * 1.05)},zoompan=z='1.05-0.05*on/{n}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={W}x{H}:fps={FPS},format=yuv420p,setsar=1[{v}]")
-    fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{4 * BEAT:.3f}[{au}]"); segs.append((v, au, 4 * BEAT))
+    fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{8 * BEAT:.3f}[{au}]"); segs.append((v, au, 8 * BEAT))
 
     # final : logo
-    logo = P('logo.png'); promo.logo_png(logo, a.noto)
-    dl = 8 * BEAT; i = g.entree('-loop', '1', '-framerate', str(FPS), '-t', f'{dl:.3f}', '-i', logo); v = g.lab(); au = g.lab(); n = int(dl * FPS)
+    logo = P('logo.png'); promo.logo_png(logo, a.noto, 'decompiled, native PC port, mods')
+    dl = 12 * BEAT; i = g.entree('-loop', '1', '-framerate', str(FPS), '-t', f'{dl:.3f}', '-i', logo); v = g.lab(); au = g.lab(); n = int(dl * FPS)
     fc.append(f"[{i}:v]scale={int(W * 1.08)}:{int(H * 1.08)},zoompan=z='1.08-0.08*on/{n}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={W}x{H}:fps={FPS},"
               f"fade=t=in:d=0.25:color=white,format=yuv420p,setsar=1[{v}]")
     fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{dl:.3f}[{au}]"); segs.append((v, au, dl))
@@ -236,14 +264,14 @@ def main():
     p.add_argument('--exe', default=os.path.join(os.path.dirname(HERE), 'build', 'cb2native.exe'))
     p.add_argument('--remix', required=True); p.add_argument('--card', required=True); p.add_argument('--bios', required=True)
     p.add_argument('--ffmpeg', default='ffmpeg'); p.add_argument('--work', required=True); p.add_argument('--out', required=True)
-    p.add_argument('--musique', default='', help='piste audio du disque du joueur en .wav (piste 2 : la musique des menus)')
-    p.add_argument('--depart', type=float, default=2.09, help='début de la musique (s), sur un temps')
+    p.add_argument('--musique', default='', help='piste audio du disque du joueur en .wav (piste 10, rock, 158 bpm)')
+    p.add_argument('--depart', type=float, default=50.59 - (AGO - A0) / 50, help='début de la musique (s) : le GO tombe sur la reprise de la batterie')
     p.add_argument('--noto', default=os.path.join(os.path.dirname(os.path.dirname(HERE)), '..', 'cb2-remix', 'remix', 'fonts', 'NotoSans-BlackItalic.ttf'))
     p.add_argument('--jobs', type=int, default=3); p.add_argument('--seulement', default=''); p.add_argument('--refaire', action='store_true')
     p.add_argument('--monter', action='store_true', help='montage seul (enregistrements déjà faits)')
     p.add_argument('--max-mo', type=float, default=30)
     a = p.parse_args(); os.makedirs(a.work, exist_ok=True); log = os.path.join(a.work, 'bande_annonce.log')
-    if not a.musique: sys.exit('--musique : la piste 2 du disque du joueur, extraite en .wav (44,1 kHz stéréo)')
+    if not a.musique: sys.exit('--musique : la piste 10 du disque du joueur, extraite en .wav (44,1 kHz stéréo)')
     if not a.monter:
         S = [s for s in seqs() if not a.seulement or s['nom'] in a.seulement.split(',')]
         with ThreadPoolExecutor(a.jobs) as ex: list(ex.map(lambda s: enregistrer(a, s, log), S))
