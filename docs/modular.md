@@ -991,8 +991,7 @@ Vérifié dans Beetle PSX (tous les mods) et dans le portage à x4 : WEAR (dos, 
 la tenue, Big Air de la Compétition en noir (modèle de course BOSS1 : images du portage identiques à la v92) ; Boss
 tatoué identique à la v92 (images du portage identiques).
 
-**Choix du rider : Haut / Bas en un seul pas, plus de modèle de base pendant la lecture d'un alias** (mod `ridersel`,
-retouche après la v93 ; numéro de version à donner à la publication). Retours du propriétaire : « Haut et bas, ça fait un
+v94 : **Choix du rider : Haut / Bas en un seul pas, plus de modèle de base pendant la lecture d'un alias** (mod `ridersel`). Retours du propriétaire : « Haut et bas, ça fait un
 saut de 5 » et « on voit Cindy à la sélection de Kelly ».
 - Cause 1 : depuis la v88, `rpad` injectait Gauche / Droite cinq fois (une image sur deux) : cinq sons de curseur, cinq
   riders montrés (portrait, nom, modèle) avant d'arriver. Correction : sur Haut / Bas, `rpad` (0x80061628) note la case
