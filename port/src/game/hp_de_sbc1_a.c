@@ -29,7 +29,7 @@
 #define HP_SCRATCH_IDX    0x80093750u   /* s32 : indice d'un mot du scratchpad passé au tri des sprites */
 #define HP_FX_PARAM       0x80093D78u   /* s16 : paramètre des effets (passé à plusieurs routines de tri) */
 #define HP_COUNTER        0x80093C14u   /* u32 : compteur (posé ou augmenté sans débordement) */
-#define HP_SETTING        0x80099870u   /* s32 : réglage posé par hp_set_setting (ni négatif ni 1) */
+#define HP_VSYNC_INTERVAL  0x80099870u   /* s32 : VBlank par image (hp_set_vsync_interval) ; nom : CorrieDivitt */
 #define HP_FX_TABLE       0x80091C44u   /* 4 x { s16 type, s16 numéro } : effets à afficher */
 #define HP_GS_OT          0x8009AB04u   /* 2 x GsOT (20 octets) : tables d'ordre des deux tampons */
 #define HP_PACKET_AREA    0x8009AB40u   /* 2 x u32 : zones des primitives des deux tampons */
@@ -80,9 +80,10 @@ static u32 hp_counter(u32 v, u32 mode) {
     return rd32(HP_COUNTER);
 }
 
-/* 0x8005BC2C : pose le réglage (les valeurs négatives et 1 sont ignorées) */
-static void hp_set_setting(s32 v) {
-    if (v >= 0 && v != 1) wr32(HP_SETTING, (u32)v);
+/* 0x8005BC2C : pose l'intervalle de VSync des images de la course (2 : 25 images/s en PAL, 30 en NTSC ; les
+ * valeurs négatives et 1 sont ignorées) ; nom : CorrieDivitt (recomp US) */
+static void hp_set_vsync_interval(s32 v) {
+    if (v >= 0 && v != 1) wr32(HP_VSYNC_INTERVAL, (u32)v);
 }
 
 /* 0x8005DB50 : 0 si l'effet (type, numéro) existe sur cette piste, -1 sinon */
@@ -249,7 +250,7 @@ static void hp_draw_scenery(u32 a0, u32 a1, u32 a2, u32 a3) {
 
 static void hp_begin_frame_(void) { FRAME(40, hp_begin_frame()); }
 static void hp_counter_(void)           { V0 = hp_counter(A0, A1); }
-static void hp_set_setting_(void)       { hp_set_setting((s32)A0); }
+static void hp_set_vsync_interval_(void) { hp_set_vsync_interval((s32)A0); }
 static void hp_fx_valid_(void)          { V0 = (u32)hp_fx_valid((s32)A0, A1); }
 static void hp_draw_fx_(void) { FRAME(40, hp_draw_fx(A0, A1, (s32)A2, (s32)A3)); }
 static void hp_same_side_(void)         { V0 = (u32)hp_same_side(A0, A1, A2); }
@@ -264,7 +265,7 @@ static void hp_draw_scenery_(void)     { hp_draw_scenery(A0, A1, A2, A3); }
 const GameFn game_hp_de_sbc1_a[] = {
     { 0x8005BAF4, 38, 0xEE8D7D42, hp_begin_frame_,        "hp_begin_frame",        0,      160 },
     { 0x8005BB8C, 22, 0x5801223C, hp_counter_,            "hp_counter",            OUT_V0, 10 },
-    { 0x8005BC2C,  8, 0xE9DD83D5, hp_set_setting_,        "hp_set_setting",        0,      8 },
+    { 0x8005BC2C,  8, 0xE9DD83D5, hp_set_vsync_interval_, "hp_set_vsync_interval", 0, 8 },
     { 0x8005BDFC, 125, 0x1205B489, hp_set_views_,        "hp_set_views",          0,      31 },
     { 0x8005DB50, 41, 0xABBD2AF3, hp_fx_valid_,           "hp_fx_valid",           OUT_V0, 16 },
     { 0x8005DBF4, 84, 0x40F321F0, hp_draw_scenery_,     "hp_draw_scenery",      0,      157421 },

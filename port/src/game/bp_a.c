@@ -1140,7 +1140,7 @@ static void bp_racerBumpResponse_(void) { bp_racerBumpResponse(A0, A1, A2, (s32)
 
 /* ---- préparation de la course (sbc1_init_race adapté : pas d'adversaires, menu de pause à quatre lignes) ---- */
 #define BP_COUNTER          0x8005BBBCu   /* bp_counter (mode, valeur) */
-#define BP_SET_SETTING      0x8005BC5Cu   /* bp_set_setting (réglage) */
+#define BP_SET_VSYNC_INTERVAL  0x8005BC5Cu   /* bp_set_vsync_interval (intervalle de VSync) */
 #define BP_SET_VIEWS        0x8005BE2Cu   /* bp_set_views (disposition) */
 #define BP_INIT_RIDER       0x8005F49Cu   /* bp_init_rider (rider, fiche du joueur, place, départ) */
 #define BP_RING_INIT        0x80063370u   /* bp_ringInit (tampon, base, décalage) */
@@ -1176,7 +1176,7 @@ static void bp_init_race(s32 kind, u32 a1, u32 fx_d, u32 snow) {
     wr32(BP_RACE_FLAG54, 0);
     CALL2(BP_COUNTER, 0, 0);
     wr32(BP_RACE_FLAG58, (u32)-1);
-    CALL1(BP_SET_SETTING, 2);
+    CALL1(BP_SET_VSYNC_INTERVAL, 2);
     wr32(BP_SCRATCH_IDX, 0);
     for (int i = 0; i < 1; i++) {
         CALL3(BP_RING_INIT, BP_GS_OT + 40 * i, rd32(BP_OT_TAGS + 8 * i), 11);

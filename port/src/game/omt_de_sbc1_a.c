@@ -43,7 +43,7 @@
 #define OMT_FX_PARAM       0x800942DCu   /* s16 : paramètre des effets (passé à plusieurs routines de tri) */
 #define OMT_COUNTER        0x80094178u   /* u32 : compteur (posé ou augmenté sans débordement) */
 #define OMT_MODE           0x80099D64u   /* s32 : sous-mode de la course (6 ou 7 : effet supplémentaire) */
-#define OMT_SETTING        0x80099D70u   /* s32 : réglage posé par omt_set_setting (ni négatif ni 1) */
+#define OMT_VSYNC_INTERVAL  0x80099D70u   /* s32 : VBlank par image (omt_set_vsync_interval) ; nom : CorrieDivitt */
 #define OMT_FX_TABLE       0x8009204Cu   /* 4 x { s16 type, s16 numéro } : effets à afficher */
 #define OMT_GS_OT          0x8009B004u   /* 2 x GsOT (20 octets) : tables d'ordre des deux tampons */
 #define OMT_PACKET_AREA    0x8009B040u   /* 2 x u32 : zones des primitives des deux tampons */
@@ -131,9 +131,10 @@ static u32 omt_counter(u32 v, u32 mode) {
     return rd32(OMT_COUNTER);
 }
 
-/* 0x8005BC30 : pose le réglage (les valeurs négatives et 1 sont ignorées) */
-static void omt_set_setting(s32 v) {
-    if (v >= 0 && v != 1) wr32(OMT_SETTING, (u32)v);
+/* 0x8005BC30 : pose l'intervalle de VSync des images de la course (2 : 25 images/s en PAL, 30 en NTSC ; les
+ * valeurs négatives et 1 sont ignorées) ; nom : CorrieDivitt (recomp US) */
+static void omt_set_vsync_interval(s32 v) {
+    if (v >= 0 && v != 1) wr32(OMT_VSYNC_INTERVAL, (u32)v);
 }
 
 /* 0x8005EA5C : vide la liste des objets d'un décor (attribut de chaque objet, compteurs +392 et +3160) */
@@ -782,7 +783,7 @@ static void omt_init_rider(u32 r, u32 d, s32 place, s32 start) {
 
 static void omt_begin_frame_(void) { FRAME(40, omt_begin_frame()); }
 static void omt_counter_(void)           { V0 = omt_counter(A0, A1); }
-static void omt_set_setting_(void)       { omt_set_setting((s32)A0); }
+static void omt_set_vsync_interval_(void) { omt_set_vsync_interval((s32)A0); }
 static void omt_reset_objects_(void)     { omt_reset_objects(A0); }
 static void omt_fx_valid_(void)          { V0 = (u32)omt_fx_valid((s32)A0, A1); }
 static void omt_draw_fx_(void) { FRAME(40, omt_draw_fx(A0, A1, (s32)A2, (s32)A3)); }
@@ -811,7 +812,7 @@ static void omt_init_rider_(void)        { omt_init_rider(A0, A1, (s32)A2, (s32)
 const GameFn game_omt_de_sbc1_a[] = {
     { 0x8005BAF8, 38, 0x98F6D92C, omt_begin_frame_,        "omt_begin_frame",        0,      160 },
     { 0x8005BB90, 22, 0x078E95EB, omt_counter_,            "omt_counter",            OUT_V0, 10 },
-    { 0x8005BC30,  8, 0x988A2F97, omt_set_setting_,        "omt_set_setting",        0,      8 },
+    { 0x8005BC30,  8, 0x988A2F97, omt_set_vsync_interval_, "omt_set_vsync_interval", 0, 8 },
     { 0x8005BE00, 125, 0xE53A38A3, omt_set_views_,        "omt_set_views",          0,      31 },
     { 0x8005D6D8, 265, 0x792FA006, omt_draw_player_view_, "omt_draw_player_view",  OUT_V0, 300302 },
     { 0x8005DBBC, 41, 0xA49D45A1, omt_fx_valid_,           "omt_fx_valid",           OUT_V0, 16 },
