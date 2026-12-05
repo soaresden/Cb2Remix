@@ -596,7 +596,7 @@ const u16 *costumes_find(const u16 *vram, int pg_x, int pg_y, int depth, int clu
                 if (last_sum == r->sum) rec = i;
             }
         }
-        if (rec != e->rec) { e->rec = rec; e->raw = 0; e->bu0 = e->bv0 = 1 << 20; e->bu1 = e->bv1 = -1; }
+        if (rec != e->rec) { e->rec = rec; e->raw = 0; e->bu0 = e->bv0 = 1 << 20; e->bu1 = e->bv1 = -1; free(e->px); e->px = 0; }   /* autre recette : autre taille d'image */
         if (costumes_debug && !e->px) fprintf(stderr, "costumes : page %d,%d palette %d,%d F%d : recette %d\n", pg_x, pg_y, clut_x, clut_y, F, rec);
         if (rec >= 0) {
             const Recette *r = &RECETTES[rec];

@@ -1025,7 +1025,7 @@ typedef struct { int frame; char path[260]; } Shot;
 static const char *hashf, *wav, *music_cli, *perso_dir, *perso_dump; static int headless = -1, ibench, toc, vbench;
 static struct { int f, t; double a; char path[260]; } ishots[256]; static int nishots;   /* test : --ishot F:alpha:img.png, --tshot F:retard:img.png */
 static Press press[256]; static int npress, hz_from, hz_to = -1; static u32 hz_seed = 1; static Shot shots[256]; static int nshots; static Shot d2f[64]; static int nd2;
-static int mk_f[16], mk_t[16], mk_c[16], nmk;           /* test : --menu-key F:onglet:ligne (comme Entrée dans le menu) */
+static int mk_f[96], mk_t[96], mk_c[96], nmk;           /* test : --menu-key F:onglet:ligne (comme Entrée dans le menu) */
 static Shot eshots[64]; static int neshots;              /* test : --ecran F:img.png (fenêtre entière : jauge, bandeau) */
 static struct { int f; u32 a, v; } pokes[32]; static int npoke;   /* test : --poke F:ADRESSE:VALEUR (16 bits en RAM) */
 
@@ -1048,9 +1048,21 @@ static u16 script_pad(int f) {                                /* boutons program
     }
     return b;
 }
+/* --menu-key en test : le réglage changé s'applique tout de suite (comme win_poll en fenêtre) ; sert à la vidéo,
+ * où les options s'allument l'une après l'autre en pleine descente pendant --record */
+static void hl_apply(void) {
+    if (gpu_scale != cfg.res + 1) gpu_set_scale(cfg.res + 1);
+    gpu_subpixel = cfg.subpix; gpu_perspective = cfg.persp; gpu_hdtex = cfg.hdtex; gpu_hd2d = cfg.hd2d; ciel_on = ciel_cfg;
+    fx_snow = cfg.snow; fx_light = cfg.light; fx_speed = cfg.speed; vit_gte_on = fx_speed && gpu_scale > 1;
+    { extern int gpu_arbres; gpu_arbres = cfg.arbres; }
+    costumes_on = cfg.tissus;
+    gpu_interp = cfg.interp || (large_on && cfg.aspect == 2);
+}
 static void hl_pad(int f) {                                   /* boutons de l'image f */
     pad_buttons = script_pad(f);
-    for (int i = 0; i < nmk; i++) if (mk_f[i] == f) { menu_tab = mk_t[i]; menu_cursor = mk_c[i]; menu_input(MK_OK); }
+    int mk = 0;
+    for (int i = 0; i < nmk; i++) if (mk_f[i] == f) { menu_tab = mk_t[i]; menu_cursor = mk_c[i]; menu_input(MK_OK); mk = 1; }
+    if (mk) hl_apply();
 }
 /* Fin du test : une fonction lisible qui dure plusieurs images (écran qui attend une touche) fait passer les images
  * par game_vblank_hook sans rendre la main à la boucle ; à la dernière image, on en sort par longjmp. */
@@ -1139,7 +1151,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--menu-taille") && i + 1 < argc) { if (sscanf(argv[++i], "%dx%d", &ms_w, &ms_h) != 2 || ms_w < 320 || ms_h < 240) { ms_w = 960; ms_h = 720; } }
 #endif
         else if (!strcmp(argv[i], "--format") && i + 1 < argc) { int v = atoi(argv[++i]); format_opt = v >= 0 && v < 3 ? v : 0; }
-        else if (!strcmp(argv[i], "--menu-key") && i + 1 < argc && nmk < 16) { if (sscanf(argv[++i], "%d:%d:%d", &mk_f[nmk], &mk_t[nmk], &mk_c[nmk]) == 3) nmk++; }
+        else if (!strcmp(argv[i], "--menu-key") && i + 1 < argc && nmk < 96) { if (sscanf(argv[++i], "%d:%d:%d", &mk_f[nmk], &mk_t[nmk], &mk_c[nmk]) == 3) nmk++; }
         else if (!strcmp(argv[i], "--no-cd-audio")) { extern int spu_no_cd; spu_no_cd = 1; }
         else if (!strcmp(argv[i], "--savestate") && i + 1 < argc) { char *s = argv[++i], *c = strchr(s, ':'); if (c) { st_save_f = atoi(s); snprintf(st_save_path, sizeof st_save_path, "%s", c + 1); } }
         else if (!strcmp(argv[i], "--loadstate") && i + 1 < argc) st_load_path = argv[++i];

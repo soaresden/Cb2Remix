@@ -602,12 +602,13 @@ static void hd_prepass(Prim *list, int n) {
     tiles:
         /* tissus HD (costumes.c : vêtements des riders) : image HF fois plus fine de la zone de texture reconnue,
          * lue comme un élément redessiné (p->rep) ; sinon les tuiles lissées ci-dessous */
-        if (p->kind == 0 && costumes_on) {
+        if (p->kind == 0 && costumes_on && !p->nrep) {   /* pas sur un texte redessiné en partie (p->rep déjà pris) */
             int ru0, rv0, rw, rh, sw = p->maxx - p->minx, sh = p->maxy - p->miny, tw = u1 - u0 + 1, th = v1 - v0 + 1;
             int ratio = ((sw > sh ? sw : sh) * gpu_scale * 2 + 1) / (tw > th ? tw : th);   /* points d'écran par texel, x2 */
             int F = ratio >= 5 ? 4 : ratio >= 2 ? 2 : 0;   /* de loin : texture d'origine (pas de scintillement) */
             costumes_trace(tex_src, s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y, u0, v0, u1, v1);
-            if (F && (p->rep[0] = costumes_find(tex_src, s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y, u0, v0, u1, v1, F, &ru0, &rv0, &rw, &rh))) { p->rbg[0] = 0; p->ru0[0] = (short)ru0; p->rv0[0] = (short)rv0; p->rw[0] = (short)rw; p->rh[0] = (short)rh; p->rf = F; p->nrep = 1; p->tissu = 1; continue; }
+            const u16 *im = F ? costumes_find(tex_src, s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y, u0, v0, u1, v1, F, &ru0, &rv0, &rw, &rh) : 0;
+            if (im) { p->rep[0] = im; p->rbg[0] = 0; p->ru0[0] = (short)ru0; p->rv0[0] = (short)rv0; p->rw[0] = (short)rw; p->rh[0] = (short)rh; p->rf = F; p->nrep = 1; p->tissu = 1; continue; }
         }
         if (!gpu_hdtex) continue;
         int tu0 = u0 >> 5, tu1 = u1 >> 5, tv0 = v0 >> 5, tv1 = v1 >> 5, nt = (tu1 - tu0 + 1) * (tv1 - tv0 + 1);
