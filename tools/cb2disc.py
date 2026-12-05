@@ -400,23 +400,125 @@ class CHD:
         return out
 
 class BIN:
+    """raw sectors of 2352 bytes: the data track (track 1) at the start of the file"""
     kind = 'bin'
     def __init__(s, path):
         import os
         s.path = path; s.f = open(path, 'rb'); s.size = os.path.getsize(path)
     def sector(s, lba): s.f.seek(lba * SEC); return s.f.read(SEC)
 
-class Disc:
-    """ISO9660 view of the data track of a CHD or BIN"""
+def _bcd(x): return (x // 10) * 16 + x % 10
+def _msf_bytes(lba):
+    a = lba + 150; return bytes([_bcd(a // 4500), _bcd(a // 75 % 60), _bcd(a % 75)])
+K_NONE, K_DATA, K_EOF, K_VD, K_F2, K_STR, K_STRL = range(7)
+
+class ISO:
+    """.iso: 2048 bytes of user data per sector. sector() rebuilds a raw sector (sync, header, subheader; EDC/ECC left
+    at 0, fix_sector computes them) with the subheaders of a PS1 disc, from the file system (Disc.iso_map): system
+    area 0..11 data / 12..15 form 2, volume descriptors 0x09 (terminator 0x89), path tables / directories / files 0x08
+    and 0x89 on their last sector, movies (.STR / .XA): video sectors (word 0x80010160) file 1 channel 1 0x48, empty
+    sectors file 1, other sectors = XA sound (file 1 channel 1, form 2, 0x64, coding 1: their 2048 bytes are the start
+    of the 2324 of the disc), EOF bit on the last sector; elsewhere 0. Checked on both Cool Boarders 2 discs: every
+    rebuilt subheader is the one of the disc (same rules as port/src/cdrom.c and site/remix/disc.js)."""
+    kind = 'iso'
     def __init__(s, path):
-        with open(path, 'rb') as f: magic = f.read(8)
-        s.img = CHD(path) if magic == b'MComprHD' else BIN(path)
+        import os
+        s.path = path; s.f = open(path, 'rb'); s.size = os.path.getsize(path); s.n = s.size // 2048; s.smap = None
+    def user(s, lba):
+        if lba >= s.n: return bytes(2048)
+        s.f.seek(lba * 2048); return s.f.read(2048)
+    def sector(s, lba):
+        d = s.user(lba); k = s.smap[lba] if s.smap is not None and lba < len(s.smap) else K_NONE
+        sh = (0, 0, 0, 0)
+        if k == K_DATA: sh = (0, 0, 0x08, 0)
+        elif k == K_EOF: sh = (0, 0, 0x89, 0)
+        elif k == K_VD: sh = (0, 0, 0x09, 0)
+        elif k == K_F2: sh = (0, 0, 0x20, 0)
+        elif k in (K_STR, K_STRL):
+            eof = 0x80 if k == K_STRL else 0
+            if d[:4] == b'\x60\x01\x01\x80': sh = (1, 1, 0x48 | eof, 0)
+            elif not any(d): sh = (1, 0, 0, 0)
+            else: sh = (1, 1, 0x64 | eof, 1)
+        return SYNC + _msf_bytes(lba) + b'\x02' + bytes(sh) * 2 + d + bytes(SEC - 24 - 2048)
+
+def parse_cue(path):
+    """-> [{'path', 'type' (BINARY, MOTOROLA, WAVE), 'tracks': [{'n', 'mode', 'index': {n: frames}, 'pregap'}]}]"""
+    import os
+    files = []; cur = None; tr = None
+    base = os.path.dirname(os.path.abspath(path))
+    for line in open(path, encoding='latin1').read().lstrip('\ufeff\xef\xbb\xbf').splitlines():
+        w = line.strip()
+        m = re.match(r'FILE\s+(?:"([^"]*)"|(\S+))\s*(\S*)', w, re.I)
+        if m:
+            name = m.group(1) if m.group(1) is not None else m.group(2)
+            cur = {'path': name if os.path.isabs(name) else os.path.join(base, name), 'name': name, 'type': (m.group(3) or 'BINARY').upper(), 'tracks': []}
+            files.append(cur); continue
+        m = re.match(r'TRACK\s+(\d+)\s+(\S+)', w, re.I)
+        if m and cur is not None:
+            tr = {'n': int(m.group(1)), 'mode': m.group(2).upper(), 'index': {}, 'pregap': 0}; cur['tracks'].append(tr); continue
+        m = re.match(r'(INDEX\s+(\d+)|PREGAP)\s+(\d+):(\d+):(\d+)', w, re.I)
+        if m and tr is not None:
+            f = (int(m.group(3)) * 60 + int(m.group(4))) * 75 + int(m.group(5))
+            if m.group(2) is not None: tr['index'][int(m.group(2))] = f
+            else: tr['pregap'] = f
+    if not files or not files[0]['tracks']: raise ValueError("ce .cue n'a pas de piste")
+    return files
+
+def find_cue(path):
+    """the .cue next to a .bin / .iso that names it (same base name first), or None"""
+    import os
+    d = os.path.dirname(os.path.abspath(path)); fn = os.path.basename(path)
+    same = os.path.splitext(path)[0]
+    for c in (same + '.cue', same + '.CUE'):
+        if os.path.isfile(c):
+            try:
+                if any(os.path.basename(f['name'].replace('\\', '/')).lower() == fn.lower() for f in parse_cue(c)): return c
+            except Exception: pass
+    try: names = sorted(os.listdir(d))
+    except OSError: return None
+    for c in names:
+        if not c.lower().endswith('.cue'): continue
+        p = os.path.join(d, c)
+        try:
+            if os.path.getsize(p) < 1 << 20 and any(os.path.basename(f['name'].replace('\\', '/')).lower() == fn.lower() for f in parse_cue(p)): return p
+        except Exception: pass
+    return None
+
+class Disc:
+    """ISO9660 view of the data track of a CHD, BIN/CUE (one or several .bin), lone BIN or ISO"""
+    def __init__(s, path):
+        import os
+        s.cue = None; s.cue_path = None
+        if path.lower().endswith('.cue'):
+            s.cue_path = path; s.cue = parse_cue(path)
+            f0 = s.cue[0]; t0 = f0['tracks'][0]
+            if t0['n'] != 1 or t0['mode'] == 'AUDIO': raise ValueError("la piste 1 de ce .cue n'est pas la piste de données")
+            if t0['index'].get(1, 0): raise ValueError('piste 1 décalée dans son fichier : non gérée')
+            if t0['mode'].endswith('/2048'): s.img = ISO(f0['path'])
+            elif t0['mode'].endswith('/2352'): s.img = BIN(f0['path'])
+            else: raise ValueError('piste de données %s non gérée (MODE2/2352 ou /2048)' % t0['mode'])
+        else:
+            with open(path, 'rb') as f: magic = f.read(16)
+            size = os.path.getsize(path)
+            if magic[:8] == b'MComprHD': s.img = CHD(path)
+            else:
+                iso = False
+                if magic[:12] != SYNC and size % 2048 == 0 and size >= 17 * 2048:
+                    with open(path, 'rb') as f: f.seek(16 * 2048); iso = f.read(8)[1:6] == b'CD001'
+                s.img = ISO(path) if iso else BIN(path)
+                c = find_cue(path)
+                if c:
+                    cue = parse_cue(c)
+                    if os.path.basename(cue[0]['name'].replace('\\', '/')).lower() == os.path.basename(path).lower(): s.cue_path = c; s.cue = cue
         s.kind = s.img.kind
         pvd = s.user(16)
         if pvd[1:6] != b'CD001': raise ValueError("pas de système de fichiers ISO9660 sur ce disque")
-        s.files = {}
+        s.files = {}; s.dirs = [(struct.unpack_from('<I', pvd, 158)[0], struct.unpack_from('<I', pvd, 166)[0])]
         s._walk(struct.unpack_from('<I', pvd, 158)[0], struct.unpack_from('<I', pvd, 166)[0], '')
-    def user(s, lba): return s.img.sector(lba)[24:24 + 2048]
+        if s.kind == 'iso': s.img.smap = s.iso_map()
+    def user(s, lba):
+        if s.kind == 'iso': return s.img.user(lba)
+        return s.img.sector(lba)[24:24 + 2048]
     def _walk(s, lba, size, path):
         for k in range(-(-size // 2048)):
             d = s.user(lba + k); i = 0
@@ -430,6 +532,26 @@ class Disc:
                     s.files[p] = (elba, esz, fl & 2 != 0)
                     if fl & 2: s._walk(elba, esz, p)
                 i += L
+    def iso_map(s):
+        """kind of each sector of the data track (K_*), from the file system: subheaders of an .iso"""
+        n = s.img.n; m = bytearray(n)
+        def mark(lba, cnt, k):
+            for i in range(cnt):
+                if lba + i < n: m[lba + i] = (K_STRL if k == K_STR else K_EOF if k == K_DATA else k) if i == cnt - 1 else k
+        mark(0, 12, K_DATA); m[11] = K_DATA; mark(12, 4, K_F2)
+        pvd = s.user(16)
+        for l in range(16, 48):
+            d = s.user(l)
+            if d[0] == 255: mark(l, 1, K_EOF); break
+            mark(l, 1, K_VD)
+        pn = -(-struct.unpack_from('<I', pvd, 132)[0] // 2048)
+        for a in (struct.unpack_from('<I', pvd, 140)[0], struct.unpack_from('<I', pvd, 144)[0], struct.unpack_from('>I', pvd, 148)[0], struct.unpack_from('>I', pvd, 152)[0]):
+            if a: mark(a, pn, K_DATA)
+        mark(s.dirs[0][0], -(-s.dirs[0][1] // 2048), K_DATA)
+        for p, (a, sz, isdir) in s.files.items():
+            film = not isdir and p.upper().endswith(('.STR', '.XA'))
+            mark(a, max(1, -(-sz // 2048)), K_STR if film else K_DATA)
+        return m
     def read_file(s, p):
         lba, size, _ = s.files[p]
         return b''.join(s.user(lba + k) for k in range(-(-size // 2048)))[:size]
@@ -439,6 +561,24 @@ class Disc:
             a = addr + len(out); l, o = divmod(a, 2048); m = min(n - len(out), 2048 - o)
             out += s.user(l)[o:o + m]
         return bytes(out)
+    def data_frames(s):
+        """sectors of the data track"""
+        if s.kind == 'chd': return next(int(cht2(dt)['FRAMES']) for tg, _, dt in read_meta(s.img) if tg in (b'CHT2', b'CHTR'))
+        if s.kind == 'iso': return s.img.n
+        if s.cue and len(s.cue[0]['tracks']) > 1: return s.cue[0]['tracks'][1]['index'].get(0, s.cue[0]['tracks'][1]['index'].get(1))
+        da = s.audio_tracks()
+        return da[0][0] - 150 if da else s.img.size // SEC
+    def audio_tracks(s):
+        """lone .bin / .iso: the /CDDA/*.DA files (start of each audio track, INDEX 01 = their sector) -> [(lba, frames)]"""
+        return sorted((l, -(-sz // 2048)) for p, (l, sz, d) in s.files.items() if not d and p.upper().endswith('.DA'))
+    def has_audio(s):
+        """the image holds the CD audio tracks (music)"""
+        import os
+        if s.kind == 'chd': return any(cht2(dt).get('TYPE') == 'AUDIO' for tg, _, dt in read_meta(s.img) if tg in (b'CHT2', b'CHTR'))
+        if s.kind == 'iso': return False
+        if s.cue: return any(t['mode'] == 'AUDIO' and os.path.isfile(f['path']) for f in s.cue for t in f['tracks'])
+        da = s.audio_tracks()
+        return bool(da) and da[0][0] < s.img.size // SEC
 
 # ------------------------------------------------------------------ Remix delta (CB2D v1)
 def boot_exe(disc):
@@ -482,6 +622,17 @@ def write_patched(disc, mods, dst, log=lambda m: None, progress=lambda f: None):
     """write a copy of the disc image with the given user-data sectors replaced
     mods: {lba: (subheader8, data2048) | data2048}"""
     img = disc.img; lbas = sorted(mods)
+    if img.kind == 'iso':                     # user data only (subheaders, EDC/ECC: not in an .iso)
+        with open(dst, 'wb') as out:
+            cur = 0
+            for l in lbas + [None]:
+                end = img.size if l is None else l * 2048
+                img.f.seek(cur)
+                while cur < end:
+                    b = img.f.read(min(1 << 22, end - cur)); out.write(b); cur += len(b); progress(cur / img.size)
+                if l is None: break
+                m = mods[l]; out.write(m[1] if isinstance(m, tuple) else m); cur = (l + 1) * 2048
+        return
     if img.kind == 'bin':
         with open(dst, 'wb') as out:
             cur = 0
@@ -500,6 +651,75 @@ def write_patched(disc, mods, dst, log=lambda m: None, progress=lambda f: None):
         h = hunks[hi]; h[f * FRAME:f * FRAME + SEC] = _patch_sector(h[f * FRAME:f * FRAME + SEC], mods[l])
     log('%d blocs CHD réécrits' % len(hunks))
     patch_hunks(img, {i: (crc16(d), bytes(d)) for i, d in hunks.items()}, dst, progress=progress)
+
+def output_ext(disc):
+    """extension of the image write_output makes from this source: .chd, .cue (BIN/CUE) or .iso"""
+    if disc.cue: return '.cue'
+    return {'chd': '.chd', 'iso': '.iso'}.get(disc.kind, '.cue')
+
+def _msf(f): return '%02d:%02d:%02d' % (f // 4500, f // 75 % 60, f % 75)
+
+def write_output(disc, mods, dst, log=lambda m: None, progress=lambda f: None):
+    """the patched image, same format as the source, at dst (output_ext(disc)); returns the written files.
+    - CHD: write_patched;  .iso: an .iso (no music: an .iso has no audio tracks);
+    - BIN/CUE with one .bin per track: dst.cue + "<name> (Track 01).bin" (patched data track) + the other tracks copied
+      under the new name;  one .bin (with its .cue, or a lone .bin): dst.cue + <name>.bin, the .cue rewritten (lone
+      .bin: made from the /CDDA/*.DA files, INDEX 00 two seconds before each audio track).
+    Each file is written as .part, then renamed."""
+    import os, shutil
+    if disc.kind == 'chd' or (disc.kind == 'iso' and not disc.cue):
+        write_patched(disc, mods, dst + '.part', log=log, progress=progress); os.replace(dst + '.part', dst); return [dst]
+    dext = '.iso' if disc.kind == 'iso' else '.bin'                    # data track of the .cue: .bin, or .iso (MODE2/2048)
+    base = os.path.splitext(dst)[0]; name = os.path.basename(base); out_dir = os.path.dirname(os.path.abspath(dst))
+    done = []
+    def fin():
+        for f in done: os.replace(f + '.part', f)
+    if disc.cue and len(disc.cue) > 1:                                   # one file per track
+        lines = []; total = sum(os.path.getsize(f['path']) for f in disc.cue if os.path.isfile(f['path'])); pos = [0]
+        for k, f in enumerate(disc.cue):
+            ns = [t['n'] for t in f['tracks']]
+            fn = '%s (Track %02d).bin' % (name, ns[0]) if len(ns) == 1 else '%s (Track %02d-%02d).bin' % (name, ns[0], ns[-1])
+            if f['type'] == 'WAVE': fn = fn[:-4] + '.wav'
+            elif k == 0: fn = fn[:-4] + dext
+            outp = os.path.join(out_dir, fn)
+            if k == 0:
+                write_patched(disc, mods, outp + '.part', log=log, progress=lambda x: progress(x * os.path.getsize(f['path']) / total))
+                pos[0] += os.path.getsize(f['path'])
+            else:
+                if not os.path.isfile(f['path']): raise ValueError('piste du .cue introuvable : %s' % f['path'])
+                with open(f['path'], 'rb') as a, open(outp + '.part', 'wb') as b:
+                    while True:
+                        blk = a.read(1 << 22)
+                        if not blk: break
+                        b.write(blk); pos[0] += len(blk); progress(pos[0] / total)
+            done.append(outp)
+            lines.append('FILE "%s" %s' % (fn, f['type']))
+            for t in f['tracks']:
+                lines.append('  TRACK %02d %s' % (t['n'], t['mode']))
+                if t['pregap']: lines.append('    PREGAP %s' % _msf(t['pregap']))
+                for i in sorted(t['index']): lines.append('    INDEX %02d %s' % (i, _msf(t['index'][i])))
+        log('%d fichiers .bin écrits' % len(done))
+    else:                                                               # one .bin
+        binp = base + dext
+        write_patched(disc, mods, binp + '.part', log=log, progress=progress); done.append(binp)
+        if disc.cue:
+            lines = []
+            for f in disc.cue:
+                lines.append('FILE "%s" %s' % (os.path.basename(binp), f['type']))
+                for t in f['tracks']:
+                    lines.append('  TRACK %02d %s' % (t['n'], t['mode']))
+                    if t['pregap']: lines.append('    PREGAP %s' % _msf(t['pregap']))
+                    for i in sorted(t['index']): lines.append('    INDEX %02d %s' % (i, _msf(t['index'][i])))
+        else:
+            lines = ['FILE "%s" BINARY' % os.path.basename(binp), '  TRACK 01 MODE2/2352', '    INDEX 01 00:00:00']
+            n = disc.img.size // SEC; t = 2
+            for l, fr in disc.audio_tracks():
+                if l >= n: break
+                lines += ['  TRACK %02d AUDIO' % t, '    INDEX 00 %s' % _msf(l - 150), '    INDEX 01 %s' % _msf(l)]; t += 1
+            if t == 2: log('.bin sans pistes audio : .cue de la piste de données seule (pas de musique)')
+    with open(base + '.cue.part', 'w', encoding='latin1', newline='\n') as c: c.write('\n'.join(lines) + '\n')
+    done.append(base + '.cue'); fin()
+    return done
 
 def patch_hunks(img, hunks, dst, progress=lambda f: None):
     """new CHD = the source with the given hunks replaced by uncompressed ones (hunks: {i: (crc16, data)})"""
@@ -566,11 +786,16 @@ def cht2(data):
 # Cool Boarders 2: which track of the USA disc plays where the European game expects BGMx (from the play calls of
 # both versions: menus 2 and 3 identical, 13/16/17/18 in Europe = 14/17/18/19 in the USA, the race tracks 4..12 in order)
 CB2_US_MUSIC = {k: (k if k <= 12 else k + 1) for k in range(2, 21)}
+# the other way (USA game, European music): USA 2..13 -> same number (USA BGML, track 13, has no European counterpart
+# and no fixed play call: it takes the European 13), USA 14..21 -> 13..20
+CB2_PAL_MUSIC = {k: (k if k <= 13 else k - 1) for k in range(2, 22)}
 
 def compose_soundtrack(eu, us, mods, dst, mapping=CB2_US_MUSIC, log=lambda m: None, progress=lambda f: None):
     """New CHD = data track of `eu` (with the user-data sectors `mods` replaced, e.g. the Remix) + all audio tracks of
     `us`, copied as they are (still compressed). The /CDDA/BGMx.DA records of `eu` are pointed at the `us` tracks given
-    by `mapping` (European BGM number -> USA track number, BGMA = 2). Both must be CHD (Disc objects)."""
+    by `mapping` (European BGM number -> USA track number, BGMA = 2). Both must be CHD (Disc objects).
+    Works both ways: eu = USA disc, us = European disc, mapping = CB2_PAL_MUSIC (the USA game finds its music through
+    the /CDDA records too)."""
     A, B = eu.img, us.img
     if A.kind != 'chd' or B.kind != 'chd': raise ValueError('les deux disques doivent être des CHD')
     if A.hunkbytes != B.hunkbytes: raise ValueError('CHD de géométries différentes')
@@ -578,65 +803,75 @@ def compose_soundtrack(eu, us, mods, dst, mapping=CB2_US_MUSIC, log=lambda m: No
     ma, mb = read_meta(A), read_meta(B)
     ta = [(t, f, cht2(d)) for t, f, d in ma if t in (b'CHT2', b'CHTR')]; tb = [(t, f, cht2(d)) for t, f, d in mb if t in (b'CHT2', b'CHTR')]
     a1 = int(ta[0][2]['FRAMES']); b1 = int(tb[0][2]['FRAMES'])
-    start = b1 + (-b1) % 4                                   # first CHD frame of the USA audio
+    start = b1 + (-b1) % 4                                   # first CHD frame of the audio of `us`
     fph = A.fph
-    if start % fph or a1 > b1: raise ValueError('disposition des pistes inattendue (piste de données US %d secteurs)' % b1)
-    H0 = start // fph                                        # first audio hunk
-    # ---- /CDDA records of the European disc -> USA tracks
+    if start % 4: raise ValueError('disposition des pistes inattendue (piste de données %d secteurs)' % b1)
+    # The audio hunks of `us` are copied as stored: they keep their place in the hunk grid, moved down by k whole
+    # hunks when the data track of `eu` is longer than the one of `us` (USA disc + European music: 65799 > 65795
+    # sectors, k = 1). The data track is grown to b1 + k * fph sectors (empty mode 2 sectors), so that the audio
+    # starts sh = k * fph frames later than on `us`. A hunk holding both data and audio frames is rebuilt.
+    k = max(0, -(-(a1 - b1) // fph)); sh = k * fph
+    nb1, nstart = b1 + sh, start + sh                        # new data track length, first audio frame
+    HA, HB = nstart // fph, -(-nstart // fph)                # hunks before / from the audio (HA < HB: mixed hunk)
+    # ---- /CDDA records of `eu` -> tracks of `us`
     us_rec = {p.split('/')[-1]: (l, s) for p, (l, s, d) in us.files.items() if p.startswith('/CDDA/')}
     mods = dict(mods)
     def user(l):
         m = mods.get(l)
         return bytearray(m[1] if isinstance(m, tuple) else m) if m is not None else bytearray(eu.user(l))
     dlba = eu.files['/CDDA'][0]; dsec = -(-eu.files['/CDDA'][1] // 2048)
-    for k in range(dsec):
-        d = user(dlba + k); i = 0
+    for kk in range(dsec):
+        d = user(dlba + kk); i = 0
         while i < 2048 and d[i]:
             L = d[i]; nl = d[i + 32]; name = d[i + 33:i + 33 + nl].decode('latin1').split(';')[0]
             if name.startswith('BGM') and name.endswith('.DA'):
                 n = ord(name[3]) - ord('A') + 2; m = mapping.get(n)
                 src = 'BGM%s.DA' % chr(ord('A') + m - 2) if m else None
                 if src in us_rec:
-                    l, s = us_rec[src]
+                    l, s = us_rec[src]; l += sh
                     d[i + 2:i + 10] = struct.pack('<I', l) + struct.pack('>I', l); d[i + 10:i + 18] = struct.pack('<I', s) + struct.pack('>I', s)
-                    log('%s -> piste US %s' % (name, src))
+                    log('%s -> piste %s de l\'autre disque' % (name, src))
             i += L
-        old = mods.get(dlba + k)
-        mods[dlba + k] = (old[0], bytes(d)) if isinstance(old, tuple) else bytes(d)
-    # ---- data hunks of the European disc: changed ones rebuilt (uncompressed), the rest copied as stored
+        old = mods.get(dlba + kk)
+        mods[dlba + kk] = (old[0], bytes(d)) if isinstance(old, tuple) else bytes(d)
+    # ---- data hunks of `eu`: changed ones rebuilt (uncompressed), the rest copied as stored
     empty = bytearray(SEC)
     new = {}                                                 # hunk -> raw bytes
     for l in sorted(mods):
         hi, f = divmod(l, fph)
         if hi not in new: new[hi] = A.raw_hunk(hi)
         h = new[hi]; h[f * FRAME:f * FRAME + SEC] = _patch_sector(h[f * FRAME:f * FRAME + SEC], mods[l])
-    for hi in range(a1 // fph, H0):                          # hunks where the data track grows to the USA length
+    for hi in range(a1 // fph, HB):                          # hunks where the data track grows (and the mixed one)
         h = new.get(hi) or A.raw_hunk(hi); new[hi] = h
         for f in range(fph):
             fr = hi * fph + f
             if fr < a1: continue
-            if fr < b1:                                       # empty mode 2 form 1 sector
+            if fr >= nstart:                                  # first audio frames of `us`, with their subcode
+                bh = B.raw_hunk((fr - sh) // fph); g = (fr - sh) % fph
+                h[f * FRAME:(f + 1) * FRAME] = bh[g * FRAME:(g + 1) * FRAME]; continue
+            if fr < nb1:                                      # empty mode 2 form 1 sector
                 s = bytearray(SEC); s[0:12] = SYNC; a = fr + 150
                 s[12:16] = bytes([(a // 4500) // 10 * 16 + (a // 4500) % 10, ((a // 75) % 60) // 10 * 16 + (a // 75) % 60 % 10, (a % 75) // 10 * 16 + a % 75 % 10, 2])
                 fix_sector(s); h[f * FRAME:f * FRAME + SEC] = s
             else: h[f * FRAME:f * FRAME + SEC] = empty
             h[f * FRAME + SEC:(f + 1) * FRAME] = bytes(FRAME - SEC)
-    # ---- the map: hunks 0..H0-1 from A, H0.. from B
-    N = B.M['n']; typ = [0] * N; ln = [0] * N; off = [0] * N; crc = [0] * N; parts = []
+    # ---- the map: hunks 0..HB-1 from A, HB.. from B (B hunk j = new hunk j + k)
+    N = B.M['n'] + k; typ = [0] * N; ln = [0] * N; off = [0] * N; crc = [0] * N; parts = []
     hdr = bytearray(A.head); first = len(hdr); cur = first
     def root(M, t):
-        k = 0
-        while M['typ'][t] == 5 and k < 64: t = M['off'][t]; k += 1
+        n_ = 0
+        while M['typ'][t] == 5 and n_ < 64: t = M['off'][t]; n_ += 1
         return t
     for i in range(N):
         if i in new:
             d = bytes(new[i]); typ[i] = 4; ln[i] = A.hunkbytes; off[i] = cur; crc[i] = crc16(d); parts.append(d); cur += len(d); continue
-        img, M, lo, hi_ = (A, A.M, 0, H0) if i < H0 else (B, B.M, H0, N)
-        t = M['typ'][i]; r = i
+        img, M, lo, hi_, dk = (A, A.M, 0, HB, 0) if i < HB else (B, B.M, HB - k, B.M['n'], k)
+        j = i - dk                                           # index of the hunk in its source CHD
+        t = M['typ'][j]; r = j
         if t == 5:
-            r = root(M, M['off'][i])
-            if lo <= r < hi_ and r not in new and M['off'][i] < i and lo <= M['off'][i] < hi_:
-                typ[i] = 5; off[i] = M['off'][i]; continue
+            r = root(M, M['off'][j])
+            if lo <= r < hi_ and r + dk not in new and M['off'][j] < j and lo <= M['off'][j] < hi_:
+                typ[i] = 5; off[i] = M['off'][j] + dk; continue
             t = M['typ'][r]
         typ[i] = t; ln[i] = M['ln'][r]; crc[i] = M['crc'][r]; off[i] = cur
         parts.append((img, M['off'][r], M['off'][r] + M['ln'][r])); cur += M['ln'][r]
@@ -647,7 +882,7 @@ def compose_soundtrack(eu, us, mods, dst, mapping=CB2_US_MUSIC, log=lambda m: No
         if tag in (b'CHT2', b'CHTR'): continue
         meta.append((tag, flags, data))
     d1 = [d for tg, fl, d in ma if tg in (b'CHT2', b'CHTR')][0].split(b'\0')[0].decode('latin1')
-    d1 = re.sub(r'FRAMES:\d+', 'FRAMES:%d' % b1, d1).encode('latin1') + b'\0'
+    d1 = re.sub(r'FRAMES:\d+', 'FRAMES:%d' % nb1, d1).encode('latin1') + b'\0'
     meta.append((t, f, d1))
     meta += [(tg, fl, d) for tg, fl, d in mb if tg in (b'CHT2', b'CHTR')][1:]
     metablob = bytearray(); metaoff = cur
@@ -683,4 +918,4 @@ def compose_soundtrack(eu, us, mods, dst, mapping=CB2_US_MUSIC, log=lambda m: No
             else: out.write(p); done += len(p)
             progress(done / total)
         out.write(metablob); out.write(mhdr); out.write(bits)
-    log('%d blocs : %d du disque européen, %d du disque américain' % (N, H0, N - H0))
+    log('%d blocs : %d du disque de base, %d de l\'autre disque' % (N, HB, N - HB))
