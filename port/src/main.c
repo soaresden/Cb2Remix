@@ -30,6 +30,7 @@
  *   --no-ciel            fond des courses d'origine (sinon panorama redessiné en x2..x4, ciel.c)
  *   --dump-2d F:fichier  outil : éléments 2D texturés de l'image F et mémoire vidéo (pour tools/hd2d.py)
  *   --dump-3d F:fichier  outil : pareil, triangles du décor 3D compris (kind 3 ; pour tools/arbres.py)
+ *   --tissus-hd / --no-tissus-hd tissus HD des costumes des riders en x2..x4 (costumes.c ; en test : coupés sauf --tissus-hd)
  *   --no-subpixel        sommets entiers comme la console (sinon positions exactes du GTE)
  *   --poke F:ADR:VAL     écrit le mot de 16 bits VAL (hexadécimal) à l'adresse ADR de la RAM à l'image F (essais :
  *                        parcours débloqués…)
@@ -51,20 +52,29 @@
  *   --passer-intro       démarrage à l'écran titre (sans avertissement, présentation ni film d'ouverture)
  *   --jauge              jauge de charge des figures ; --trace-jauge : état du saut et charges du rider à chaque image
  *   --ecran F:fichier    capture de ce que montre la fenêtre (960 x 720 : jauge, bandeau) à l'image F
+ *   --16-9               format 16:9 forcé (comme le menu AFFICHAGE) ; --large / --no-large : écrans 2D recomposés ou en 4:3 à bandes noires
+ *                        (sinon recomposés à la largeur de l'écran, large.c) ; --ecart N : éléments 0 en place,
+ *                        1 collés aux bords suivis (défaut), 2 écartés proportionnellement
  *   --client LxH         en fenêtre : taille imposée de la zone d'affichage (mesures) ; PERF=1 (environnement) : temps
  *                        par étape du fil principal et du présentateur sur la sortie d'erreur toutes les 250 images
  *   --record F-G:dossier[:LxH]  enregistre les images F à G : video.rgb (rgb24, 60 i/s, toile 1920 x 1080 par défaut,
  *                        4:3 au milieu ou 16:9 plein cadre selon la scène, images interpolées avec --interp) + audio.wav
  *                        (mixage final) + info.txt ; montage : tools/promo.py (record.c)
+ *   --perso dossier      tenues et planches perso de dossier/customcostumes et dossier/customboards (en fenêtre : ceux
+ *                        d'à côté de l'exe ; en test, seulement avec cette option) ; --perso-dump F : secteurs servis
+ *                        à la place de ceux du disque, et carte vue par le jeu (F.mcd), pour les comparer au site (custom.c)
  */
 #include <setjmp.h>
 #include "psx.h"
 #include "menu.h"
 #include "ciel.h"
 #include "fx.h"
+#include "costumes.h"
+#include "large.h"
 #include "apercu.h"
 #include "record.h"
 #include "vitesse.h"
+#include "custom.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -184,6 +194,13 @@ static int race_now(void) { return race_ovl() >= 0; }
 /* ------------------------------------------------------------------ image affichée -> pixels 32 bits */
 #define FB_MAX (2560 * 2304)          /* 640 x 576 en x4 */
 static u32 fb_bufs[2][FB_MAX]; static u32 *fb = fb_bufs[0]; static int fb_w, fb_h;   /* deux images : l'une se remplit pendant que l'autre est montrée (présentateur) */
+static int fb_wide;                   /* fb est un écran 2D recomposé en 16:9 (large.c) */
+static int classic;                   /* graphismes d'origine (F2) */
+#ifdef _WIN32
+static int want_wide(void), scene_wide(void);
+/* écran 2D à recomposer en 16:9 : format 16:9 voulu, nouveaux graphismes, et pas une image 3D de course */
+static int large_want(void) { return large_on && !classic && want_wide() && !scene_wide(); }
+#endif
 
 /* image 15 bits d'une mémoire vidéo à l'échelle S (coin x, y et taille w, h en pixels d'origine) */
 static u32 c15[32768];                /* couleur 15 bits -> 32 bits */
@@ -222,6 +239,10 @@ static void grab(void) {
     if (w <= 0) { fb_w = 320; fb_h = 240; memset(fb, 0, sizeof(u32) * fb_w * fb_h); return; }
     if (h > 576) h = 576;
     gpu_hv_refresh(); gpu_flush();              /* mode fluide : l'image agrandie n'est dessinée qu'au besoin (gpu.c, rec_flip) */
+#ifdef _WIN32
+    if (large_want() && large_grab(fb, &fb_w, &fb_h, FB_MAX)) { fb_wide = 1; return; }   /* écran 2D recomposé en 16:9 */
+#endif
+    fb_wide = 0; large_invalidate();
     if (gpu_hvram && !is24) { grab_from(gpu_hvram, gpu_scale, x, y, w, h); return; }   /* image agrandie (les films en 24 bits restent à la taille d'origine) */
     fb_w = w; fb_h = h;
     for (int j = 0; j < h; j++) {
@@ -272,6 +293,9 @@ static void save_png_buf(const char *path, const u32 *img, int w, int h) {
 static void grab_at(double t, double force_alpha) {
     int x, y, w, h, is24; gpu_display_rect(&x, &y, &w, &h, &is24);
     u32 shown, dt;
+#ifdef _WIN32
+    if (w > 0 && !is24 && large_want()) { gpu_flush(); if (large_grab(fb, &fb_w, &fb_h, FB_MAX)) { fb_wide = 1; return; } }   /* écran 2D recomposé en 16:9 (image fixe : rien à interpoler) */
+#endif
     int st = w > 0 && !is24 ? gpu_interp_info(&shown, &dt) : 0;
     if (st) {
         double a = st == 2 ? 1 : force_alpha >= 0 ? force_alpha : (t - shown) / dt;
@@ -280,7 +304,7 @@ static void grab_at(double t, double force_alpha) {
         double t0 = perf_on ? now_ms() : 0;
         int ok = gpu_interp_render(a, &dx, &dy);
         if (perf_on) pf[1] += now_ms() - t0;
-        if (ok) { vit_alpha = (float)a; grab_from(gpu_ivram, gpu_scale, dx, dy, w, h); vit_alpha = 1; return; }
+        if (ok) { fb_wide = 0; large_invalidate(); vit_alpha = (float)a; grab_from(gpu_ivram, gpu_scale, dx, dy, w, h); vit_alpha = 1; return; }
     }
     grab();
 }
@@ -475,7 +499,6 @@ static int txt_w(HDC dc, const char *u8) {
 
 /* F2 (manette : clic du stick droit seul) : graphismes d'origine <-> nouveaux, à la volée, comme les remasters.
  * D'origine : rendu x1, sommets et placage de la console, textes d'origine ; la cadence et le format ne changent pas. */
-static int classic;
 /* bandeau en haut à gauche pendant 2 secondes : F2, sauvegarde rapide */
 static char notice_txt[200]; static DWORD notice_t, notice_ms = 2000;
 static void notice(const char *t) { snprintf(notice_txt, sizeof notice_txt, "%s", t); notice_t = GetTickCount(); notice_ms = 2000; }
@@ -578,10 +601,11 @@ static void draw_menu(HDC dc, int cw, int ch) {
         txt(dc, x, y, n);
         x += sz.cx + lh;
     }
-    MenuLine L[16]; int n = menu_lines(L);
+    MenuLine L[MENU_NL]; int n = menu_lines(L);
     int fh = lh * 3 / 5;                                /* police du pied */
     /* onglet AFFICHAGE : aperçu « sans / avec » de la ligne choisie (apercu.c), dans la place laissée à droite des lignes */
-    int vx = px + pw - lh, apercu = menu_tab == 6, ax0 = 0, ax1 = 0;
+    int perso = menu_tab == menu_tab_perso();      /* onglet PERSO : aperçu de la planche ou de la tenue (custom.c) */
+    int vx = px + pw - lh, apercu = menu_tab == 6 || perso, ax0 = 0, ax1 = 0;
     if (apercu) {
         int maxw = 0; for (int i = 0; i < n; i++) { int w = txt_w(dc, L[i].label) + txt_w(dc, L[i].value); if (w > maxw) maxw = w; }
         int colw = pw - 2 * lh - maxw - lh; if (colw > pw / 2) colw = pw / 2;
@@ -600,12 +624,14 @@ static void draw_menu(HDC dc, int cw, int ch) {
         SetTextColor(dc, on ? RGB(90, 230, 120) : !strcmp(L[i].value, "OFF") ? RGB(240, 90, 80) : RGB(240, 200, 40));
         txt(dc, vx - txt_w(dc, L[i].value), y, L[i].value);
     }
-    if (apercu) {
+    if (apercu && perso) custom_dessine(dc, ax0, ytop, ax1, ybas, menu_cursor);
+    else if (apercu) {
         apercu_maj(menu_cursor, want_wide(), race_now());
         apercu_dessine(dc, ax0, ytop, ax1, py + ph - lh / 3 - fh * 2 - fh / 2 - lh / 2 - (menu_auto_status[0] ? fh * 2 : 0), font_txt, font_small, cfg.smooth);   /* au-dessus de la ligne de la qualité automatique */
     }
     SelectObject(dc, font_small); SetTextColor(dc, RGB(130, 140, 170));
     const char *h1 = menu_tab < 6 ? "Effet à la scène suivante (16:9 et chocs : tout de suite). Sauvé avec la carte mémoire."
+                   : perso ? "Tenues : effet à la scène suivante. Planche : carte vue par le jeu (le fichier .mcd n'est pas modifié)."
                    : menu_tab == 8 ? "F5 (R3 + LB) : sauvegarde rapide    Maj+F5, F9 (R3 + RB) : la recharger    (carte mémoire non comprise)"
                                   : "F2 (stick droit) : graphismes d'origine / nouveaux    Alt+Entrée, F11 : plein écran    Tab : accéléré";
     const char *h2 = "Haut/Bas : choisir    Gauche/Droite, Entrée (A) : changer    Q/E (LB/RB) : onglet    Échap, F1 (L3+R3) : fermer";
@@ -629,7 +655,7 @@ static void render(HDC dc, int cw, int ch, const u32 *img, int iw, int ih) {
     }
     PatBlt(bdc, 0, 0, cw, ch, BLACKNESS);
     /* format : 4:3, ou 16:9 (le Remix rend alors une image 16:9 compressée en largeur) */
-    int wide = scene_wide();
+    int wide = fb_wide || scene_wide();          /* course en 16:9, ou écran 2D recomposé (large.c) */
     int an = wide ? 16 : 4, ad = wide ? 9 : 3;
     int dw = cw, dh = cw * ad / an; if (dh > ch) { dh = ch; dw = ch * an / ad; }
     int dx = (cw - dw) / 2, dy = (ch - dh) / 2;
@@ -788,11 +814,14 @@ static void win_poll(void) {                  /* messages, manette, réglages du
     int res = classic ? 1 : cfg.res + 1; if ((aq_mask & AQ_RES) && res == 4) res = 3;   /* qualité automatique : x4 -> x3 */
     if (gpu_scale != res) { gpu_set_scale(res); grab(); }   /* changé dans le menu, par F2 ou la qualité automatique */
     int interp = cfg.interp && !(aq_mask & AQ_INTERP);
-    gpu_subpixel = cfg.subpix && !classic; gpu_perspective = cfg.persp && !classic; gpu_interp = interp;
+    gpu_subpixel = cfg.subpix && !classic; gpu_perspective = cfg.persp && !classic;
+    /* images enregistrées : pour les images fluides, et pour recomposer les écrans 2D en 16:9 (hors course, large.c) */
+    gpu_interp = interp || (large_on && !classic && want_wide() && !w3_race);
     gpu_hdtex = cfg.hdtex && !classic; gpu_hd2d = cfg.hd2d && !classic; ciel_on = ciel_cfg && !classic;
     fx_snow = cfg.snow && !classic && !(aq_mask & AQ_SNOW); fx_light = cfg.light && !classic && !(aq_mask & AQ_LIGHT);
     { extern int gpu_arbres; gpu_arbres = cfg.arbres && !classic; }
     fx_speed = cfg.speed && !classic; vit_gte_on = fx_speed && gpu_scale > 1;
+    costumes_on = cfg.tissus && !classic;   /* tissus HD des costumes (costumes.c) */
     if (want_wide() != win_wide) apply_window();   /* option 16:9 changée (menu ou écran REMIX du jeu) : la fenêtre suit */
     /* images fluides : l'émulation garde sa cadence (50 VBlank par seconde), l'affichage suit l'écran
      * (60 Hz ou plus) et redessine la dernière image du jeu à l'instant voulu, sommets interpolés */
@@ -864,6 +893,7 @@ static void wl_open(const char *dir, const char *disc) {
             "sous-pixel %d, perspective %d, format %d, plein écran %d, neige %d, éclairage %d\n", __DATE__, __TIME__, ts, (unsigned)si.dwNumberOfProcessors,
             disc, cfg.res + 1, cfg.interp, cfg.subpix, cfg.persp, cfg.aspect, cfg.fullscreen, cfg.snow, cfg.light);
     fprintf(wlog, "format du disque : %s\n", cd_disc_kind());
+    custom_journal(wlog);                              /* tenues et planches perso : fichiers lus, erreurs */
     if (cd_disc_info()[0]) fprintf(wlog, "attention : %s%s\n", cd_disc_info(), cd_music_ready() ? " ; musiques de l'autre version jouées"
                                    : " ; pour avoir de la musique, mettre l'autre version du jeu (.chd ou .bin/.cue) à côté (onglet SON)");
     fflush(wlog);
@@ -992,10 +1022,10 @@ typedef struct { int from, to; u16 b; } Press;
 typedef struct { int frame; char path[260]; } Shot;
 
 /* options du mode test (--headless) */
-static const char *hashf, *wav, *music_cli; static int headless = -1, ibench, toc, vbench;
+static const char *hashf, *wav, *music_cli, *perso_dir, *perso_dump; static int headless = -1, ibench, toc, vbench;
 static struct { int f, t; double a; char path[260]; } ishots[256]; static int nishots;   /* test : --ishot F:alpha:img.png, --tshot F:retard:img.png */
 static Press press[256]; static int npress, hz_from, hz_to = -1; static u32 hz_seed = 1; static Shot shots[256]; static int nshots; static Shot d2f[64]; static int nd2;
-static int mk_f[16], mk_t[16], mk_c[16], nmk;           /* test : --menu-key F:onglet:ligne (comme Entrée dans le menu) */
+static int mk_f[96], mk_t[96], mk_c[96], nmk;           /* test : --menu-key F:onglet:ligne (comme Entrée dans le menu) */
 static Shot eshots[64]; static int neshots;              /* test : --ecran F:img.png (fenêtre entière : jauge, bandeau) */
 static struct { int f; u32 a, v; } pokes[32]; static int npoke;   /* test : --poke F:ADRESSE:VALEUR (16 bits en RAM) */
 
@@ -1018,9 +1048,21 @@ static u16 script_pad(int f) {                                /* boutons program
     }
     return b;
 }
+/* --menu-key en test : le réglage changé s'applique tout de suite (comme win_poll en fenêtre) ; sert à la vidéo,
+ * où les options s'allument l'une après l'autre en pleine descente pendant --record */
+static void hl_apply(void) {
+    if (gpu_scale != cfg.res + 1) gpu_set_scale(cfg.res + 1);
+    gpu_subpixel = cfg.subpix; gpu_perspective = cfg.persp; gpu_hdtex = cfg.hdtex; gpu_hd2d = cfg.hd2d; ciel_on = ciel_cfg;
+    fx_snow = cfg.snow; fx_light = cfg.light; fx_speed = cfg.speed; vit_gte_on = fx_speed && gpu_scale > 1;
+    { extern int gpu_arbres; gpu_arbres = cfg.arbres; }
+    costumes_on = cfg.tissus;
+    gpu_interp = cfg.interp || (large_on && cfg.aspect == 2);
+}
 static void hl_pad(int f) {                                   /* boutons de l'image f */
     pad_buttons = script_pad(f);
-    for (int i = 0; i < nmk; i++) if (mk_f[i] == f) { menu_tab = mk_t[i]; menu_cursor = mk_c[i]; menu_input(MK_OK); }
+    int mk = 0;
+    for (int i = 0; i < nmk; i++) if (mk_f[i] == f) { menu_tab = mk_t[i]; menu_cursor = mk_c[i]; menu_input(MK_OK); mk = 1; }
+    if (mk) hl_apply();
 }
 /* Fin du test : une fonction lisible qui dure plusieurs images (écran qui attend une touche) fait passer les images
  * par game_vblank_hook sans rendre la main à la boucle ; à la dernière image, on en sort par longjmp. */
@@ -1035,6 +1077,9 @@ static void hl_vblank(void) {
 #endif
     }
     for (int i = 0; i < npoke; i++) if (pokes[i].f == f) *(u16 *)(P->ram + (pokes[i].a & 0x1ffffe)) = (u16)pokes[i].v;
+#ifdef _WIN32
+    if (cfg.aspect == 2) scene_tick();                        /* --16-9 : course (image 3D) ou écran 2D */
+#endif
     for (int i = 0; i < nshots; i++) if (shots[i].frame == f) { grab(); save_png(shots[i].path); }
     etat_pending_tick(st_save_f >= 0 && !st_saved && f >= st_save_f);
 #ifdef _WIN32
@@ -1089,14 +1134,16 @@ static void hl_vblank(void) {
 int main(int argc, char **argv) {
     P = &machine;
     const char *collectf = 0, *gendir = 0, *proff = 0, *coverf = 0;
-    const char *bios = 0, *cue = 0, *cardf = 0, *mshot = 0; int mtab = 0, scale_opt = 0, fx_on = 0, nosub = 0, nopersp = 0, interp_opt = 0, nohd = 0, nohd2d = 0, arbres_opt = 0;
-    int skip_opt = 0, jauge_opt = 0, format_opt = -1; (void)jauge_opt;
+    const char *bios = 0, *cue = 0, *cardf = 0, *mshot = 0; int mtab = 0, scale_opt = 0, fx_on = 0, nosub = 0, nopersp = 0, interp_opt = 0, nohd = 0, nohd2d = 0, arbres_opt = 0, tissus_opt = 0;
+    int skip_opt = 0, jauge_opt = 0, format_opt = -1, wide_opt = 0; (void)jauge_opt;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--bios") && i + 1 < argc) bios = argv[++i];
         else if (!strcmp(argv[i], "--logo")) fastboot = 0;
         else if (!strcmp(argv[i], "--toc")) toc = 1;
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];
         else if (!strcmp(argv[i], "--card") && i + 1 < argc) cardf = argv[++i];
+        else if (!strcmp(argv[i], "--perso") && i + 1 < argc) perso_dir = argv[++i];
+        else if (!strcmp(argv[i], "--perso-dump") && i + 1 < argc) perso_dump = argv[++i];
         else if (!strcmp(argv[i], "--musiques-de") && i + 1 < argc) music_cli = argv[++i];
         else if (!strcmp(argv[i], "--menu-shot") && i + 2 < argc) { mtab = atoi(argv[++i]); mshot = argv[++i]; }
 #ifdef _WIN32
@@ -1104,11 +1151,15 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--menu-taille") && i + 1 < argc) { if (sscanf(argv[++i], "%dx%d", &ms_w, &ms_h) != 2 || ms_w < 320 || ms_h < 240) { ms_w = 960; ms_h = 720; } }
 #endif
         else if (!strcmp(argv[i], "--format") && i + 1 < argc) { int v = atoi(argv[++i]); format_opt = v >= 0 && v < 3 ? v : 0; }
-        else if (!strcmp(argv[i], "--menu-key") && i + 1 < argc && nmk < 16) { if (sscanf(argv[++i], "%d:%d:%d", &mk_f[nmk], &mk_t[nmk], &mk_c[nmk]) == 3) nmk++; }
+        else if (!strcmp(argv[i], "--menu-key") && i + 1 < argc && nmk < 96) { if (sscanf(argv[++i], "%d:%d:%d", &mk_f[nmk], &mk_t[nmk], &mk_c[nmk]) == 3) nmk++; }
         else if (!strcmp(argv[i], "--no-cd-audio")) { extern int spu_no_cd; spu_no_cd = 1; }
         else if (!strcmp(argv[i], "--savestate") && i + 1 < argc) { char *s = argv[++i], *c = strchr(s, ':'); if (c) { st_save_f = atoi(s); snprintf(st_save_path, sizeof st_save_path, "%s", c + 1); } }
         else if (!strcmp(argv[i], "--loadstate") && i + 1 < argc) st_load_path = argv[++i];
         else if (!strcmp(argv[i], "--passer-intro")) skip_opt = 1;
+        else if (!strcmp(argv[i], "--16-9")) wide_opt = 1;
+        else if (!strcmp(argv[i], "--no-large")) large_on = 0;
+        else if (!strcmp(argv[i], "--large")) large_on = 1;
+        else if (!strcmp(argv[i], "--ecart") && i + 1 < argc) large_ecart = atoi(argv[++i]);
 #ifdef _WIN32
         else if (!strcmp(argv[i], "--jauge")) jauge_opt = 1;
         else if (!strcmp(argv[i], "--trace-jauge")) jg_trace = 1;
@@ -1133,6 +1184,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--arbres")) arbres_opt = 1;
         else if (!strcmp(argv[i], "--no-arbres")) arbres_opt = -1;
         else if (!strcmp(argv[i], "--no-textes")) nohd2d = 1;
+        else if (!strcmp(argv[i], "--tissus-hd")) tissus_opt = 1;
+        else if (!strcmp(argv[i], "--no-tissus-hd")) tissus_opt = -1;
         else if (!strcmp(argv[i], "--no-ciel")) ciel_sync = -1;
         else if (!strcmp(argv[i], "--poke") && i + 1 < argc && npoke < 32) {
             char *e; pokes[npoke].f = (int)strtol(argv[++i], &e, 10);
@@ -1252,6 +1305,8 @@ int main(int argc, char **argv) {
     if (music_cli) { snprintf(cfg_music_path, sizeof cfg_music_path, "%s", music_cli); cfg.music = 1; }   /* musiques de l'autre version */
     if (cfg.music && !version_music_apply()) fprintf(stderr, "musiques : autre version introuvable (%s)\n", cfg_music_path[0] ? cfg_music_path : "pas de chemin");
     regions_apply();                                  /* écran titre, panneaux, musique de chargement de l'autre version */
+    custom_init(perso_dir ? perso_dir : headless < 0 ? dir : 0);   /* tenues et planches perso (custom.c) */
+    if (perso_dump && !custom_dump(perso_dump)) fprintf(stderr, "--perso-dump %s : écriture impossible\n", perso_dump);
     if (scale_opt) cfg.res = (scale_opt < 1 ? 1 : scale_opt > 4 ? 4 : scale_opt) - 1;
     else if (headless >= 0) cfg.res = 0;
     gpu_set_scale(cfg.res + 1);
@@ -1268,6 +1323,9 @@ int main(int argc, char **argv) {
     { extern int gpu_arbres; gpu_arbres = cfg.arbres; }
     if (headless >= 0) { cfg.snow = fx_on & 1; cfg.light = fx_on >> 1 & 1; cfg.speed = fx_on >> 2 & 1; }
     else if (fx_on & 4) cfg.speed = 1;
+    if (headless >= 0) cfg.tissus = 0;
+    if (tissus_opt) cfg.tissus = tissus_opt > 0;
+    costumes_on = cfg.tissus;
     fx_snow = cfg.snow; fx_light = cfg.light;
     fx_speed = cfg.speed; vit_gte_on = fx_speed && gpu_scale > 1;
     if (headless >= 0) cfg.interp = interp_opt;
@@ -1277,6 +1335,8 @@ int main(int argc, char **argv) {
     if (format_opt >= 0) cfg.aspect = format_opt;
     gpu_record = headless < 0 || mshot != 0;          /* dernière image gardée pour l'aperçu du menu (apercu.c) */
     if (skip_opt) cfg.skip_intro = 1;
+    if (wide_opt) cfg.aspect = 2;
+    if (headless >= 0 && large_on && cfg.aspect == 2) gpu_interp = 1;   /* images enregistrées : nécessaires à la recomposition */
     skip_intro = cfg.skip_intro && cb2_version == CB2_EUROPE;   /* lu au lancement ; adresses européennes seulement */
     intro_ff = skip_intro && headless < 0;
 #ifdef _WIN32
