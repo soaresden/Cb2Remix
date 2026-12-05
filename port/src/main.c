@@ -25,13 +25,16 @@
  *                        capture ce que montrerait la fenêtre r VBlank avant la fin de l'image F
  *   --no-perspective     textures plaquées sans perspective, comme la console
  *   --hdtex / --no-hdtex textures lissées en x2..x4 (essai) / d'origine
+ *   --arbres / --no-arbres arbres redessinés en x2..x4 (sapins, haies ; en test : coupés sauf --arbres)
  *   --no-textes          textes du jeu d'origine (sinon redessinés en vectoriel en x2..x4)
  *   --no-ciel            fond des courses d'origine (sinon panorama redessiné en x2..x4, ciel.c)
  *   --dump-2d F:fichier  outil : éléments 2D texturés de l'image F et mémoire vidéo (pour tools/hd2d.py)
+ *   --dump-3d F:fichier  outil : pareil, triangles du décor 3D compris (kind 3 ; pour tools/arbres.py)
  *   --no-subpixel        sommets entiers comme la console (sinon positions exactes du GTE)
  *   --poke F:ADR:VAL     écrit le mot de 16 bits VAL (hexadécimal) à l'adresse ADR de la RAM à l'image F (essais :
  *                        parcours débloqués…)
  *   --neige / --eclairage   effets en x2..x4 : neige poudreuse, éclairage réaliste (sinon cb2native.ini ; coupés en test)
+ *   --vitesse            effet en x2..x4 : sensation de vitesse (neige au visage, vitesse.c ; sinon cb2native.ini)
  *   --scale N            résolution interne x1..x4 (sinon cb2native.ini ; x1 en test)
  *   --shot F:fichier     capture PNG à l'image F (répétable, mode headless)
  *   --menu-shot T img    à la fin : la fenêtre (960 x 720) avec le menu ouvert sur l'onglet T ; --menu-ligne N : ligne
@@ -50,6 +53,9 @@
  *   --ecran F:fichier    capture de ce que montre la fenêtre (960 x 720 : jauge, bandeau) à l'image F
  *   --client LxH         en fenêtre : taille imposée de la zone d'affichage (mesures) ; PERF=1 (environnement) : temps
  *                        par étape du fil principal et du présentateur sur la sortie d'erreur toutes les 250 images
+ *   --record F-G:dossier[:LxH]  enregistre les images F à G : video.rgb (rgb24, 60 i/s, toile 1920 x 1080 par défaut,
+ *                        4:3 au milieu ou 16:9 plein cadre selon la scène, images interpolées avec --interp) + audio.wav
+ *                        (mixage final) + info.txt ; montage : tools/promo.py (record.c)
  */
 #include <setjmp.h>
 #include "psx.h"
@@ -57,6 +63,8 @@
 #include "ciel.h"
 #include "fx.h"
 #include "apercu.h"
+#include "record.h"
+#include "vitesse.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,6 +165,22 @@ static void run_frame(void) {
     }
 }
 
+/* Overlay de course chargé : le 16:9 n'y vaut que là (le menu BOARDER, rider en 3D, n'utilise pas la matrice élargie),
+ * la sensation de vitesse aussi. Overlay reconnu à ses 32 premiers octets en mémoire (0x8005AEA8), lus sur le disque au
+ * premier besoin. */
+enum { OVL_SBC1, OVL_SBC2, OVL_FREE, OVL_BP, OVL_HP, OVL_OMT, OVL_TM, OVL_VS, OVL_COMB, OVL_N };
+static u8 race_sig[OVL_N][32]; static int race_have[OVL_N], race_init;
+static int race_ovl(void) {                   /* overlay de course chargé (OVL_…), -1 si aucun */
+    if (!race_init) {
+        static const char *nm[OVL_N] = { "SBC1.BIN", "SBC2.BIN", "FREE.BIN", "BP.BIN", "HP.BIN", "OMT.BIN", "TM.BIN", "VS.BIN", "COMB.BIN" };
+        race_init = 1;
+        for (int i = 0; i < OVL_N; i++) { u32 l, sz; u8 b[2048]; if (iso_find(nm[i], &l, &sz) && sz >= 32 && cd_read_sector_user(l, b)) { memcpy(race_sig[i], b, 32); race_have[i] = 1; } }
+    }
+    for (int i = 0; i < OVL_N; i++) if (race_have[i] && !memcmp(P->ram + (cb2_ovl & 0x1fffff), race_sig[i], 32)) return i;
+    return -1;
+}
+static int race_now(void) { return race_ovl() >= 0; }
+
 /* ------------------------------------------------------------------ image affichée -> pixels 32 bits */
 #define FB_MAX (2560 * 2304)          /* 640 x 576 en x4 */
 static u32 fb_bufs[2][FB_MAX]; static u32 *fb = fb_bufs[0]; static int fb_w, fb_h;   /* deux images : l'une se remplit pendant que l'autre est montrée (présentateur) */
@@ -189,6 +213,7 @@ static void grab_from(const u16 *buf, int S, int x, int y, int w, int h) {
     gpu_parallel(conv_part);
     if (perf_on) { double t1 = now_ms(); pf[2] += t1 - t0; t0 = t1; }
     fx_post(fb, buf, S, X, Y, W, H);                   /* neige poudreuse, éclairage (fx.c) */
+    if (fx_speed && S > 1) { vit_course = race_now(); vit_post(fb, buf, S, X, Y, W, H); }   /* sensation de vitesse (vitesse.c) */
     if (perf_on) pf[3] += now_ms() - t0;
 }
 
@@ -255,11 +280,12 @@ static void grab_at(double t, double force_alpha) {
         double t0 = perf_on ? now_ms() : 0;
         int ok = gpu_interp_render(a, &dx, &dy);
         if (perf_on) pf[1] += now_ms() - t0;
-        if (ok) { grab_from(gpu_ivram, gpu_scale, dx, dy, w, h); return; }
+        if (ok) { vit_alpha = (float)a; grab_from(gpu_ivram, gpu_scale, dx, dy, w, h); vit_alpha = 1; return; }
     }
     grab();
 }
 static void save_png(const char *path) { save_png_buf(path, fb, fb_w, fb_h); }
+static const u32 *rec_grab(double t, int *w, int *h) { grab_at(t, -1); *w = fb_w; *h = fb_h; return fb; }   /* --record */
 
 /* ------------------------------------------------------------------ fenêtre */
 #ifdef _WIN32
@@ -281,21 +307,7 @@ static int want_wide(void) { return cfg.aspect == 2 || (cfg.aspect == 0 && remix
 /* Seules les images 3D sont rendues en 16:9 par le jeu (matrice de vue) : les écrans 2D (chargements, vidéos, écran
  * titre, menus) restent en 4:3, montrés avec des bandes noires sur les côtés. Image 3D : le GTE a projeté des sommets
  * depuis moins de 12 VBlank (le jeu dessine une image toutes les 2 ou 3 VBlank). */
-/* Seulement dans les overlays de course : le menu BOARDER (rider en 3D) n'utilise pas la matrice élargie. Overlay
- * reconnu à ses 32 premiers octets en mémoire (0x8005AEA8), lus sur le disque au premier besoin. */
 static u32 w3_seen; static u64 w3_n, w3_last;
-enum { OVL_SBC1, OVL_SBC2, OVL_FREE, OVL_BP, OVL_HP, OVL_OMT, OVL_TM, OVL_VS, OVL_COMB, OVL_N };
-static u8 race_sig[OVL_N][32]; static int race_have[OVL_N], race_init;
-static int race_ovl(void) {                   /* overlay de course chargé (OVL_…), -1 si aucun */
-    if (!race_init) {
-        static const char *nm[OVL_N] = { "SBC1.BIN", "SBC2.BIN", "FREE.BIN", "BP.BIN", "HP.BIN", "OMT.BIN", "TM.BIN", "VS.BIN", "COMB.BIN" };
-        race_init = 1;
-        for (int i = 0; i < OVL_N; i++) { u32 l, sz; u8 b[2048]; if (iso_find(nm[i], &l, &sz) && sz >= 32 && cd_read_sector_user(l, b)) { memcpy(race_sig[i], b, 32); race_have[i] = 1; } }
-    }
-    for (int i = 0; i < OVL_N; i++) if (race_have[i] && !memcmp(P->ram + (cb2_ovl & 0x1fffff), race_sig[i], 32)) return i;
-    return -1;
-}
-static int race_now(void) { return race_ovl() >= 0; }
 static int w3_race;
 static void scene_tick(void) { w3_n++; if (gte_rtp_total != w3_seen) { w3_seen = gte_rtp_total; w3_last = w3_n; } if (want_wide()) w3_race = race_now(); }
 static int scene_wide(void) { return want_wide() && w3_race && w3_n - w3_last < 12; }
@@ -577,9 +589,11 @@ static void draw_menu(HDC dc, int cw, int ch) {
     }
     y = py + lh * 3 + lh / 3;
     int ytop = y;
-    for (int i = 0; i < n; i++, y += lh) {
+    int ybas = py + ph - lh / 3 - fh * 2 - fh / 2 - lh / 3 - (menu_auto_status[0] ? fh * 2 : 0);   /* haut du pied du menu */
+    int ls = n > 0 && (ybas - ytop) / n < lh ? (ybas - ytop) / n : lh;    /* interligne : les lignes tiennent toujours au-dessus du pied */
+    for (int i = 0; i < n; i++, y += ls) {
         int sel = i == menu_cursor;
-        if (sel) { RECT r = { px + lh / 2, y - 2, vx + lh / 2, y + lh - 4 }; HBRUSH b = CreateSolidBrush(RGB(50, 56, 90)); FillRect(dc, &r, b); DeleteObject(b); }
+        if (sel) { RECT r = { px + lh / 2, y - 2, vx + lh / 2, y + ls - 4 }; HBRUSH b = CreateSolidBrush(RGB(50, 56, 90)); FillRect(dc, &r, b); DeleteObject(b); }
         SetTextColor(dc, sel ? RGB(255, 255, 255) : RGB(200, 205, 220));
         txt(dc, px + lh, y, L[i].label);
         int on = !strcmp(L[i].value, "ON");
@@ -777,6 +791,8 @@ static void win_poll(void) {                  /* messages, manette, réglages du
     gpu_subpixel = cfg.subpix && !classic; gpu_perspective = cfg.persp && !classic; gpu_interp = interp;
     gpu_hdtex = cfg.hdtex && !classic; gpu_hd2d = cfg.hd2d && !classic; ciel_on = ciel_cfg && !classic;
     fx_snow = cfg.snow && !classic && !(aq_mask & AQ_SNOW); fx_light = cfg.light && !classic && !(aq_mask & AQ_LIGHT);
+    { extern int gpu_arbres; gpu_arbres = cfg.arbres && !classic; }
+    fx_speed = cfg.speed && !classic; vit_gte_on = fx_speed && gpu_scale > 1;
     if (want_wide() != win_wide) apply_window();   /* option 16:9 changée (menu ou écran REMIX du jeu) : la fenêtre suit */
     /* images fluides : l'émulation garde sa cadence (50 VBlank par seconde), l'affichage suit l'écran
      * (60 Hz ou plus) et redessine la dernière image du jeu à l'instant voulu, sommets interpolés */
@@ -1013,7 +1029,11 @@ static void hl_vblank(void) {
     remix_hide_tick();
     int f = hl_f;
     if (f > headless) return;
-    { s16 tmp[4096 * 2]; int n = spu_out_pull(tmp, 4096); if (hl_wf && n) { fwrite(tmp, 4, (size_t)n, hl_wf); hl_wav_n += (u32)n; } }
+    { s16 tmp[4096 * 2]; int n = spu_out_pull(tmp, 4096); if (hl_wf && n) { fwrite(tmp, 4, (size_t)n, hl_wf); hl_wav_n += (u32)n; }
+#ifdef _WIN32
+      if (record_wants(f)) { scene_tick(); record_vblank(f, scene_wide(), rec_grab, tmp, n); }   /* --record : image + son, 16:9 comme la fenêtre */
+#endif
+    }
     for (int i = 0; i < npoke; i++) if (pokes[i].f == f) *(u16 *)(P->ram + (pokes[i].a & 0x1ffffe)) = (u16)pokes[i].v;
     for (int i = 0; i < nshots; i++) if (shots[i].frame == f) { grab(); save_png(shots[i].path); }
     etat_pending_tick(st_save_f >= 0 && !st_saved && f >= st_save_f);
@@ -1069,7 +1089,7 @@ static void hl_vblank(void) {
 int main(int argc, char **argv) {
     P = &machine;
     const char *collectf = 0, *gendir = 0, *proff = 0, *coverf = 0;
-    const char *bios = 0, *cue = 0, *cardf = 0, *mshot = 0; int mtab = 0, scale_opt = 0, fx_on = 0, nosub = 0, nopersp = 0, interp_opt = 0, nohd = 0, nohd2d = 0;
+    const char *bios = 0, *cue = 0, *cardf = 0, *mshot = 0; int mtab = 0, scale_opt = 0, fx_on = 0, nosub = 0, nopersp = 0, interp_opt = 0, nohd = 0, nohd2d = 0, arbres_opt = 0;
     int skip_opt = 0, jauge_opt = 0, format_opt = -1; (void)jauge_opt;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--bios") && i + 1 < argc) bios = argv[++i];
@@ -1098,6 +1118,7 @@ int main(int argc, char **argv) {
         }
 #endif
         else if (!strcmp(argv[i], "--headless") && i + 1 < argc) headless = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--record") && i + 1 < argc) { if (!record_parse(argv[++i])) fprintf(stderr, "--record : attendu F-G:dossier[:LxH]\n"); }
 #ifdef _WIN32
         else if (!strcmp(argv[i], "--client") && i + 1 < argc) { if (sscanf(argv[++i], "%dx%d", &cli_w, &cli_h) != 2) cli_w = cli_h = 0; }   /* test : zone d'affichage imposée */
         else if (!strcmp(argv[i], "--fenetre-test") && i + 1 < argc) { char *t = argv[++i], *c = strchr(t, ':'); wt_n = atoi(t);
@@ -1109,6 +1130,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--no-perspective")) nopersp = 1;
         else if (!strcmp(argv[i], "--no-hdtex")) nohd = 1;
         else if (!strcmp(argv[i], "--hdtex")) cfg.hdtex = 1;
+        else if (!strcmp(argv[i], "--arbres")) arbres_opt = 1;
+        else if (!strcmp(argv[i], "--no-arbres")) arbres_opt = -1;
         else if (!strcmp(argv[i], "--no-textes")) nohd2d = 1;
         else if (!strcmp(argv[i], "--no-ciel")) ciel_sync = -1;
         else if (!strcmp(argv[i], "--poke") && i + 1 < argc && npoke < 32) {
@@ -1117,6 +1140,7 @@ int main(int argc, char **argv) {
         }
         else if (!strcmp(argv[i], "--neige")) fx_on |= 1;
         else if (!strcmp(argv[i], "--eclairage")) fx_on |= 2;
+        else if (!strcmp(argv[i], "--vitesse")) fx_on |= 4;
         else if (!strcmp(argv[i], "--interp")) interp_opt = 1;
         else if (!strcmp(argv[i], "--vbench") && i + 1 < argc) vbench = atoi(argv[++i]);     /* test : VBlank par seconde à partir de l'image F */
         else if (!strcmp(argv[i], "--ibench") && i + 1 < argc) { interp_opt = gpu_interp_display = 1; ibench = atoi(argv[++i]); if (ibench < 1) ibench = 1; }     /* test : 2 images interpolées par VBlank */
@@ -1138,9 +1162,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc && nshots < 256) {
             char *s = argv[++i], *c = strchr(s, ':'); if (!c) continue;
             shots[nshots].frame = atoi(s); snprintf(shots[nshots].path, 260, "%s", c + 1); nshots++;
-        } else if (!strcmp(argv[i], "--dump-2d") && i + 1 < argc && nd2 < 64) {      /* outil : éléments 2D texturés + mémoire vidéo */
+        } else if ((!strcmp(argv[i], "--dump-2d") || !strcmp(argv[i], "--dump-3d")) && i + 1 < argc && nd2 < 64) {      /* outil : éléments 2D texturés (+ 3D) + mémoire vidéo */
             char *s = argv[++i], *c = strchr(s, ':'); if (!c) continue;
-            extern int gpu_d2on; gpu_d2on = 1; d2f[nd2].frame = atoi(s); snprintf(d2f[nd2].path, 260, "%s", c + 1); nd2++;
+            extern int gpu_d2on; if (gpu_d2on < 1 + (argv[i - 1][7] == '3')) gpu_d2on = 1 + (argv[i - 1][7] == '3'); d2f[nd2].frame = atoi(s); snprintf(d2f[nd2].path, 260, "%s", c + 1); nd2++;
         } else if (!strcmp(argv[i], "--hasard") && i + 1 < argc) {
             char *s = argv[++i], *c = strchr(s, ':'), *d = strchr(s, '-');
             hz_from = atoi(s); hz_to = d ? atoi(d + 1) : hz_from; if (c) hz_seed = (u32)strtoul(c + 1, 0, 10);
@@ -1239,8 +1263,13 @@ int main(int argc, char **argv) {
     gpu_hdtex = cfg.hdtex;
     if (nohd2d) cfg.hd2d = 0;
     gpu_hd2d = cfg.hd2d;
-    if (headless >= 0) { cfg.snow = fx_on & 1; cfg.light = fx_on >> 1 & 1; }
+    if (headless >= 0) cfg.arbres = 0;
+    if (arbres_opt) cfg.arbres = arbres_opt > 0;
+    { extern int gpu_arbres; gpu_arbres = cfg.arbres; }
+    if (headless >= 0) { cfg.snow = fx_on & 1; cfg.light = fx_on >> 1 & 1; cfg.speed = fx_on >> 2 & 1; }
+    else if (fx_on & 4) cfg.speed = 1;
     fx_snow = cfg.snow; fx_light = cfg.light;
+    fx_speed = cfg.speed; vit_gte_on = fx_speed && gpu_scale > 1;
     if (headless >= 0) cfg.interp = interp_opt;
     if (ciel_sync < 0) ciel_cfg = 0;          /* --no-ciel */
     ciel_on = ciel_cfg; ciel_sync = headless >= 0;
@@ -1278,6 +1307,7 @@ int main(int argc, char **argv) {
             }
         } }
         hl_jb_on = 0;
+        record_close();                                           /* --record arrêté par la fin du test */
 #ifdef _WIN32
         if (mshot) { grab(); menu_shot(mshot, mtab); }
 #endif

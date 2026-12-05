@@ -9,7 +9,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-Settings cfg = { 0, 0, 0, 10, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1 };
+Settings cfg = { 0, 0, 0, 10, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0 };
 int menu_open, menu_tab, menu_cursor, menu_action;
 char menu_auto_status[120];
 char cfg_music_path[700];
@@ -119,10 +119,12 @@ int menu_lines(MenuLine *out) {
         snprintf(out[n].label, 64, "Textes redessinés (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.hd2d ? "oui (vectoriels)" : "non (pixels)");
         snprintf(out[n].label, 64, "Textures (en x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.hdtex ? "lissées (essai)" : "d'origine (pixels)");
         snprintf(out[n].label, 64, "Fonds des courses (x2 à x4)"); snprintf(out[n++].value, 40, "%s", ciel_cfg ? "réalistes" : "d'origine (pixels)");
+        snprintf(out[n].label, 64, "Arbres redessinés (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.arbres ? "oui (sapins, haies)" : "non (pixels)");
         snprintf(out[n].label, 64, "Neige poudreuse (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.snow ? "oui" : "non (texture d'origine)");
         snprintf(out[n].label, 64, "Éclairage réaliste (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.light ? "oui (occlusion, brume)" : "non");
         snprintf(out[n].label, 64, "Images par seconde"); snprintf(out[n++].value, 40, "%s", cfg.interp ? "fluides (interpolées)" : "d'origine (25 en course)");
         snprintf(out[n].label, 64, "Taille de la fenêtre"); snprintf(out[n++].value, 40, "%s", SCALE[cfg.scale]);
+        snprintf(out[n].label, 64, "Sensation de vitesse (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.speed ? "oui (neige au visage)" : "non");
     } else if (menu_tab == NREMIX + 1) {
         snprintf(out[n].label, 64, "Volume"); snprintf(out[n++].value, 40, "%d %%", cfg.volume * 10);
         if (cb2_version != CB2_AUTRE) { snprintf(out[n].label, 64, "Musiques"); snprintf(out[n++].value, 40, "%s", version_music_label()); }
@@ -162,10 +164,12 @@ int menu_input(int k) {           /* renvoie 1 si un réglage d'affichage a chan
             case 6: cfg.hd2d ^= 1; break;
             case 7: cfg.hdtex ^= 1; break;
             case 8: ciel_cfg ^= 1; break;
-            case 9: cfg.snow ^= 1; break;
-            case 10: cfg.light ^= 1; break;
-            case 11: cfg.interp ^= 1; break;
-            case 12: cfg.scale = (cfg.scale + 4 + d) % 4; break;
+            case 9: cfg.arbres ^= 1; break;
+            case 10: cfg.snow ^= 1; break;
+            case 11: cfg.light ^= 1; break;
+            case 12: cfg.interp ^= 1; break;
+            case 13: cfg.scale = (cfg.scale + 4 + d) % 4; break;
+            case 14: cfg.speed ^= 1; break;
             }
             changed = 1;
         } else if (menu_tab == NREMIX + 1) {
@@ -210,6 +214,7 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "musiques_autre_version")) cfg.music = !!v;
         else if (!strcmp(k, "neige_poudreuse")) cfg.snow = !!v;
         else if (!strcmp(k, "eclairage_realiste")) cfg.light = !!v;
+        else if (!strcmp(k, "sensation_vitesse")) cfg.speed = !!v;
         else if (!strcmp(k, "resolution")) cfg.res = v >= 1 && v <= 4 ? v - 1 : 1;
         else if (!strcmp(k, "passer_intro")) cfg.skip_intro = !!v;
         else if (!strcmp(k, "jauge_figures")) cfg.jauge = !!v;
@@ -217,6 +222,7 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "entree_remix_jeu")) cfg.remix_menu = !!v;
         else if (!strcmp(k, "musique_menus_continue")) cfg.menu_cont = !!v;
         else if (!strcmp(k, "qualite_auto")) cfg.autoq = !!v;
+        else if (!strcmp(k, "arbres")) cfg.arbres = !!v;
     }
     fclose(f);
 }
@@ -229,6 +235,8 @@ void settings_save(void) {
     fprintf(f, "neige_poudreuse=%d\neclairage_realiste=%d\n", cfg.snow, cfg.light);
     fprintf(f, "entree_remix_jeu=%d\n", cfg.remix_menu);
     fprintf(f, "musique_menus_continue=%d\nqualite_auto=%d\n", cfg.menu_cont, cfg.autoq);
+    fprintf(f, "arbres=%d\n", cfg.arbres);
+    fprintf(f, "sensation_vitesse=%d\n", cfg.speed);
     regions_ini_save(f);
     fclose(f);
 }
