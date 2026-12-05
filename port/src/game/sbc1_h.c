@@ -25,7 +25,7 @@
 #define SBC1_ANIM_UNDO      0x8008A5D8u   /* sbc1_anim_command_undo (sbc1_f.c) : défait une commande d'animation */
 /* ---- variables de l'overlay ---- */
 #define SBC1_ROUND_BG       0x8008C6E0u   /* 8 octets par manche : couleur de fond r, g, b (GsSortClear) */
-#define SBC1_SETTING        0x8008EA5Cu   /* s32 : nombre de VBlank par image (VSync de fin d'image) */
+#define SBC1_VSYNC_INTERVAL  0x8008EA5Cu   /* s32 : nombre de VBlank par image (VSync de fin d'image) */
 #define SBC1_VIEW           0x8008FD20u   /* s16 : x, y du centre de la vue, puis RECT de découpe (+4) */
 #define SBC1_ROUND_COPY     0x8008FD48u   /* s16 : manche (copie) */
 #define BUF_360             0x80090020u   /* u32 : 18 SPRT (20 octets) des images de l'écran de course */
@@ -60,7 +60,7 @@ static void sbc1_free_hud_bufs(void) {
 /* ================================================================== image */
 
 /* 0x8005D508 : une image de la course : effets du rider, vue du joueur dans la table d'ordre, textures qui
- * défilent (rider suivi = rider affiché), attente de SBC1_SETTING VBlank, échange des tampons, puis fond (couleur de
+ * défilent (rider suivi = rider affiché), attente de SBC1_VSYNC_INTERVAL VBlank, échange des tampons, puis fond (couleur de
  * la manche s'il n'y a pas de décor, sinon un TILE noir) et envoi de la table d'ordre ; sons de l'image */
 static void sbc1_end_frame(u32 rider, u32 shown, u32 follow) {
     SP -= 56;
@@ -68,7 +68,7 @@ static void sbc1_end_frame(u32 rider, u32 shown, u32 follow) {
     wr32(SP + 16, follow);
     s32 view = (s32)CALL4(SBC1_DRAW_PLAYER_VIEW, rd32(SBC1_CUR_OT), 0, rider, shown);
     if (rider == shown) CALL0(SBC1_TEXTURE_SCROLL);
-    CALL1(VSYNC, rd32(SBC1_SETTING));
+    CALL1(VSYNC, rd32(SBC1_VSYNC_INTERVAL));
     CALL1(RESET_GRAPH, 1);
     CALL0(GS_SWAP_DISP_BUFF);
     /* une seule vue (le jeu prévoit une boucle sur les vues de l'écran partagé) */

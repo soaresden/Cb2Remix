@@ -149,6 +149,15 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   le nouveau bord). Les vidéos et les images 24 bits posées telles quelles (écrans « Now Loading ») restent en 4:3 avec
   des bandes noires. Le jeu ne voit rien de tout cela et rien du jeu n'est stocké : le contenu vient de la mémoire
   vidéo du joueur au moment de l'image ;
+- **sous-titres du commentateur** (onglet AFFICHAGE, désactivés par défaut ; `sous_titres_commentateur=1` dans l'ini,
+  `--sous-titres` en test ; `src/soustitres.c`) : quand une voix part sur la voix 17 du SPU (celle du commentateur,
+  `cmdq_add_bank1(0x20000, n)` et la file `sndq_add`), sa phrase s'affiche 2,5 s en bas de l'image, sur un fond
+  semi-transparent, dans la police libre du HUD (Changa One, OFL, intégrée à l'exe par `#embed`), à la taille de la
+  fenêtre (nette en x1 comme en x4). Le son est reconnu à une clé calculée sur lui-même dans la mémoire du SPU (CRC32
+  de ses blocs ADPCM sans les drapeaux) : 198 clés pour 168 phrases distinctes de 45 jeux de sons (Free Style, Compétition,
+  Half Pipe, épreuve TM, classement, podium, menus). La table (clé, numéro, phrase) est une recette : phrases
+  transcrites par Whisper, à relire dans la page de correction, puis reportées par `tools/soustitres.py
+  voix_commentateur.json`. Rien ne change dans le jeu (même `--hash`) ;
 - **sauvegarde rapide** (F5 ; la recharger : Maj+F5 ou F9 ; manette : stick droit enfoncé + LB / + RB ; ou l'onglet
   CONFORT du menu) : l'état complet de la machine émulée (processeur, GTE, RAM, scratchpad, interruptions, DMA,
   timers, mémoire vidéo et GPU, SPU et sa mémoire, lecteur CD avec l'audio XA en cours, MDEC, échange avec la manette)
@@ -427,3 +436,10 @@ l'image 2). `--record F-G:dossier[:LxH]` enregistre les images F à G (`video.rg
 4:3 au milieu ou 16:9 plein cadre selon la scène, images intermédiaires avec `--interp`) et le mixage final du son
 (`audio.wav`) ; `src/record.c`. La vidéo promo du site se monte d'une commande avec `tools/promo.py` (ffmpeg : séquences
 scriptées, cartons, comparaison avant / après, logo final).
+
+## Remerciements
+
+Merci à CorrieDivitt pour les symboles et les notes de la version US (SCUS-94358) publiés avec son recompilateur
+[Cool-Boarders-2-recomp](https://github.com/CorrieDivitt/Cool-Boarders-2-recomp) (licence PolyForm Noncommercial
+1.0.0). Il nous a autorisés à reprendre son travail ; seuls des noms et des adresses en ont été repris (portés vers le
+PAL, aucune ligne de son code), signalés par « nom : CorrieDivitt ». Correspondance et désaccords : [docs/symboles_us_corrie.md](../docs/symboles_us_corrie.md).

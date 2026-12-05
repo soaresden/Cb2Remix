@@ -8,7 +8,8 @@ par `func_80018EB4`. Les 26 premiers octets de données (à 0x220) sont une copi
 
 | Adresse (PAL) | Contenu |
 |---|---|
-| 0x8005743E | pistes ouvertes au Free Style (3 après le podium en Compétition, 10 après le podium en Mirror) |
+| 0x8005743C | pistes ouvertes au Free Style (3 au départ, 10 après un podium en Compétition) |
+| 0x8005743E | pistes ouvertes au Free Style en Mirror (3 après ce podium, 10 après un podium en Compétition Mirror) |
 | 0x80057440 | riders : 0x0F au départ ; 0x10 Boss, 0x20 Gray, 0x40 Snowman |
 | 0x80057442 | planches SPECIAL (bits 0, 1, 2) |
 | 0x80057444 | mode Mirror débloqué |

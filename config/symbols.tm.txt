@@ -8,3 +8,9 @@ tm_entry = 0x8005AEAC; // type:func
 tm_playerAirControl = 0x80065384; // type:func
 // prépare les riders de la course : pointeur vers les paramètres du rider (remplacé par les valeurs MAX dans le Remix)
 tm_initRacers = 0x8006399C; // type:func
+
+// --- noms de CorrieDivitt (Cool-Boarders-2-recomp, version US SCUS-94358), adresses PAL : docs/symboles_us_corrie.md
+tm_endFrame = 0x8005D5D0; // type:func
+tm_setVsyncInterval = 0x8005BC24; // type:func
+tm_vsyncInterval = 0x8009B958; // type:s32
+tm_riders = 0x8009DD60; // type:u32

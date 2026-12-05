@@ -43,9 +43,10 @@
 #define P_DESIGN(i)     (0x80057410u + 10u * (i))   /* s16 : modèle de la planche : type * 6 + déco, 18 + type cachée */
 #define BOARDS_UNLOCKED 0x80057442u   /* u16 : bit t = planche cachée du type t débloquée */
 #define SEL_ITEM        0x8005741Cu   /* s16 : élément choisi sur l'écran de choix (image MS_ITEM_TIM) */
-#define ITEMS_FLAG      0x8005742Eu   /* s16 : non nul : le nombre d'éléments des modes 2 à 4 est ITEMS_N_B */
-#define ITEMS_N_A       0x8005743Cu   /* u16 : nombre d'éléments débloqués (modes 2 à 4) */
-#define ITEMS_N_B       0x8005743Eu   /* u16 : idem, l'autre cas */
+#define ITEMS_FLAG      0x8005742Eu   /* s16 : non nul (Mirror) : le nombre d'éléments des modes 2 à 4 est
+                                         * G_FREE_COURSES_MIRROR */
+#define G_FREE_COURSES  0x8005743Cu   /* u16 : pistes ouvertes au Free Style (modes 2 à 4) ; nom : CorrieDivitt */
+#define G_FREE_COURSES_MIRROR 0x8005743Eu /* u16 : idem en Mirror ; nom : CorrieDivitt (recomp US) */
 
 /* --- variables de l'overlay */
 #define MS_ITEM_TIM     0x8007C560u  /* u32[10] : images TIM des éléments du choix */
@@ -363,7 +364,7 @@ static void main_sel_init_items(u32 arc) {
     case 2: case 3: case 4:           /* jusqu'à dix éléments, selon ce qui est débloqué */
         for (u32 k = 0; k < 10; k++) wr32(tmd + 4 * k, arc_entry(arc, 8 + 2 * k));
         for (u32 k = 0; k < 10; k++) wr32(MS_ITEM_TIM + 4 * k, arc_entry(arc, 9 + 2 * k));
-        wr16(MS_ITEM_COUNT, rds16(ITEMS_FLAG) ? rd16(ITEMS_N_B) : rd16(ITEMS_N_A));
+        wr16(MS_ITEM_COUNT, rds16(ITEMS_FLAG) ? rd16(G_FREE_COURSES_MIRROR) : rd16(G_FREE_COURSES));
         wr16(MS_ITEM_FIRST, 0);
         break;
     case 5:                           /* trois éléments, numéros 10 à 12 */

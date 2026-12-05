@@ -157,7 +157,7 @@ def mot_remix(noto, size=330, angle=8):
     out[sh_] = [20, 10, 30, 200]; out[o1] = [70, 20, 10, 255]; out[m, :3] = fill[m].astype(np.uint8); out[m, 3] = 255
     return Image.fromarray(out, 'RGBA').rotate(angle, resample=Image.BICUBIC, expand=True)
 
-def logo_png(path, noto):
+def logo_png(path, noto, ligne='décompilation, portage PC natif, mods'):
     im = fond().convert('RGBA'); d = ImageDraw.Draw(im)
     f0 = font('ArchivoBlack-Regular.ttf', 72)
     texte_ombre(d, (W / 2, 250), 'COOL BOARDERS 2', f0, (244, 251, 255), sw=5, anchor='mm')
@@ -166,7 +166,7 @@ def logo_png(path, noto):
     f1 = font('CaveatBrush-Regular.ttf', 110)
     texte_ombre(d, (W / 2 + 40, 820), 'by Soaresden', f1, (244, 251, 255), sw=4, anchor='mm')
     f2 = font('Tinos-Bold.ttf', 40)
-    texte_ombre(d, (W / 2, 960), 'soaresden.github.io/Cb2Remix  ·  décompilation, portage PC natif, mods', f2, (157, 179, 204), sw=2, anchor='mm')
+    texte_ombre(d, (W / 2, 960), 'soaresden.github.io/Cb2Remix  ·  ' + ligne, f2, (157, 179, 204), sw=2, anchor='mm')
     im.save(path)
 
 # ------------------------------------------------------------------ enregistrement

@@ -8,3 +8,12 @@ vs_entry = 0x8005AEAC; // type:func
 vs_playerAirControl = 0x80066618; // type:func
 // prépare les riders de la course : pointeur vers les paramètres du rider (remplacé par les valeurs MAX dans le Remix)
 vs_initRacers = 0x80064B6C; // type:func
+
+// --- noms de CorrieDivitt (Cool-Boarders-2-recomp, version US SCUS-94358), adresses PAL : docs/symboles_us_corrie.md
+// une image de la course : VSync(vs_vsyncInterval), échange des tampons, envoi de la table d'ordre
+vs_endFrame = 0x8005DC14; // type:func
+// pose l'intervalle de VSync (2 ; ni négatif ni 1)
+vs_setVsyncInterval = 0x8005BDF0; // type:func
+vs_vsyncInterval = 0x8009DAC8; // type:s32
+// pointeurs des deux riders
+vs_riders = 0x800A3668; // type:u32
