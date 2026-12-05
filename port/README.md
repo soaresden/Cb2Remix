@@ -154,7 +154,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   `cmdq_add_bank1(0x20000, n)` et la file `sndq_add`), sa phrase s'affiche 2,5 s en bas de l'image, sur un fond
   semi-transparent, dans la police libre du HUD (Changa One, OFL, intégrée à l'exe par `#embed`), à la taille de la
   fenêtre (nette en x1 comme en x4). Le son est reconnu à une clé calculée sur lui-même dans la mémoire du SPU (CRC32
-  de ses blocs ADPCM sans les drapeaux) : 216 clés pour 186 sons distincts de 45 jeux de sons (Free Style, Compétition,
+  de ses blocs ADPCM sans les drapeaux) : 198 clés pour 168 phrases distinctes de 45 jeux de sons (Free Style, Compétition,
   Half Pipe, épreuve TM, classement, podium, menus). La table (clé, numéro, phrase) est une recette : phrases
   transcrites par Whisper, à relire dans la page de correction, puis reportées par `tools/soustitres.py
   voix_commentateur.json`. Rien ne change dans le jeu (même `--hash`) ;
