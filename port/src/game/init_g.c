@@ -11,16 +11,16 @@
 #define G_MODE           0x80057420u   /* u32 : mode de jeu */
 #define G_7424           0x80057424u   /* s16 */
 #define G_HIDDEN_OUTFIT  0x8005742Au   /* s16 : tenue cachée débloquée */
-#define G_742C           0x8005742Cu   /* s16 : option secrète (L1) */
+#define G_HARD           0x8005742Cu   /* s16 : mode Hard en cours (L1) ; nom : CorrieDivitt (recomp US) */
 #define G_MIRROR         0x8005742Eu   /* s16 : pistes en miroir */
 #define G_SQUARE_SECRET  0x80057430u   /* s16 : code « carré x4 » */
-#define G_7432           0x80057432u   /* s16 : 9 par défaut */
-#define G_743C           0x8005743Cu   /* s16 : 3 par défaut */
-#define G_7440           0x80057440u   /* s16 : 15 par défaut */
+#define G_COMP_ROUNDS    0x80057432u   /* s16 : manches de la Compétition (9, 10 en Hard) ; nom : CorrieDivitt */
+#define G_FREE_COURSES   0x8005743Cu   /* s16 : pistes du Free Style (3, puis 10) ; nom : CorrieDivitt */
+#define G_RIDERS_UNLOCKED 0x80057440u  /* s16 : masque des riders (15 au départ) ; nom : CorrieDivitt */
 #define G_UNLOCK_MIRROR  0x80057444u   /* s16 : mode miroir débloqué */
-#define G_UNLOCK_742C    0x80057446u   /* s16 : option de G_742C débloquée */
-#define G_7452           0x80057452u   /* s16 : -1 = pas de modèle 23 */
-#define G_7454           0x80057454u   /* s16 : -1 par défaut */
+#define G_UNLOCK_HARD    0x80057446u   /* s16 : mode Hard débloqué ; nom : CorrieDivitt (recomp US) */
+#define G_EDIT_BOARD     0x80057452u   /* s16 : planche de l'éditeur (modèle 23), -1 = aucune ; nom : CorrieDivitt */
+#define G_EDIT_BOARD2    0x80057454u   /* s16 : 2e choix de l'éditeur, -1 = aucun ; nom : CorrieDivitt */
 #define G_ROUND          0x80057458u   /* u32 : manche de la Compétition */
 
 /* --- 8 fiches de 168 octets (exe) : +0 s16, +2 s16, +4 s16, +6 quatre noms de 34 octets, +142 s16, +144 u32,
@@ -98,12 +98,12 @@ static void init_reset_game_data(void) {
     }
 
     wr16(G_7424, 0);
-    wr16(G_7432, 9); wr16(G_743C, 3); wr16(G_7440, 15);
+    wr16(G_COMP_ROUNDS, 9); wr16(G_FREE_COURSES, 3); wr16(G_RIDERS_UNLOCKED, 15);
     for (u32 a = 0x80057426u; a <= 0x80057430u; a += 2) wr16(a, 0);   /* 7426..7430 */
     fill8(0x80057434u, 0, 4);
     wr16(0x80057438u, 0); wr16(0x8005743Au, 0); wr16(0x8005743Eu, 0);
     for (u32 a = 0x80057442u; a <= 0x80057450u; a += 2) wr16(a, 0);   /* 7442..7450 */
-    wr16(G_7452, 0xFFFF); wr16(G_7454, 0xFFFF);
+    wr16(G_EDIT_BOARD, 0xFFFF); wr16(G_EDIT_BOARD2, 0xFFFF);
     wr32(G_ROUND, 0); wr32(0x8005745Cu, 0); wr32(0x80057460u, 0);
 
     for (u32 k = 0; k < SLOT_COUNT; k++) {

@@ -59,7 +59,7 @@
 #define HP_RIDER_SETUP      0x80063FB8u   /* hp_rider_setup (ce fichier) */
 #define HP_INIT_RACERS      0x80063A70u   /* hp_initRacers : joueur (données, numéro, personnage, tenue…) */
 #define HP_COUNTER_FN       0x8005BB8Cu   /* hp_counter (hp_de_sbc1_a.c) */
-#define HP_SET_SETTING_FN   0x8005BC2Cu   /* hp_set_setting (hp_de_sbc1_a.c) */
+#define HP_SET_VSYNC_INTERVAL_FN  0x8005BC2Cu   /* hp_set_vsync_interval (hp_de_sbc1_a.c) */
 #define HP_SET_VIEWS        0x8005BDFCu   /* hp_set_views (hp_de_sbc1_a.c) */
 #define HP_OT_INIT          0x80063560u   /* prépare un GsOT (ot, tableau, précision 11) (hp_ringInit, hp_de_sbc1_b.c) */
 #define HP_RESET_RECORD     0x800632D0u   /* hp_resetRecord (hp_de_sbc1_b.c) */
@@ -153,7 +153,7 @@
 #define HP_RIDER_SCALE      0x80099860u   /* u32[] : échelle du modèle de chaque rider (4096 = 1) */
 #define HP_MODE             0x80099864u   /* s32 : sous-mode de la course (6 ou 7 : effet supplémentaire) */
 #define HP_RACE_STATE       0x80099868u   /* s32 : état de la course (5 : course finie) */
-#define HP_SETTING          0x80099870u   /* s32 : nombre de VBlank par image (VSync de fin d'image) */
+#define HP_VSYNC_INTERVAL  0x80099870u   /* s32 : nombre de VBlank par image (VSync de fin d'image) */
 #define HP_VIEW             0x8009AB34u   /* s16 : x, y du centre de la vue, puis RECT de découpe (+4) */
 #define HP_SHOW_FX_D        0x8009AB50u   /* s16 : effet B694 affiché */
 #define HP_TRACK_COPY16     0x8009AB5Cu   /* s16 : piste (copie, sert à la couleur du fond) */
@@ -939,7 +939,7 @@ static u32 hp_draw_player_view(u32 ot, u32 idx, u32 a2, u32 a3) {
 }
 
 /* 0x8005D4B4 : une image de la course : effets du rider, vue du joueur dans la table d'ordre, textures qui
- * défilent (rider suivi = rider affiché), attente de HP_SETTING VBlank (2 en mode 3 quand le rider est au sol),
+ * défilent (rider suivi = rider affiché), attente de HP_VSYNC_INTERVAL VBlank (2 en mode 3 quand le rider est au sol),
  * échange des tampons, puis fond (couleur de la manche s'il n'y a pas de décor, sinon un TILE) et envoi de la
  * table d'ordre ; sons de l'image */
 static void hp_end_frame(u32 rider, u32 shown, u32 follow) {
@@ -949,8 +949,8 @@ static void hp_end_frame(u32 rider, u32 shown, u32 follow) {
     s32 view = (s32)CALL4(HP_DRAW_PLAYER_VIEW, rd32(HP_CUR_OT), 0, rider, shown);
     wr32(SP + 24, (u32)view);
     if (rider == shown) CALL0(HP_TEXTURE_SCROLL);
-    if (shown == 3 && rds16(rd32(HP_RIDERS) + R_STATE) == 0) wr32(HP_SETTING, 2);
-    CALL1(VSYNC, rd32(HP_SETTING));
+    if (shown == 3 && rds16(rd32(HP_RIDERS) + R_STATE) == 0) wr32(HP_VSYNC_INTERVAL, 2);
+    CALL1(VSYNC, rd32(HP_VSYNC_INTERVAL));
     CALL1(RESET_GRAPH, 1);
     CALL0(GS_SWAP_DISP_BUFF);
     /* une seule vue (le jeu prévoit une boucle sur les vues de l'écran partagé) */
@@ -1258,7 +1258,7 @@ static void hp_init_race(s32 kind, u32 a1, u32 fx_d, u32 snow) {
     wr32(HP_RACE_STATE, 0);
     CALL2(HP_COUNTER_FN, 0, 0);
     wr32(HP_RACE_FLAG_986C, 0);
-    CALL1(HP_SET_SETTING_FN, 2);
+    CALL1(HP_SET_VSYNC_INTERVAL_FN, 2);
     wr32(HP_SCRATCH_IDX, 0);
     for (int i = 0; i < 1; i++) {
         CALL3(HP_OT_INIT, HP_GS_OT + 40 * i, rd32(HP_OT_TAGS + 8 * i), 11);

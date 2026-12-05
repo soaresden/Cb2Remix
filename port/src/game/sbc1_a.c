@@ -46,7 +46,7 @@
 #define SBC1_INIT_CAMERA         0x80060054u
 #define SBC1_ATTACH_CAMERA       0x8005F7BCu
 #define SBC1_COUNTER_FN          0x8005BB54u
-#define SBC1_SET_SETTING         0x8005BBF4u
+#define SBC1_SET_VSYNC_INTERVAL  0x8005BBF4u
 #define SBC1_SET_VIEWS           0x8005BDC4u
 #define SBC1_INIT_RIDER          0x8005F3A4u
 
@@ -58,7 +58,7 @@
 #define SBC1_FX_PARAM       0x8008C904u   /* s16 : paramètre des effets (passé à plusieurs routines de tri) */
 #define SBC1_COUNTER        0x8008C7A0u   /* u32 : compteur (posé ou augmenté sans débordement) */
 #define SBC1_MODE           0x8008EA50u   /* s32 : sous-mode de la course (6 ou 7 : effet supplémentaire) */
-#define SBC1_SETTING        0x8008EA5Cu   /* s32 : réglage posé par sbc1_set_setting (ni négatif ni 1) */
+#define SBC1_VSYNC_INTERVAL  0x8008EA5Cu   /* s32 : VBlank par image (sbc1_set_vsync_interval) ; nom : CorrieDivitt */
 #define SBC1_FX_TABLE       0x8008AA88u   /* 4 x { s16 type, s16 numéro } : effets à afficher */
 #define SBC1_GS_OT          0x8008FCF0u   /* 2 x GsOT (20 octets) : tables d'ordre des deux tampons */
 #define SBC1_PACKET_AREA    0x8008FD2Cu   /* 2 x u32 : zones des primitives des deux tampons */
@@ -187,9 +187,10 @@ static u32 sbc1_counter(u32 v, u32 mode) {
     return rd32(SBC1_COUNTER);
 }
 
-/* 0x8005BBF4 : pose le réglage (les valeurs négatives et 1 sont ignorées) */
-static void sbc1_set_setting(s32 v) {
-    if (v >= 0 && v != 1) wr32(SBC1_SETTING, (u32)v);
+/* 0x8005BBF4 : pose l'intervalle de VSync des images de la course (2 : 25 images/s en PAL, 30 en NTSC ; les
+ * valeurs négatives et 1 sont ignorées) ; nom : CorrieDivitt (recomp US) */
+static void sbc1_set_vsync_interval(s32 v) {
+    if (v >= 0 && v != 1) wr32(SBC1_VSYNC_INTERVAL, (u32)v);
 }
 
 /* 0x8005E93C : vide la liste des objets d'un décor (attribut de chaque objet, compteurs +392 et +3160) */
@@ -1063,7 +1064,7 @@ static void sbc1_init_race(s32 kind, u32 a1, u32 fx_d, u32 snow) {
     s32 me = rds16(rd32(SBC1_COURSE));
     CALL2(SBC1_COUNTER_FN, 0, 0);
     wr32(SBC1_RACE_FLAG58, (u32)-1);
-    CALL1(SBC1_SET_SETTING, 2);
+    CALL1(SBC1_SET_VSYNC_INTERVAL, 2);
     wr32(SBC1_SCRATCH_IDX, 0);
     for (int i = 0; i < 1; i++) {
         CALL3(SBC1_OT_INIT, SBC1_GS_OT + 40 * i, rd32(SBC1_OT_TAGS + 8 * i), 11);
@@ -1120,7 +1121,7 @@ static void sbc1_init_race(s32 kind, u32 a1, u32 fx_d, u32 snow) {
 
 static void sbc1_begin_frame_(void) { FRAME(40, sbc1_begin_frame()); }
 static void sbc1_counter_(void)           { V0 = sbc1_counter(A0, A1); }
-static void sbc1_set_setting_(void)       { sbc1_set_setting((s32)A0); }
+static void sbc1_set_vsync_interval_(void) { sbc1_set_vsync_interval((s32)A0); }
 static void sbc1_reset_objects_(void)     { sbc1_reset_objects(A0); }
 static void sbc1_draw_objects_(void)      { sbc1_draw_objects(A0, A1); }
 static void sbc1_fx_valid_(void)          { V0 = (u32)sbc1_fx_valid((s32)A0, A1); }
@@ -1155,7 +1156,7 @@ static void sbc1_init_race_(void)         { sbc1_init_race((s32)A0, A1, A2, A3);
 const GameFn game_sbc1_a[] = {
     { 0x8005BABC, 38, 0xE9E00DE6, sbc1_begin_frame_,        "sbc1_begin_frame",        0,      160 },
     { 0x8005BB54, 22, 0x85BB9A06, sbc1_counter_,            "sbc1_counter",            OUT_V0, 10 },
-    { 0x8005BBF4,  8, 0x7B604A6C, sbc1_set_setting_,        "sbc1_set_setting",        0,      8 },
+    { 0x8005BBF4,  8, 0x7B604A6C, sbc1_set_vsync_interval_, "sbc1_set_vsync_interval", 0, 8 },
     { 0x8005E93C, 16, 0x656E2B69, sbc1_reset_objects_,      "sbc1_reset_objects",      0,      154 },
     { 0x8005E448, 84, 0x7A51F0C8, sbc1_draw_objects_,       "sbc1_draw_objects",       0,      22973 },
     { 0x8005DB88, 41, 0x65BF80F7, sbc1_fx_valid_,           "sbc1_fx_valid",           OUT_V0, 16 },

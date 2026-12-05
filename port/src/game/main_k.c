@@ -410,7 +410,7 @@ static void stream_cd_ready(u32 intr) {
                                           * +6 ?, +8 modèle ; puis +20 s16 piste, +24 u32 GAME_MODE */
 #define GAME_MODE          0x80057420u   /* u32 : mode de jeu (0 Compétition…) */
 #define G_HIDDEN_OUTFIT    0x8005742Au   /* s16 : tenue cachée débloquée (fichiers des tenues de 2 et 3) */
-#define G_742C             0x8005742Cu   /* s16 : option secrète (L1) : autre barème de qualification */
+#define G_HARD             0x8005742Cu   /* s16 : mode Hard (L1) : autre barème de qualification ; nom : CorrieDivitt */
 #define G_ROUND            0x80057458u   /* u32 : manche de la Compétition */
 #define G_745C             0x8005745Cu   /* u32 : remis à 0 au début d'une Compétition */
 #define FINAL_PLACE        0x80057460u   /* u32 : place finale (7 au début) */
@@ -425,7 +425,7 @@ static void stream_cd_ready(u32 intr) {
 #define POINTS_BY_PLACE    0x80010CD4u   /* s16[8] : points gagnés selon la place */
 #define RIDER_FILES_A      0x80011158u   /* s32[7] : fichier de base de chaque rider */
 #define RIDER_SFX_BASE     0x80010CE4u   /* s16[] : groupe de fichiers de voix de chaque rider */
-#define QUALIF_POINTS      0x80048060u   /* s16[2][10] : points à avoir à chaque manche (2e ligne : option G_742C) */
+#define QUALIF_POINTS      0x80048060u   /* s16[2][10] : points à avoir à chaque manche (2e ligne : option G_HARD) */
 /* état de la Compétition pour l'écran des résultats */
 #define COMP_ROUND         0x800583D0u   /* u32 : manche */
 #define COMP_PLAYER_MODE   0x800583D4u   /* u32 : 0 en Compétition, 1 sinon */
@@ -491,7 +491,7 @@ static u32 race_setup(u32 r, u32 side) {
     u32 round16 = rd16(G_ROUND);
     wr32(r + 4, 4);
     u32 mode = rd32(GAME_MODE);
-    u32 secret = rds16(G_742C) != 0;
+    u32 secret = rds16(G_HARD) != 0;
     switch (mode) {
     case 0: {                                                 /* Compétition */
         wr32(G_745C, 0);

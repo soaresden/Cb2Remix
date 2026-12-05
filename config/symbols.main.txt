@@ -149,13 +149,17 @@ g_jacket = 0x8005740C; // type:s16
 // tenue alternative (cachée)
 g_hiddenOutfit = 0x8005742A; // type:s16
 g_mirror = 0x8005742E; // type:s16
-g_unlock_8005743E = 0x8005743E; // type:s16
-g_unlock_80057440 = 0x80057440; // type:s16
+// noms des variables de progression : CorrieDivitt (recomp US), voir docs/symboles_us_corrie.md
+g_freeCoursesMirror = 0x8005743E; // type:s16
+// riders : bits 0-3 de départ, 4 Boss, 5 Gray, 6 Snowman
+g_ridersUnlocked = 0x80057440; // type:s16
 g_unlockSpecialBoards = 0x80057442; // type:s16
-g_unlock_80057444 = 0x80057444; // type:s16
-g_unlock_80057446 = 0x80057446; // type:s16
-g_unlock_8005744A = 0x8005744A; // type:s16
-g_unlock_8005744C = 0x8005744C; // type:s16
+g_unlockMirror = 0x80057444; // type:s16
+g_unlockHard = 0x80057446; // type:s16
+// trophées du Free Style (bit = piste) : temps, figures, total
+g_trophiesTime = 0x80057448; // type:s16
+g_trophiesTricks = 0x8005744A; // type:s16
+g_trophiesTotal = 0x8005744C; // type:s16
 // entrées de 8 octets : MSF BCD + taille ; le jeu charge par index
 g_fileTable = 0x800583E8;
 
@@ -166,3 +170,23 @@ ReadPads = 0x8001B51C; // type:func
 LoadRaceRiders = 0x8001CD40; // type:func
 // envoie une image en VRAM (a0 = description, largeur en +0x10) ; nom probable
 UploadImage = 0x8001F0B4; // type:func
+
+// --- noms de CorrieDivitt (Cool-Boarders-2-recomp, version US SCUS-94358), adresses PAL : docs/symboles_us_corrie.md
+// démarrage de la machine (interruptions, CdInit, carte mémoire, manettes)
+SystemInit = 0x800122CC; // type:func
+// InitCARD, StartCARD, _bu_init
+MemCardInit = 0x800179B4; // type:func
+// bloc de progression 0x80057434..0x8005744D, réglages et records -> tampon de la sauvegarde
+SavePack = 0x80018EB4; // type:func
+// vérifie le tampon lu (taille 0x998, somme) et le recopie dans la progression
+SaveUnpack = 0x80019348; // type:func
+// libetc
+VSync = 0x8003BE30; // type:func
+g_gameMode = 0x80057420; // type:u32
+g_hard = 0x8005742C; // type:s16
+// manches de la Compétition : 9, 10 en Hard (probable)
+g_compRounds = 0x80057432; // type:s16
+g_freeCourses = 0x8005743C; // type:s16
+// planche de l'éditeur choisie (-1 = aucune)
+g_editBoard = 0x80057452; // type:s16
+g_editBoard2 = 0x80057454; // type:s16

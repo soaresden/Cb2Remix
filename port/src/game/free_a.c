@@ -38,7 +38,7 @@
 #define FREE_RIDER_MATRIX      0x80094AFCu   /* matrice du rider tirée de ses angles (+472) */
 #define FREE_DRAW_RIDER_PARTS  0x8006BD10u   /* trie les morceaux du rider (ot, rider, décalage) */
 #define FREE_COUNTER_FN     0x8005BD64u   /* sbc1_counter */
-#define FREE_SET_SETTING    0x8005BE04u   /* sbc1_set_setting */
+#define FREE_SET_VSYNC_INTERVAL  0x8005BE04u   /* sbc1_set_vsync_interval */
 #define FREE_SET_VIEWS      0x8005BFD4u   /* sbc1_set_views */
 #define FREE_INIT_RIDER     0x8005F9C8u   /* sbc1_init_rider */
 #define FREE_OT_INIT        0x80063EA8u   /* prépare un GsOT (ot, tableau, précision 11 = 2048 entrées) */
@@ -606,7 +606,7 @@ static void free_init_race(s32 kind, u32 a1, u32 fx_d, u32 snow) {
     wr32(FREE_RACE_STATE, 0);
     CALL2(FREE_COUNTER_FN, 0, 0);
     wr32(FREE_RACE_FLAG, 0);
-    CALL1(FREE_SET_SETTING, 2);
+    CALL1(FREE_SET_VSYNC_INTERVAL, 2);
     wr32(FREE_SCRATCH_IDX, 0);
     for (int i = 0; i < 1; i++) {
         CALL3(FREE_OT_INIT, FREE_GS_OT + 40 * i, rd32(FREE_OT_TAGS + 8 * i), 11);

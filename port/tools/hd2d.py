@@ -31,6 +31,9 @@ FONTS = {'changa': 'ChangaOne-Italic.ttf', 'marker': 'PermanentMarker-Regular.tt
          'comicrelief': 'ComicRelief.ttf', 'kalam': 'Kalam-Bold.ttf', 'passion': 'PassionOne-Bold.ttf',
          'londrina': 'LondrinaSolid-Black.ttf'}
 SEUIL = 0.45                                    # recouvrement (IoU) minimal du remplissage : en dessous, rejeté
+# seuils propres à un glyphe (famille, texte) : le L de la petite police a le pied en biais (aucune police libre ne le
+# dessine ainsi) et le 7 une barre ondulée ; ils restaient en pixels (liste des planches : SPECIAL, FREE STYLE, ALPINE)
+SEUILS = {('petite', 'L'): 0.40, ('petite', '7'): 0.40}
 VERSION_MESURE = 3                              # à monter quand fit() change (invalide le cache)
 
 # Familles d'écriture : nom -> polices permises (plusieurs quand le jeu mélange deux dessins dans une même planche :
@@ -1055,7 +1058,7 @@ def main():
         for h, t in found.items():
             if (h, r[7], r[8]) in seen: continue
             R = mesure(fonts, text, fk, t, h, cache, fam in PLEIN)
-            if not R or R['score'] < SEUIL:
+            if not R or R['score'] < SEUILS.get((fam, nom), SEUIL):
                 print('  rejeté %-14s %08x %s' % (nom, h, R and round(R['score'], 2))); continue
             seen.add((h, r[7], r[8]))
             for L in R.get('layers', [R]): L.update(text=R['text'], font=R['font'], w=r[7], h=r[8], sum=h, fam=fam, cx=r[3], cy=r[4], calque='layers' in R)

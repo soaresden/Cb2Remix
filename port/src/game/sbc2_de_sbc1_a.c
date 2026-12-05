@@ -28,7 +28,7 @@
 #define SBC2_SCRATCH_IDX    0x8008EC0Cu   /* s32 : indice d'un mot du scratchpad passé au tri des sprites */
 #define SBC2_FX_PARAM       0x8008F2E4u   /* s16 : paramètre des effets (passé à plusieurs routines de tri) */
 #define SBC2_COUNTER        0x8008F180u   /* u32 : compteur (posé ou augmenté sans débordement) */
-#define SBC2_SETTING        0x80091458u   /* s32 : réglage posé par sbc2_set_setting (ni négatif ni 1) */
+#define SBC2_VSYNC_INTERVAL  0x80091458u   /* s32 : VBlank par image (sbc2_set_vsync_interval) ; nom : CorrieDivitt */
 #define SBC2_FX_TABLE       0x8008D224u   /* 4 x { s16 type, s16 numéro } : effets à afficher */
 #define SBC2_GS_OT          0x8009A8ACu   /* 2 x GsOT (20 octets) : tables d'ordre des deux tampons */
 #define SBC2_PACKET_AREA    0x8009A8E8u   /* 2 x u32 : zones des primitives des deux tampons */
@@ -70,9 +70,10 @@ static u32 sbc2_counter(u32 v, u32 mode) {
     return rd32(SBC2_COUNTER);
 }
 
-/* 0x8005BEB4 : pose le réglage (les valeurs négatives et 1 sont ignorées) */
-static void sbc2_set_setting(s32 v) {
-    if (v >= 0 && v != 1) wr32(SBC2_SETTING, (u32)v);
+/* 0x8005BEB4 : pose l'intervalle de VSync des images de la course (2 : 25 images/s en PAL, 30 en NTSC ; les
+ * valeurs négatives et 1 sont ignorées) ; nom : CorrieDivitt (recomp US) */
+static void sbc2_set_vsync_interval(s32 v) {
+    if (v >= 0 && v != 1) wr32(SBC2_VSYNC_INTERVAL, (u32)v);
 }
 
 /* 0x8005E2B0 : 0 si l'effet (type, numéro) existe sur cette piste, -1 sinon */
@@ -233,7 +234,7 @@ static s32 sbc2_camera_filter(u32 c, s32 target, s32 cur) {
 
 static void sbc2_begin_frame_(void) { FRAME(40, sbc2_begin_frame()); }
 static void sbc2_counter_(void)           { V0 = sbc2_counter(A0, A1); }
-static void sbc2_set_setting_(void)       { sbc2_set_setting((s32)A0); }
+static void sbc2_set_vsync_interval_(void) { sbc2_set_vsync_interval((s32)A0); }
 static void sbc2_fx_valid_(void)          { V0 = (u32)sbc2_fx_valid((s32)A0, A1); }
 static void sbc2_draw_fx_(void) { FRAME(40, sbc2_draw_fx(A0, A1, (s32)A2, (s32)A3)); }
 static void sbc2_same_side_(void)         { V0 = (u32)sbc2_same_side(A0, A1, A2); }
@@ -247,7 +248,7 @@ static void sbc2_camera_filter_(void)     { V0 = (u32)sbc2_camera_filter(A0, (s3
 const GameFn game_sbc2_de_sbc1_a[] = {
     { 0x8005BD7C, 38, 0x9F11451D, sbc2_begin_frame_,        "sbc2_begin_frame",        0,      160 },
     { 0x8005BE14, 22, 0x01A99548, sbc2_counter_,            "sbc2_counter",            OUT_V0, 10 },
-    { 0x8005BEB4,  8, 0xA3D33D79, sbc2_set_setting_,        "sbc2_set_setting",        0,      8 },
+    { 0x8005BEB4,  8, 0xA3D33D79, sbc2_set_vsync_interval_, "sbc2_set_vsync_interval", 0, 8 },
     { 0x8005C084, 125, 0xA148A856, sbc2_set_views_,        "sbc2_set_views",          0,      31 },
     { 0x8005E2B0, 41, 0xBB8E52C1, sbc2_fx_valid_,           "sbc2_fx_valid",           OUT_V0, 15 },
     { 0x8005ED54, 78, 0x31628BE7, sbc2_draw_fx_,            "sbc2_draw_fx",            0,      63 },

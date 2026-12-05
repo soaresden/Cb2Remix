@@ -8,3 +8,9 @@ comb_entry = 0x8005AEAC; // type:func
 comb_playerAirControl = 0x80066314; // type:func
 // prépare les riders de la course : pointeur vers les paramètres du rider (remplacé par les valeurs MAX dans le Remix)
 comb_initRacers = 0x800648EC; // type:func
+
+// --- noms de CorrieDivitt (Cool-Boarders-2-recomp, version US SCUS-94358), adresses PAL : docs/symboles_us_corrie.md
+comb_endFrame = 0x8005DAB8; // type:func
+comb_setVsyncInterval = 0x8005BD48; // type:func
+comb_vsyncInterval = 0x800A039C; // type:s32
+comb_riders = 0x800A5EF8; // type:u32

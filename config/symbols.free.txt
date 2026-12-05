@@ -8,3 +8,7 @@ free_entry = 0x8005AEAC; // type:func
 free_playerAirControl = 0x800671A8; // type:func
 // prépare les riders de la course : pointeur vers les paramètres du rider (remplacé par les valeurs MAX dans le Remix)
 free_initRacers = 0x800643B8; // type:func
+
+// --- noms de CorrieDivitt (Cool-Boarders-2-recomp, version US SCUS-94358), adresses PAL : docs/symboles_us_corrie.md
+// classement d'une descente, trophées 0x80057448.., planches SPECIAL et Snowman
+free_checkRecords = 0x80089F1C; // type:func
