@@ -41,7 +41,7 @@
 #include <windows.h>
 #endif
 
-int large_on = 0, large_ecart = 1;   /* coupé par défaut tant que les pavés se voient sur certains fonds */
+int large_on = 1, large_ecart = 1;   /* réglage : écrans 2D recomposés en 16:9 (défaut), sinon bandes noires */
 
 #define SENT 0x7c1f                   /* pixel pas encore dessiné (magenta pur : rarissime dans le jeu, et seulement
                                        * remplacé par la synthèse ou par son voisin) */
