@@ -711,7 +711,17 @@ static void wl_open(const char *dir, const char *disc) {
     CreateThread(0, 0, wl_watch, 0, 0, 0);
 }
 
+/* quitter (croix de la fenêtre, Alt+F4) : tout de suite, d'où qu'on soit. La boucle de main() ne reprend pas la main
+ * tant qu'une fonction lisible du jeu tourne dans sa propre boucle d'attente (game_vblank_hook) : attendre son retour
+ * pouvait durer toujours (écran titre, menus) et la fenêtre ne se fermait pas. */
+static void quit_now(void) {
+    settings_save();
+    if (wo) { waveOutReset(wo); waveOutClose(wo); }
+    timeEndPeriod(1);
+    ExitProcess(0);
+}
 static void win_vblank(void) {
+    remix_hide_tick();
     LARGE_INTEGER now;
     wl_note(); scene_tick(); jauge_tick(); etat_pending_tick(etat_req || menu_action);
     audio_feed();
@@ -724,7 +734,7 @@ static void win_vblank(void) {
     }
     for (;;) {
         win_poll();
-        if (!running) return;
+        if (!running) quit_now();
         if (menu_open) {                          /* menu ouvert : le jeu attend */
             present();
             Sleep(20);
@@ -801,9 +811,7 @@ static int run_window(void) {
     win_poll();
     game_vblank_hook = win_vblank;
     while (running) { run_frame(); win_vblank(); etat_do(); }
-    settings_save();
-    if (wo) { waveOutReset(wo); waveOutClose(wo); }
-    timeEndPeriod(1);
+    quit_now();
     return 0;
 }
 #endif
@@ -847,6 +855,7 @@ static void hl_pad(int f) {                                   /* boutons de l'im
  * par game_vblank_hook sans rendre la main à la boucle ; à la dernière image, on en sort par longjmp. */
 static jmp_buf hl_jb; static int hl_jb_on;
 static void hl_vblank(void) {
+    remix_hide_tick();
     int f = hl_f;
     if (f > headless) return;
     { s16 tmp[4096 * 2]; int n = spu_out_pull(tmp, 4096); if (hl_wf && n) { fwrite(tmp, 4, (size_t)n, hl_wf); hl_wav_n += (u32)n; } }
