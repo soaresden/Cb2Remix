@@ -51,7 +51,7 @@
  *   --passer-intro       démarrage à l'écran titre (sans avertissement, présentation ni film d'ouverture)
  *   --jauge              jauge de charge des figures ; --trace-jauge : état du saut et charges du rider à chaque image
  *   --ecran F:fichier    capture de ce que montre la fenêtre (960 x 720 : jauge, bandeau) à l'image F
- *   --16-9               format 16:9 forcé (comme le menu AFFICHAGE) ; --no-large : écrans 2D en 4:3 à bandes noires
+ *   --16-9               format 16:9 forcé (comme le menu AFFICHAGE) ; --large / --no-large : écrans 2D recomposés ou en 4:3 à bandes noires
  *                        (sinon recomposés à la largeur de l'écran, large.c) ; --ecart N : éléments 0 en place,
  *                        1 collés aux bords suivis (défaut), 2 écartés proportionnellement
  *   --client LxH         en fenêtre : taille imposée de la zone d'affichage (mesures) ; PERF=1 (environnement) : temps
@@ -1133,6 +1133,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--passer-intro")) skip_opt = 1;
         else if (!strcmp(argv[i], "--16-9")) wide_opt = 1;
         else if (!strcmp(argv[i], "--no-large")) large_on = 0;
+        else if (!strcmp(argv[i], "--large")) large_on = 1;
         else if (!strcmp(argv[i], "--ecart") && i + 1 < argc) large_ecart = atoi(argv[++i]);
 #ifdef _WIN32
         else if (!strcmp(argv[i], "--jauge")) jauge_opt = 1;
