@@ -13,7 +13,8 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
 
 - **code du jeu recompilé MIPS → C** (voir plus bas) ; processeur R3000A interprété pour ce qui n'est pas encore
   traduit ; GTE (calculs 3D) ;
-- interruptions, DMA, timers, manette (clavier + manette XInput) ;
+- interruptions, DMA, timers, manettes (clavier ; XInput, DualSense, DualShock 4 et autres manettes détectées toutes
+  seules, voir « Manettes » plus bas ; une 2e manette va au joueur 2, port 2 de la console) ;
 - lecteur CD (lecture du `.chd` v5 directement : zlib, LZMA, FLAC ; ou `.bin/.cue` à un ou plusieurs `.bin`, `.bin`
   seul, `.iso`) ;
 - GPU logiciel (polygones, textures, transparences, transferts), MDEC (vidéos) ;
@@ -158,6 +159,39 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   Half Pipe, épreuve TM, classement, podium, menus). La table (clé, numéro, phrase) est une recette : phrases
   transcrites par Whisper, à relire dans la page de correction, puis reportées par `tools/soustitres.py
   voix_commentateur.json`. Rien ne change dans le jeu (même `--hash`) ;
+- **manettes** (`src/manettes.c`, onglet MANETTES du menu) : détection automatique et branchement à chaud, sans Steam
+  ni DS4Windows ni bibliothèque (seulement des DLL de Windows chargées à l'exécution : `xinput1_4`, `hid`, `setupapi`,
+  et `winmm` déjà liée). Un fil à part refait la liste toutes les 2 s ; un bandeau dit « Manette détectée : DualSense
+  (USB) » au lancement, « Manette branchée / débranchée » ensuite (et le journal aussi).
+  - **XInput** (Xbox et compatibles), 4 places ;
+  - **DualSense** (054C:0CE6, Edge 054C:0DF2) et **DualShock 4** (054C:05C4, 09CC, adaptateur sans fil 0BA0) en HID
+    brut, USB et Bluetooth : rapport 0x01 en USB ; en Bluetooth, 0x31 (DualSense, un octet de plus) ou 0x11 (DS4,
+    deux octets de plus), et le rapport simplifié 0x01 que les deux envoient en Bluetooth tant qu'on ne leur a rien
+    demandé (formats d'après le pilote hid-playstation de Linux et SDL ; analyseur pur `manettes_analyse`). Le
+    Bluetooth est reconnu au chemin HID (service 00001124) ou à la taille des rapports (plus de 64 octets) ;
+  - **toute autre manette** ou joystick : winmm (`joyGetPosEx`), boutons 1 à 12 = Croix, Rond, Carré, Triangle, L1,
+    R1, L2, R2, Select, Start, L3, R3, axes X/Y = stick gauche, Z/R = stick droit, chapeau = croix directionnelle ; les
+    manettes déjà lues autrement (XInput : « IG_ » dans le chemin HID ; PlayStation) y sont écartées.
+
+  Correspondance par défaut : Croix = CROSS, Rond = CIRCLE, Carré = SQUARE, Triangle = TRIANGLE, L1/R1, L2/R2
+  (gâchettes au-delà de 100 sur 255), Options = START, Créer/Share = SELECT, croix directionnelle et stick gauche
+  (au-delà de la moitié de la course) = directions. Sur toutes les manettes : L3+R3 = menu, R3 seul = graphismes
+  d'origine / nouveaux, R3+L1 / R3+R1 = sauvegarde rapide / la recharger ; dans le menu : croix ou stick = choisir,
+  Croix/A = changer, Rond/B ou Start = fermer, L1/R1 = onglet. La 1re manette branchée sert au joueur 1 (avec le
+  clavier), la 2e au joueur 2 : le port 2 de la console n'a une manette que dans ce cas (sinon rien, comme avant ;
+  ligne « Joueur 2 » pour l'ignorer, par exemple si DS4Windows montre aussi la même manette en XInput).
+  Onglet MANETTES : manettes des joueurs 1 et 2, type de manette réglé (DualSense, DualShock 4, Xbox, autre ;
+  celui du joueur 1 par défaut), « Reconfigurer toutes les touches » (pour chaque bouton PS1 tour à tour, appuyer
+  sur la touche voulue de la manette ; Échap arrête), « Rétablir les touches par défaut », puis les 14 boutons PS1
+  avec leurs touches (Entrée ou Croix sur l'un d'eux : ne changer que lui). Une touche ne sert qu'à un bouton ; pour
+  une direction, la croix directionnelle et le stick gauche vont ensemble. Dans `cb2native.ini`, une ligne par type :
+  `touches_dualsense=`, `touches_dualshock4=`, `touches_xinput=`, `touches_generique=`, au format
+  `CROSS=SUD;CIRCLE=EST;...;UP=HAUT+SG_HAUT;...` (sources : SUD EST OUEST NORD = Croix/A, Rond/B, Carré/X,
+  Triangle/Y ; L1 R1 L2 R2 SELECT START L3 R3 HOME PAVE MICRO ; HAUT BAS GAUCHE DROITE = croix directionnelle ;
+  SG_… / SD_… = sticks ; FN_G FN_D PALETTE_G PALETTE_D = DualSense Edge ; B13 à B32 = boutons winmm ; `-` = aucune),
+  et `manette_joueur2=1` (0 : 2e manette ignorée). Test : `cb2native.exe --test-manettes` vérifie l'analyseur sur
+  des rapports construits à la main (USB et Bluetooth, DualSense et DS4), la correspondance, la reconfiguration et
+  l'aller-retour dans l'ini, puis liste les manettes branchées et montre pendant 10 s les touches appuyées ;
 - **sauvegarde rapide** (F5 ; la recharger : Maj+F5 ou F9 ; manette : stick droit enfoncé + LB / + RB ; ou l'onglet
   CONFORT du menu) : l'état complet de la machine émulée (processeur, GTE, RAM, scratchpad, interruptions, DMA,
   timers, mémoire vidéo et GPU, SPU et sa mémoire, lecteur CD avec l'audio XA en cours, MDEC, échange avec la manette)
@@ -419,7 +453,8 @@ le Remix range des fichiers à la fin des films). Un bandeau le dit au lancement
 et le journal `cb2native.log` aussi ; pour la musique, mettre l'autre version du jeu à côté (onglet SON).
 
 Touches : flèches, X = croix, C = rond, S = carré, D = triangle, Entrée = START, Retour arrière = SELECT,
-Q/E = L1/R1, A/Z = L2/R2, Échap = quitter. Une manette Xbox (XInput) marche aussi.
+Q/E = L1/R1, A/Z = L2/R2, Échap = quitter. Les manettes (Xbox, DualSense, DualShock 4, autres) sont reconnues toutes
+seules, en USB comme en Bluetooth ; touches à changer dans l'onglet MANETTES du menu.
 F1 ou Échap : menu (manette : L3+R3) ; F2 : graphismes d'origine / nouveaux (clic du stick droit seul) ; F5 : sauvegarde
 rapide (stick droit enfoncé + LB) ; Maj+F5 ou F9 : la recharger (stick droit enfoncé + RB) ; Alt+Entrée ou F11 : plein
 écran ; Tab maintenu : accéléré.
