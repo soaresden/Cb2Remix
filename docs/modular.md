@@ -990,3 +990,36 @@ vérifié). Aucun code du jeu changé, aucun nouveau type d'op ; dans le paquet,
 Vérifié dans Beetle PSX (tous les mods) et dans le portage à x4 : WEAR (dos, face, profil), BOARDER après validation de
 la tenue, Big Air de la Compétition en noir (modèle de course BOSS1 : images du portage identiques à la v92) ; Boss
 tatoué identique à la v92 (images du portage identiques).
+
+vNN (branche `planches2`, numéro à donner à la fusion) : **planches en groupes** (mod `boardlist` refait, même bit 22 ;
+`remix/boardlist.py`). Le propriétaire n'aimait pas la liste 2D de la v88 (texte, une petite planche, plus de stats).
+L'écran BOARD reprend la mise en page et les routines du carrousel d'origine (func_8006B2D0, désassemblé) : bannière
+du style et ses flèches (func_80070450 en 0x68, 0x40 ; func_8005C490 en 0x50 / 0xE0, 0x44, pas en mode 7),
+étiquettes TYPE-n du jeu (func_8007021C, x 0x80, y 0x72 + 22 n ; 10 = choisie, 11 = non), ORIGINAL pour la planche
+perso (func_80070704, y 0x5C) et « MAX » (msp du mod max, 0x8001B790) sous la dernière ligne. **Un groupe par style** :
+Gauche / Droite (comme le jeu, son 2), en gardant le genre de la ligne (SPECIAL absente : TYPE-3 ; perso absente :
+TYPE-1). **Toutes les planches dessinées** à gauche de leur étiquette, avec leur image du jeu déjà en VRAM (BOARD.DAT,
+128 x 64 en 8 bits ; POLY_FT4 80 x 20, la choisie 100 x 25 en pleine lumière, les autres à 0x48). **Stats** de la
+planche choisie avec les routines et les tables du jeu (remplies par le jeu à l'exécution) : étiquettes MAXSPEED /
+RESPONSE / STABILITY (func_8005CC78, ids D_8007D048, places D_8007D098 = 220, 112 / 158 / 204) et barres en
+dégradé (func_8005C6F4, couleurs D_8007D0A4) de 9 x valeur (D_8007D050 + style x 24 + type x 6 + 2 n), pleines tout
+de suite comme les barres de `ridersel` ; MAX : 10 partout. **Deux faces** : lignes 0..31 de l'image = dessus,
+32..63 = dessous ; toutes les 2 s (VSync(-1) 0x8003BE30 ; 100 VBlank, 120 si GPUSTAT bit 20 = 0) toutes les planches
+se retournent : la hauteur se referme et se rouvre sur l'autre face en 8 VBlank, et « TOP » / « BOTTOM » s'écrit
+sous les planches (police 1 surlignée). Choix retenu plutôt qu'une planche qui tourne en 3D : sans GTE ni matrice ni
+modèle, une seule POLY_FT4 par planche, lisible sur une télé, et les deux faces de toutes les planches à la fois.
+L1 / R1 : motif (6 du style pour TYPE-1..3, communs comme sur l'écran DESIGN ; 21 pour MAX comme le mod max ; son 3),
+indication « L1 R1 : DESIGN ». Haut / Bas : son 1 ; X : son 4 ; Triangle / Rond : son 5.
+**Ligne MAX** (absente en v88) : si le mod max est en place et actif (0x8006B68C n'est pas revenu à `jal
+func_8005CC78`, l'écran REMIX le remet en coupant max), joueur 1 seulement ; son drapeau FLAGB est lu dans le code de
+max (2e mot de ovh 0x80028160 = `lw t0, FLAGB(at)`, at = 0x80030000 ; 0x80028320 dans le paquet actuel). X écrit
+FLAGB = 1 sur MAX, 0 ailleurs ; planche MAX = SPECIAL du style si permise, sinon TYPE-3 (comme la ligne MAX d'origine).
+Code : 695 mots dans les deux fonctions mortes, posés automatiquement dans les 29 trous entre les 37 mots qu'écrivent
+max et special (`boardlist.place` : un `j` + `nop` relie deux morceaux, jamais entre un saut et son créneau) ; données
+(3 chaînes) à 0x8006E65C. Mémoire : rien d'autre que le cadre de pile de blist (0xA8 octets).
+Vérifié dans le portage (`natif/cb2native.exe`) et dans Beetle PSX (`tools/dev/lr.py` avec `emu/mednafen_psx_libretro.dll`,
+le .chd directement) : trois groupes, dessus / dessous en alternance (100 images), retournement, stats à chaque
+Haut / Bas, MAX (FLAGB = 1, planche 3, motif choisi par R1), planche perso (ORIGINAL, poke de 0x80057452 / 54 ; image du
+slot 23 non vérifiée faute de vraie planche perso sur la carte), mode 7 (un seul style, pas de flèches), sans max ni
+special avec SPECIAL verrouillées (TYPE-1..3 seulement). JS = Python (paquet : seules les ops de `boardlist` et la
+liste des mods reprises du paquet reconstruit sous Windows ; VERSION inchangée).
