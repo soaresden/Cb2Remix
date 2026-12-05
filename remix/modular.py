@@ -88,6 +88,9 @@ FEATURES = [   # id, French name, English name, description FR, description EN
     ('touches', 'Vraies touches PlayStation', 'Real PlayStation buttons',
      'Les petits boutons Triangle, Croix, Carré et Rond affichés par le jeu (questions de la carte mémoire, bulles d’aide de l’écran des modes, éditeur de planche, fin de Compétition…) sont redessinés comme sur la manette : bouton sombre, Croix bleue, Carré rose, Triangle vert, Rond rouge. Sur l’écran titre et dans la démo, « Press X Button or Start Button » montre la Croix bleue et un bouton START ; le PRESS START rose de la Compétition (écran de l’épreuve, résultats) devient un bouton START.',
      'The small Triangle, Cross, Square and Circle buttons shown by the game (memory card questions, hints of the mode select screen, board editor, Competition ending…) are redrawn as on the controller: dark button, blue Cross, pink Square, green Triangle, red Circle. On the title screen and in the demo, “Press X Button or Start Button” shows the blue Cross and a START button; the Competition’s pink PRESS START (stage screen, results) becomes a START button.'),
+    ('tricknames', 'Noms des figures', 'Trick names',
+     'Le nom de chaque figure réussie (« 360 Melancholy », « Fakie to BackFlip Indy Grab »…) s’affiche sous le rider, comme dans la démo du jeu : Free Style, Half Pipe et 1re épreuve de la Compétition (le Big Air les montre déjà ; pas au Board Park, au Boarder Cross ni à deux). Réglable dans l’écran REMIX (onglet GAME : TRICK NAMES).',
+     'The name of each trick you land (“360 Melancholy”, “Fakie to BackFlip Indy Grab”…) is shown under the rider, as in the game’s demo: Free Style, Half Pipe and the Competition’s first stage (the Big Air already shows them; not in the Board Park, the Boarder Cross or with two players). Switched on the REMIX screen (GAME tab: TRICK NAMES).'),
     ('sign', 'Signature sur l’écran titre', 'Signature on the title screen',
      'Sur l’écran titre, sous le copyright : « Mod by soaresden - 11-2026 », discret, dans le style du copyright. Décoche pour un écran titre sans signature.',
      'On the title screen, under the copyright line: “Mod by soaresden - 11-2026”, small, in the copyright’s style. Untick for a title screen without it.'),
@@ -295,6 +298,8 @@ def generate(pal_chd, ref_chd, pal_fs, delta_gz):
     pkg['ops']['boardlist'] = _bl.ops(O)
     import touches as _tc
     pkg['ops']['touches'] = _tc.ops(O)
+    import tricknames as _tn
+    pkg['ops']['tricknames'] = _tn.ops(O)
     import radar as _rd      # heads made by crew's operations (face, icons), repeated so that the mod works alone
     pkg['ops']['radar'] = _rd.ops(O, _cw.ALIASV, _cw.BASEV, _cw.MODESV, _cw.FBD, _cw.ICON_X, _cw.ICON_Y, _cw.ICON_CLUT_X, _cw.ICON_CLUT_Y,
                                   [_cw.face_op(), _cw.icons_op()])
@@ -338,7 +343,7 @@ def apply(disc, pkg, feats, log=lambda m: None):
     def buf(p):
         if p not in files: files[p] = bytearray(orig(p))
         return files[p]
-    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'options', INPUT, 'input_noair', BRAND, 'sign', 'sign_r') if f in feats]
+    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'options', INPUT, 'input_noair', BRAND, 'sign', 'sign_r') if f in feats]
     for feat in order:
         for op in pkg['ops'][feat]:
             t = op[0]
@@ -836,13 +841,13 @@ def save(pkg, path): open(path, 'wb').write(gzip.compress(json.dumps(pkg, separa
 def load(path): return json.loads(gzip.decompress(open(path, 'rb').read()))
 
 # ------------------------------------------------------------------------------------------------ configuration code
-# bytes: [1] version, [2] mods (bit i = FEATURES[i], 16 bits LE), [1] options (bit 0 = USA music, bits 1-2 intro
+# bytes: [1] version, [2] mods (bit i = IDS[i], 16 bits LE; version 2: [3], version 3: [4]), [1] options (bit 0 = USA music, bits 1-2 intro
 # (reserved), bit 3 = 60 Hz (reserved)), [up to 8] ready-to-wear skins (bit i = entry i of the site's skins/index.json);
 # trailing zero bytes dropped, then 1 check byte (crc32 & 255); Crockford base32, "CB2-XXXX-XXXX".
 B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 # bit order of the configuration code: fixed (never reorder; new mods go at the end), the same as the site's seed.js
 IDS = ['unlock', 'special', 'hardmirror', 'riders', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'crew', 'rear',
-       'news', 'hplive', 'options', 'radar', 'sign', 'speedo', 'camview', 'ridersel', 'boardlist', 'touches']
+       'news', 'hplive', 'options', 'radar', 'sign', 'speedo', 'camview', 'ridersel', 'boardlist', 'touches', 'tricknames']
 assert sorted(IDS) == sorted(f[0] for f in FEATURES)
 RETIRED = {'lift', 'sign'}               # kept in IDS so that old codes still decode; no longer offered (v84: the signature
                                          # is always drawn, switched in the game: REMIX screen, GAME)
@@ -850,8 +855,9 @@ SHOWN = [f for f in IDS if f not in RETIRED]
 
 def encode_config(mods, us_music=False, skins=()):
     m = sum(1 << IDS.index(f) for f in mods); s = sum(1 << i for i in skins if 0 <= i < 64)
-    # version 1: 2 bytes of mods (codes of 16 mods or fewer stay as they were); version 2: 3 bytes
-    b = (bytearray([1, m & 255, m >> 8]) if m < 0x10000 else bytearray([2, m & 255, (m >> 8) & 255, m >> 16])) + bytes([1 if us_music else 0]) + s.to_bytes(8, 'little')
+    # version 1: 2 bytes of mods (codes of 16 mods or fewer stay as they were); version 2: 3 bytes; version 3: 4 bytes (v94)
+    b = (bytearray([1, m & 255, m >> 8]) if m < 0x10000 else bytearray([2, m & 255, (m >> 8) & 255, m >> 16]) if m < 0x1000000
+         else bytearray([3, m & 255, (m >> 8) & 255, (m >> 16) & 255, m >> 24])) + bytes([1 if us_music else 0]) + s.to_bytes(8, 'little')
     while len(b) > 2 and b[-1] == 0: b.pop()
     import zlib; b.append(zlib.crc32(bytes(b)) & 255)
     n = int.from_bytes(b, 'big'); nb = len(b) * 8; k = -(-nb // 5); n <<= k * 5 - nb
@@ -866,8 +872,9 @@ def decode_config(code):
     n = 0
     for c in s: n = n * 32 + B32.index(c)
     nb = len(s) * 5 // 8; n >>= len(s) * 5 - nb * 8; b = n.to_bytes(nb, 'big')
-    if len(b) < 2 or zlib.crc32(b[:-1]) & 255 != b[-1] or b[0] not in (1, 2): raise ValueError('code invalide')
-    if b[0] == 2: b = b[:-1] + bytes(13); m = b[1] | b[2] << 8 | b[3] << 16; b = b[:1] + b[1:3] + b[4:]
+    if len(b) < 2 or zlib.crc32(b[:-1]) & 255 != b[-1] or b[0] not in (1, 2, 3): raise ValueError('code invalide')
+    if b[0] == 3: b = b[:-1] + bytes(14); m = b[1] | b[2] << 8 | b[3] << 16 | b[4] << 24; b = b[:1] + b[1:3] + b[5:]
+    elif b[0] == 2: b = b[:-1] + bytes(13); m = b[1] | b[2] << 8 | b[3] << 16; b = b[:1] + b[1:3] + b[4:]
     else: b = b[:-1] + bytes(12); m = b[1] | b[2] << 8
     s = int.from_bytes(b[4:12], 'little')
     return {'mods': [f for i, f in enumerate(IDS) if m >> i & 1], 'us_music': bool(b[3] & 1), 'skins': [i for i in range(64) if s >> i & 1]}

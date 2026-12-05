@@ -61,7 +61,8 @@ LINES = ['BIG AIR MASTER JUMP AT MAX', 'LIVE HALF-PIPE MARKS', 'NOTICE WITH UNLO
          '-',                                   # bit 31: the R-E-M-I-X letters taken (remix/bpletters.py), no line
          'SIGNATURE ON TITLE SCREEN',           # v84: line 32 = bit 15 of 0x80057440 (see SIGN_*)
          'SPEEDOMETER',                         # v86: line 33 = bit 14 of 0x80057440 (remix/speedo.py; set = as the game)
-         'SPEED IN MPH']                        # v86: line 34 = bit 13 (set = mph: shown ON); line L >= 32 = bit 47 - L
+         'SPEED IN MPH',                        # v86: line 34 = bit 13 (set = mph: shown ON); line L >= 32 = bit 47 - L
+         'TRICK NAMES']                         # v94: line 35 = bit 12 (remix/tricknames.py; set = off, as the game)
 UNLOCK_LINE = 18                                # an action, not a switch: R2 shows the warning, R2 again unlocks (its bit = done)
 INV = 32 | 1 << UNLOCK_LINE            # lines whose bit set means ON (off by default)
 VIS = 10                               # lines shown at a time: the list scrolls with the cursor
@@ -97,7 +98,7 @@ TABS = [('COMP', [22, 19, 3, 7, 6, 17, 4, 20, 15, 9, 10]),        # v67: the rac
         ('AIR', [13, 0, 24, 28]),                                  # v81: + JUMP AT MAX (Big Air Master)                                     # in each mode)
         ('PIPE', [1, 25, 29]),
         ('PARK', [16, 26, 30]),
-        ('GAME', [11, 12, 8, 14, 2, 5, 33, 34, 32, 18])]
+        ('GAME', [11, 12, 8, 14, 2, 5, 33, 34, 35, 32, 18])]
 # mode select cursor (0 COMP, 1 BIG AIR, 2 HALFPIPE, 3 FREE STYLE, 4 BOARD PARK, else as FREE) -> (REAR VIEW, AIR CONTROL) bits
 # v84: the title screen's signature (remix/title.py `sign`, always in the picture) switched in the game. No bit is free
 # in the switches' word: line 32 is bit 15 of the riders mask 0x80057440 (saved, cleared by a new game; the game and
