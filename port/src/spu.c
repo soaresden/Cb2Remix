@@ -22,6 +22,7 @@ typedef struct {
     int need_block;
 } Voice;
 static Voice V[24];
+static u16 noise_lvl; static s32 noise_t;   /* générateur de bruit (voir noise_tick) */
 enum { OFF, ATTACK, DECAY, SUSTAIN, RELEASE };
 
 /* sortie */
@@ -46,6 +47,7 @@ u32 spu_out_avail(void) { return out_w - out_r; }
 
 void spu_reset(void) {
     memset(regs, 0, sizeof regs); memset(spu_ram, 0, sizeof spu_ram); memset(V, 0, sizeof V);
+    noise_lvl = 0; noise_t = 0;
     xfer_addr = 0; endx = 0; out_w = out_r = 0; cd_w = cd_r = 0;
 }
 
@@ -116,10 +118,28 @@ static void env_step(Voice *v, int i) {
 
 static inline s32 vol(u16 r) { return (r & 0x8000) ? 0x7fff : (s32)(s16)(r << 1); }
 
+/* ------------------------------------------------------------------ bruit
+ * Générateur de bruit du SPU : une voix dont le bit est mis dans NON (0x194 / 0x196) joue ce bruit à la place de son
+ * ADPCM (qui continue d'avancer pour les drapeaux de boucle), avec son enveloppe et ses volumes. Horloge : bits 8-13
+ * de SPUCNT (pas 4..7, décalage 0..15). Le jeu s'en sert sur la voix 22 pour le raclement de la planche sur la neige
+ * (free_wind_start, free_slide_sound : volume et horloge suivant la vitesse et l'angle de la planche, Carré tenu en
+ * virage). Pas gardé dans la sauvegarde rapide (anciennes sauvegardes toujours lisibles ; ce n'est que du bruit). */
+static void noise_tick(u16 cnt) {
+    int step = ((cnt >> 8) & 3) + 4, shift = (cnt >> 10) & 15;
+    noise_t -= step;
+    if (noise_t >= 0) return;
+    u16 par = (u16)(((noise_lvl >> 15) ^ (noise_lvl >> 12) ^ (noise_lvl >> 11) ^ (noise_lvl >> 10) ^ 1) & 1);
+    noise_lvl = (u16)(noise_lvl * 2 + par);
+    noise_t += 0x20000 >> shift;
+    if (noise_t < 0) noise_t += 0x20000 >> shift;
+}
+
 /* ------------------------------------------------------------------ un échantillon */
 void spu_tick(void) {
     s32 L = 0, R = 0;
     u16 cnt = regs[0x1aa / 2];
+    u32 non = regs[0x194 / 2] | (u32)regs[0x196 / 2] << 16;
+    noise_tick(cnt);
     for (int i = 0; i < 24; i++) {
         Voice *v = &V[i];
         if (v->phase == OFF && !v->need_block) continue;
@@ -129,6 +149,7 @@ void spu_tick(void) {
         u32 frac = v->counter & 0xfff;
         s32 smp = s0 + (((s1 - s0) * (s32)frac) >> 12);
         if (regions_spu_alt >> i & 1) smp = regions_spu_sample(i, regs[i * 8 + 2]);   /* son entendu seulement */
+        if (non >> i & 1) smp = (s16)noise_lvl;
         env_step(v, i);
         smp = (smp * v->env) >> 15;
         L += (smp * vol(regs[i * 8 + 0])) >> 15;
@@ -158,8 +179,12 @@ void spu_tick(void) {
 
 /* ------------------------------------------------------------------ registres */
 
+#include <stdio.h>
+#include <stdlib.h>
 static void key_on(u32 m) {
     if (m) n_kon++;
+    static int log = -1; if (log < 0) log = getenv("CB2_SPU_LOG") != 0;   /* test : voix lancées, voix en mode bruit */
+    if (log && m) fprintf(stderr, "spu : image %u, key_on %06X, bruit %06X\n", P->frames, m, regs[0x194 / 2] | (u32)regs[0x196 / 2] << 16);
     for (int i = 0; i < 24; i++) if (m & (1u << i)) {
         Voice *v = &V[i];
         regions_spu_key_on(i, spu_ram, (u32)regs[i * 8 + 3] * 8);   /* musique de chargement de l'autre version */
@@ -208,7 +233,6 @@ void spu_dma(u32 madr, u32 bcr, u32 chcr) {
     }
 }
 
-#include <stdio.h>
 void spu_debug(void) {
     fprintf(stderr, "[spu] main %04x %04x cd %04x %04x ext %04x %04x cnt %04x rev %04x %04x kon %u\n", regs[0x180 / 2], regs[0x182 / 2],
             regs[0x1b0 / 2], regs[0x1b2 / 2], regs[0x1b4 / 2], regs[0x1b6 / 2], regs[0x1aa / 2], regs[0x184 / 2], regs[0x186 / 2], n_kon);
