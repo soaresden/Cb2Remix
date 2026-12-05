@@ -987,14 +987,14 @@ static void free_sort_ft3_nl_(void) {
 #define FREE_END_FRAME      0x8005D800u   /* free_end_frame (plus bas)  */
 #define FREE_FILL_VIEW      0x8005DDF4u   /* TILE de couleur (r ; v, b sur la pile) qui couvre le rectangle de la vue,
                                            * au fond de la table d'ordre (ot, -, rect, r) */
-#define FREE_SETTING        0x8009E23Cu   /* s32 : réglage (nombre de VBlank par image) */
+#define FREE_VSYNC_INTERVAL  0x8009E23Cu   /* s32 : nombre de VBlank par image (intervalle de VSync) */
 #define FREE_VIEW           0x800A2C9Cu   /* s16[2] décalage de la vue, puis RECT (8 octets) de sa découpe */
 #define FREE_TRACK_COPY16   0x800A2CC4u   /* s16 : piste (copie) : choisit la couleur du fond */
 #define FREE_CLEAR_RGB      0x80098594u   /* 8 octets par piste : r, v, b du fond quand rien n'est dessiné */
 
 /* 0x8005D800 : une image de la descente (comme sbc2_frame, sbc2_g.c) : interface, vue du joueur, défilement des
- * textures (dernière vue) ; si nviews vaut 3 et que le s16 +150 du joueur est nul, FREE_SETTING passe à 2 (une
- * image toutes les 2 VBlank) ; attente de la VBlank (FREE_SETTING), échange des tampons, puis pour la vue : décalage, découpe, fond, envoi de la table
+ * textures (dernière vue) ; si nviews vaut 3 et que le s16 +150 du joueur est nul, FREE_VSYNC_INTERVAL passe à 2 (une
+ * image toutes les 2 VBlank) ; attente de la VBlank (FREE_VSYNC_INTERVAL), échange des tampons, puis pour la vue : décalage, découpe, fond, envoi de la table
  * d'ordre ; enfin les sons */
 static void free_end_frame(u32 view, u32 nviews, u32 arg) {
     SP -= 56;
@@ -1003,8 +1003,8 @@ static void free_end_frame(u32 view, u32 nviews, u32 arg) {
     wr32(SP + 16, arg);
     wr32(drawn, CALL4(FREE_DRAW_PLAYER_VIEW, rd32(FREE_CUR_OT), 0, view, nviews));
     if (view == nviews) CALL0(FREE_TEXTURE_SCROLL);
-    if (nviews == 3 && rds16(rd32(FREE_RIDERS) + 150) == 0) wr32(FREE_SETTING, 2);
-    CALL1(VSYNC, rd32(FREE_SETTING));
+    if (nviews == 3 && rds16(rd32(FREE_RIDERS) + 150) == 0) wr32(FREE_VSYNC_INTERVAL, 2);
+    CALL1(VSYNC, rd32(FREE_VSYNC_INTERVAL));
     CALL1(RESET_GRAPH, 1);
     CALL0(GS_SWAP_DISP_BUFF);
     for (u32 i = 0; i < 1; i++) {

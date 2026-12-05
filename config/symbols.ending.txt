@@ -2,3 +2,7 @@
 ending_id = 0x8005AEA8; // type:u32
 // appelée par main()
 ending_entry = 0x8005AEAC; // type:func
+
+// --- noms de CorrieDivitt (Cool-Boarders-2-recomp, version US SCUS-94358), adresses PAL : docs/symboles_us_corrie.md
+// déblocages de fin de Compétition (Mirror, Hard, pistes, Boss, Snowman)
+ending_unlocks = 0x8005D208; // type:func

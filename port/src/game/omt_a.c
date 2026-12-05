@@ -347,14 +347,14 @@ static void omt_update_camera_(void) { V0 = omt_update_camera(A0, A1); }
 #define OMT_RIDER_FX        0x8005ED0Cu   /* omt_rider_fx : effets du rider */
 #define OMT_TEXTURE_SCROLL  0x8007F434u   /* omt_texture_scroll : textures qui défilent */
 #define OMT_TRACK_COLOR     0x800940B8u   /* 8 octets par piste : +0 r, v, b du fond (GsSortClear), +4 r, v, b du ciel */
-#define OMT_SETTING         0x80099D70u   /* s32 : nombre de VBlank par image (VSync de fin d'image) */
+#define OMT_VSYNC_INTERVAL  0x80099D70u   /* s32 : nombre de VBlank par image (VSync de fin d'image) */
 #define OMT_VIEW            0x8009B034u   /* s16 : x, y du centre de la vue, puis RECT de découpe (+4) */
 #define OMT_TRACK_COPY16    0x8009B05Cu   /* s16 : piste (copie, sert à la couleur du fond) */
 #define OMT_RIDERS          0x8009C128u   /* u32[] : riders (le 1er : joueur) */
 #define OMT_CUR_OT          0x8009C31Cu   /* u32 : GsOT de l'image en cours */
 
 /* 0x8005D510 : une image de la course : effets du rider, vue du joueur dans la table d'ordre, textures qui
- * défilent (rider suivi = rider affiché), attente de OMT_SETTING VBlank (2 en mode 3 quand le rider est au sol),
+ * défilent (rider suivi = rider affiché), attente de OMT_VSYNC_INTERVAL VBlank (2 en mode 3 quand le rider est au sol),
  * échange des tampons, puis fond (couleur de la piste s'il n'y a pas de décor, sinon un TILE) et envoi de la
  * table d'ordre ; sons de l'image. Coût déclaré : 1000 (le million d'instructions mesuré est l'attente de la
  * VSync, qui reste dans le code d'origine appelé et fait avancer le temps elle-même) */
@@ -365,8 +365,8 @@ static void omt_end_frame(u32 rider, u32 shown, u32 follow) {
     s32 view = (s32)CALL4(OMT_DRAW_PLAYER_VIEW, rd32(OMT_CUR_OT), 0, rider, shown);
     wr32(SP + 24, (u32)view);
     if (rider == shown) CALL0(OMT_TEXTURE_SCROLL);
-    if (shown == 3 && rds16(rd32(OMT_RIDERS) + 150) == 0) wr32(OMT_SETTING, 2);
-    CALL1(VSYNC, rd32(OMT_SETTING));
+    if (shown == 3 && rds16(rd32(OMT_RIDERS) + 150) == 0) wr32(OMT_VSYNC_INTERVAL, 2);
+    CALL1(VSYNC, rd32(OMT_VSYNC_INTERVAL));
     CALL1(RESET_GRAPH, 1);
     CALL0(GS_SWAP_DISP_BUFF);
     /* une seule vue (le jeu prévoit une boucle sur les vues de l'écran partagé) */
@@ -457,7 +457,7 @@ static void omt_alloc_race_(void) { V0 = omt_alloc_race(); }
 #define SCREEN_W            0x80059150u   /* s32 : largeur de l'écran */
 #define SCREEN_H            0x80059158u   /* s32 : hauteur */
 #define OMT_COUNTER_FN      0x8005BB90u   /* omt_counter */
-#define OMT_SET_SETTING     0x8005BC30u   /* omt_set_setting */
+#define OMT_SET_VSYNC_INTERVAL  0x8005BC30u   /* omt_set_vsync_interval */
 #define OMT_SET_VIEWS       0x8005BE00u   /* omt_set_views */
 #define OMT_INIT_RIDER      0x8005F4C4u   /* omt_init_rider (rider, données du joueur, 0, 0) */
 #define OMT_OT_INIT         0x800634ACu   /* « omt_ringInit » : prépare un GsOT (ot, étiquettes, longueur) */
@@ -493,7 +493,7 @@ static void omt_init_race(s32 kind, u32 a1, u32 fx_d, u32 snow) {
     wr32(OMT_RACE_FLAG54, 0);
     CALL2(OMT_COUNTER_FN, 0, 0);
     wr32(OMT_RACE_FLAG58, (u32)-1);
-    CALL1(OMT_SET_SETTING, 2);
+    CALL1(OMT_SET_VSYNC_INTERVAL, 2);
     wr32(OMT_SCRATCH_IDX, 0);
     for (int i = 0; i < 1; i++) {
         CALL3(OMT_OT_INIT, OMT_GS_OT + 40 * i, rd32(OMT_OT_TAGS + 8 * i), 11);

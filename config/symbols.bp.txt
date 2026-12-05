@@ -8,3 +8,6 @@ bp_entry = 0x8005AEAC; // type:func
 bp_playerAirControl = 0x800652F0; // type:func
 // prépare les riders de la course : pointeur vers les paramètres du rider (remplacé par les valeurs MAX dans le Remix)
 bp_initRacers = 0x80063880; // type:func
+
+// --- noms de CorrieDivitt (Cool-Boarders-2-recomp, version US SCUS-94358), adresses PAL : docs/symboles_us_corrie.md
+bp_endFrame = 0x8005D4F0; // type:func

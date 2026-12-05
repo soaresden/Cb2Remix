@@ -42,12 +42,12 @@
 #define G_EVENT         0x8005741Cu   /* s16 : épreuve / piste de départ du mode choisi */
 #define G_NEXT_MODE     0x80057420u   /* s32 : mode de jeu choisi (programme suivant) */
 #define G_HIDDEN_OUTFIT 0x8005742Au   /* s16 : tenue cachée débloquée (code à boutons) */
-#define G_742C          0x8005742Cu   /* s16 : option secrète (L1 à la validation) */
+#define G_HARD          0x8005742Cu   /* s16 : mode Hard (L1 à la validation) ; nom : CorrieDivitt (recomp US) */
 #define G_MIRROR        0x8005742Eu   /* s16 : pistes en miroir (R1 à la validation) */
 #define G_SQUARE_SECRET 0x80057430u   /* s16 : code « carré x4 » réussi */
-#define G_7432          0x80057432u   /* s16 : posé à 10 avec G_742C */
+#define G_COMP_ROUNDS   0x80057432u   /* s16 : manches de la Compétition, 10 en Hard ; nom : CorrieDivitt */
 #define G_UNLOCK_MIRROR 0x80057444u   /* s16 : le mode miroir est débloqué */
-#define G_UNLOCK_742C   0x80057446u   /* s16 : l'option de G_742C est débloquée */
+#define G_UNLOCK_HARD   0x80057446u   /* s16 : le mode Hard est débloqué ; nom : CorrieDivitt (recomp US) */
 
 /* ---- manettes (copies 16 bits pour le jeu) ---- */
 #define PAD1_HELD       0x800832BAu   /* u16 : boutons tenus, manette 1 */
@@ -625,11 +625,11 @@ static u32 mode_sel_draw_surprise(u32 ot_pair, u32 p) {
 static void mode_sel_draw_surprise_(void) { FRAME(48, V0 = mode_sel_draw_surprise(A0, A1);) }
 
 /* 0x80064798 : badge n de l'aperçu (80 x 24), montré si l'option correspondante est débloquée : n = 0 sur la ligne 0
- * (G_UNLOCK_742C), n = 1 sur les lignes 0 et 3 (miroir) */
+ * (G_UNLOCK_HARD), n = 1 sur les lignes 0 et 3 (miroir) */
 static u32 mode_sel_draw_badge(u32 ot_pair, u32 p, s16 n, u32 cursor) {
     u32 item = cursor & 0xf;
     u16 show = 0;
-    if (n == 0) { if (item == 0) show = rd16(G_UNLOCK_742C); }
+    if (n == 0) { if (item == 0) show = rd16(G_UNLOCK_HARD); }
     else if (n == 1) { if (item == 0 || item == 3) show = rd16(G_UNLOCK_MIRROR); }
     if (!show) return p;
     s16 buf = (s16)CALL0(GS_GET_ACTIVE_BUFF);
@@ -694,7 +694,7 @@ static s16 mode_sel_cursor_input(u32 cur) {
         if (s & 0x8000) {
             if ((s & 0x1f) == 0x10) {
                 int cheer = 0;
-                if (rds16(G_UNLOCK_742C) && (rd16(PAD1_HELD) & 0x4)) { wr16(G_742C, 1); wr16(G_7432, 10); cheer = 1; }
+                if (rds16(G_UNLOCK_HARD) && (rd16(PAD1_HELD) & 0x4)) { wr16(G_HARD, 1); wr16(G_COMP_ROUNDS, 10); cheer = 1; }
                 else if (rds16(G_UNLOCK_MIRROR) && (rd16(PAD1_HELD) & 0x8)) { wr16(G_MIRROR, 1); cheer = 1; }
                 if (cheer) { quiet = 1; play_cheer(); }
             } else if ((s & 0x30) && (s & 0xf) == 3) {
