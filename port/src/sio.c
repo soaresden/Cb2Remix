@@ -1,9 +1,11 @@
-/* SIO0 : manette numérique et carte mémoire en port 1 (fichier .mcd de 128 Ko à côté de l'exe). */
+/* SIO0 : manette numérique et carte mémoire en port 1 (fichier .mcd de 128 Ko à côté de l'exe) ; manette numérique en
+ * port 2 quand une 2e manette est branchée (pad2_on, manettes.c ; sinon rien en port 2, comme avant). */
 #include "psx.h"
 #include <stdio.h>
 #include <string.h>
 
-volatile u16 pad_buttons;
+volatile u16 pad_buttons, pad_buttons2;
+volatile int pad2_on;
 
 static u16 ctrl, mode, baud;
 static u8 rx, rx_full;
@@ -99,8 +101,8 @@ static u8 card_exchange(u8 tx, int *ack) {
 }
 
 /* ------------------------------------------------------------------ manette */
-static u8 pad_exchange(u8 tx, int *ack) {
-    u16 b = (u16)~pad_buttons;
+static u8 pad_exchange(u8 tx, int *ack, u16 buttons) {
+    u16 b = (u16)~buttons;
     *ack = 1;
     switch (idx++) {
     case 0: return 0xff;
@@ -137,11 +139,12 @@ void sio_write(u32 a, u32 v, int size) {
     switch (a & 0xf) {
     case 0x0: {
         u8 tx = (u8)v; int ack = 0;
-        if (!(ctrl & 2) || (ctrl & 0x2000)) { rx = 0xff; rx_full = 1; break; }     /* rien de branché en port 2 */
+        int port2 = (ctrl & 0x2000) != 0;                                          /* port choisi (bit 13) */
+        if (!(ctrl & 2) || (port2 && !pad2_on)) { rx = 0xff; rx_full = 1; break; }  /* rien de branché en port 2 */
         if (dev == 0 && idx == 0) {
-            if (tx == 0x01) dev = 1; else if (tx == 0x81 && card_path[0]) dev = 2; else { rx = 0xff; rx_full = 1; idx = 99; break; }
+            if (tx == 0x01) dev = 1; else if (tx == 0x81 && card_path[0] && !port2) dev = 2; else { rx = 0xff; rx_full = 1; idx = 99; break; }
         }
-        if (dev == 1) rx = pad_exchange(tx, &ack);
+        if (dev == 1) rx = pad_exchange(tx, &ack, port2 ? pad_buttons2 : pad_buttons);
         else if (dev == 2) rx = card_exchange(tx, &ack);
         else rx = 0xff;
         rx_full = 1;
