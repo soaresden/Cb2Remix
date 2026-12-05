@@ -16,6 +16,7 @@ enum { MK_UP, MK_DOWN, MK_LEFT, MK_RIGHT, MK_OK, MK_BACK, MK_TAB_PREV, MK_TAB_NE
 
 void menu_init(int has_remix);
 int  menu_ntabs(void);
+int  menu_tab_manettes(void);      /* onglet MANETTES (manettes.c) */
 int  menu_tab_perso(void);         /* onglet PERSO : tenues et planches perso (custom.c) */
 const char *menu_tab_name(int t);
 int  menu_lines(MenuLine *out);

@@ -8,6 +8,7 @@
 #include "costumes.h"
 #include "large.h"
 #include "custom.h"
+#include "manettes.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -92,11 +93,12 @@ static void remix_toggle(int bit) {
 
 void menu_init(int has_remix) { remix = has_remix; menu_tab = remix ? 0 : NREMIX; }
 
-int menu_ntabs(void) { return NREMIX + 5; }
+int menu_ntabs(void) { return NREMIX + 6; }
+int menu_tab_manettes(void) { return NREMIX + 5; }   /* manettes branchées, touches (manettes.c) */
 int menu_tab_perso(void) { return NREMIX + 4; }   /* tenues et planches perso (custom.c) */
 const char *menu_tab_name(int t) {
     if (t < NREMIX) return TABS[t].name;
-    return t == NREMIX ? "AFFICHAGE" : t == NREMIX + 1 ? "SON" : t == NREMIX + 2 ? "CONFORT" : t == NREMIX + 4 ? "PERSO" : "VERSIONS";
+    return t == NREMIX ? "AFFICHAGE" : t == NREMIX + 1 ? "SON" : t == NREMIX + 2 ? "CONFORT" : t == NREMIX + 4 ? "PERSO" : t == NREMIX + 5 ? "MANETTES" : "VERSIONS";
 }
 static int tab_ok(int t) { return t >= NREMIX || remix; }
 
@@ -139,6 +141,8 @@ int menu_lines(MenuLine *out) {
         n = regions_menu_lines(out);               /* écran titre, panneaux, musique de chargement (regions.c) */
     } else if (menu_tab == NREMIX + 4) {
         n = custom_menu_lines(out);                /* tenues et planches perso (custom.c) */
+    } else if (menu_tab == NREMIX + 5) {
+        n = manettes_menu_lines(out);              /* manettes branchées, touches (manettes.c) */
     } else {
         snprintf(out[n].label, 64, "Passer l'intro (au prochain lancement)"); snprintf(out[n++].value, 40, "%s", cfg.skip_intro ? "oui" : "non");
         snprintf(out[n].label, 64, "Jauge de charge des figures"); snprintf(out[n++].value, 40, "%s", cfg.jauge ? "oui" : "non");
@@ -153,6 +157,10 @@ int menu_lines(MenuLine *out) {
 
 int menu_input(int k) {           /* renvoie 1 si un réglage d'affichage a changé */
     MenuLine tmp[MENU_NL]; int n = menu_lines(tmp), changed = 0;
+    if (manettes_capture()) {                     /* reconfiguration des touches : Échap l'arrête, le reste attend */
+        if (k == MK_BACK) manettes_capture_stop();
+        return 0;
+    }
     switch (k) {
     case MK_UP: if (n) menu_cursor = (menu_cursor + n - 1) % n; break;
     case MK_DOWN: if (n) menu_cursor = (menu_cursor + 1) % n; break;
@@ -189,6 +197,7 @@ int menu_input(int k) {           /* renvoie 1 si un réglage d'affichage a chan
             else { cfg.volume += d; if (cfg.volume < 0) cfg.volume = 0; if (cfg.volume > 10) cfg.volume = 10; }
         } else if (menu_tab == NREMIX + 3) regions_menu_toggle(menu_cursor);
         else if (menu_tab == NREMIX + 4) custom_menu_input(menu_cursor, d);
+        else if (menu_tab == NREMIX + 5) manettes_menu_input(menu_cursor, k);
         else switch (menu_cursor + (!remix && menu_cursor >= 4)) {   /* sans Remix, la ligne REMIX (4) n'existe pas */
             case 0: cfg.skip_intro ^= 1; break;
             case 1: cfg.jauge ^= 1; break;
@@ -212,6 +221,7 @@ void settings_load(const char *dir) {
     while (fgets(l, sizeof l, f)) {
         int v; char k[64];
         if (custom_ini(l)) continue;
+        if (manettes_ini(l)) continue;
         if (!strncmp(l, "musiques_de=", 12)) { snprintf(cfg_music_path, sizeof cfg_music_path, "%s", l + 12); cfg_music_path[strcspn(cfg_music_path, "\r\n")] = 0; continue; }
         if (sscanf(l, "%63[^=]=%d", k, &v) != 2) continue;
         if (regions_ini(k, v)) continue;
@@ -259,5 +269,6 @@ void settings_save(void) {
     fprintf(f, "sous_titres_commentateur=%d\n", cfg.soustitres);
     regions_ini_save(f);
     custom_ini_save(f);
+    manettes_ini_save(f);
     fclose(f);
 }
