@@ -41,7 +41,7 @@
 #include <windows.h>
 #endif
 
-int large_on = 0, large_ecart = 1;   /* coupé par défaut tant que les pavés se voient sur certains fonds */
+int large_on = 1, large_ecart = 1;   /* réglage : écrans 2D recomposés en 16:9 (défaut), sinon bandes noires */
 
 #define SENT 0x7c1f                   /* pixel pas encore dessiné (magenta pur : rarissime dans le jeu, et seulement
                                        * remplacé par la synthèse ou par son voisin) */
@@ -78,24 +78,42 @@ static u64 fnv(const void *p, size_t n, u64 h) {    /* empreinte d'un bloc d'oct
 }
 /* empreinte de ce qui fait l'image d'une primitive (pas les champs posés par le rendu : hd, rep, ciel, identités) */
 static u64 prim_hash(const Prim *p, u64 h) {
+    if (p->kind == 2) { int f[] = { 2, p->v[0].x, p->v[0].y, p->w, p->h, p->col }; return fnv(f, sizeof f, h); }   /* remplissage : rien d'autre ne compte */
     int a[] = { p->kind, p->gouraud, p->textured, p->raw, p->semi, p->dth, p->w, p->h, p->flipx, p->flipy, p->col };
     h = fnv(a, sizeof a, h); h = fnv(&p->st, sizeof p->st, h);
-    for (int i = 0; i < 3; i++) { int b[] = { p->v[i].x, p->v[i].y, p->v[i].r, p->v[i].g, p->v[i].b, p->v[i].u, p->v[i].v, p->v[i].fx, p->v[i].fy }; h = fnv(b, sizeof b, h); }
-    return h;
+    for (int i = 0; i < (p->kind == 0 ? 3 : 1); i++) { int b[] = { p->v[i].x, p->v[i].y, p->v[i].r, p->v[i].g, p->v[i].b, p->v[i].u, p->v[i].v, p->v[i].fx, p->v[i].fy }; h = fnv(b, sizeof b, h); }
+    return h;                                        /* rectangle, remplissage : un seul sommet (les autres ne servent pas) */
 }
-/* empreinte de la mémoire vidéo là où les primitives données lisent leurs textures et palettes (pages de 64 x 256
- * mots, lignes de palette) : le reste (images du jeu, textures des éléments animés) ne change pas le fond de base */
+/* empreinte de la mémoire vidéo là où les primitives données lisent leurs textures (rectangle de texels de chacune,
+ * en mots de la mémoire vidéo selon la profondeur) et leurs palettes : le reste (images du jeu, textures des éléments
+ * animés, même dans la même page) ne change pas le fond de base. Rectangles dédoublonnés (les carreaux partagent). */
 static u64 vram_hash(const u16 *vr, const Prim *l, int n, u64 hs) {
-    u8 pg[32] = { 0 }, cl[512] = { 0 };
+    int rc[256][4], nr = 0;
     for (int i = 0; i < n; i++) {
-        const RState *s = &l[i].st; if (!l[i].textured || l[i].kind > 1) continue;
-        int px = (s->pg_x >> 6) & 15, py = (s->pg_y >> 8) & 1, np = s->pg_depth >= 2 ? 4 : s->pg_depth == 1 ? 2 : 1;   /* 256 texels = 1, 2 ou 4 pages */
-        for (int k = 0; k < np && px + k < 16; k++) pg[py * 16 + px + k] = 1;
-        if (s->pg_depth < 2) cl[s->clut_y & 511] = 1;
+        const Prim *p = &l[i]; const RState *s = &p->st; if (!p->textured || p->kind > 1) continue;
+        int u0, v0, u1, v1;
+        if (p->kind == 0) { u0 = u1 = p->v[0].u; v0 = v1 = p->v[0].v; for (int k = 1; k < 3; k++) { if (p->v[k].u < u0) u0 = p->v[k].u; if (p->v[k].u > u1) u1 = p->v[k].u; if (p->v[k].v < v0) v0 = p->v[k].v; if (p->v[k].v > v1) v1 = p->v[k].v; } }
+        else { u0 = p->v[0].u; v0 = p->v[0].v; u1 = u0 + (p->flipx ? -1 : 1) * (p->w - 1); v1 = v0 + (p->flipy ? -1 : 1) * (p->h - 1); if (u1 < u0) { int t = u0; u0 = u1; u1 = t; } if (v1 < v0) { int t = v0; v0 = v1; v1 = t; } }
+        if (s->twmx || s->twmy) { u0 = 0; u1 = 255; v0 = 0; v1 = 255; }   /* fenêtre de texture : toute la page */
+        if (u0 < 0) u0 = 0; if (v0 < 0) v0 = 0; if (u1 > 255) u1 = 255; if (v1 > 255) v1 = 255;
+        int sh = s->pg_depth == 0 ? 2 : s->pg_depth == 1 ? 1 : 0;
+        int r[2][4] = { { s->pg_x + (u0 >> sh), s->pg_y + v0, s->pg_x + (u1 >> sh), s->pg_y + v1 }, { s->clut_x, s->clut_y, s->clut_x + (s->pg_depth == 0 ? 15 : 255), s->clut_y } };
+        for (int k = 0; k < (s->pg_depth < 2 ? 2 : 1); k++) {
+            int d = 0; for (int j = 0; j < nr && !d; j++) d = !memcmp(rc[j], r[k], sizeof r[k]);
+            if (!d && nr < 256) memcpy(rc[nr++], r[k], sizeof r[k]);
+        }
     }
-    for (int p = 0; p < 32; p++) if (pg[p]) { int x0 = (p & 15) * 64, y0 = (p >> 4) * 256; for (int y = y0; y < y0 + 256; y++) hs = fnv(vr + (size_t)y * 1024 + x0, 128, hs); }
-    for (int y = 0; y < 512; y++) if (cl[y]) hs = fnv(vr + (size_t)y * 1024, 2048, hs);
-    return hs;
+    static int dbg2 = -1, nd; if (dbg2 < 0) dbg2 = getenv("LARGE_DEBUG") && atoi(getenv("LARGE_DEBUG")) >= 2;
+    for (int j = 0; j < nr; j++) {
+        u64 hj = 0xcbf29ce484222325ull;                /* empreinte propre à ce rectangle (comparable d'une image à l'autre) */
+        for (int y = rc[j][1]; y <= rc[j][3]; y++) {
+            int x0 = rc[j][0], x1 = rc[j][2]; if (x1 > 1023) x1 = 1023; if (x0 > x1) continue;
+            hj = fnv(vr + (size_t)(y & 511) * 1024 + x0, (size_t)(x1 - x0 + 1) * 2, hj);
+        }
+        hs = fnv(&hj, 8, hs);
+        if (dbg2 && nd < 3 * 64) { nd++; fprintf(stderr, "  rect %d : (%d,%d)-(%d,%d) h=%llx\n", j, rc[j][0], rc[j][1], rc[j][2], rc[j][3], (unsigned long long)hj); }
+    }
+    return hs ^ (u64)nr << 56;
 }
 static inline u32 hsh(u32 x, u32 y) { u32 h = x * 0x8da6b343u ^ y * 0xd8163841u; h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15; return h; }
 
@@ -104,8 +122,74 @@ static inline u32 hsh(u32 x, u32 y) { u32 h = x * 0x8da6b343u ^ y * 0xd8163841u;
  * du bloc S x S de chaque pixel d'origine) suffit ; la pose et les coutures se font à l'échelle S, pixel par pixel.
  * own : ce qu'est chaque pixel d'origine de l'image large : 0 réel ou déjà posé par le rendu (jamais réécrit),
  * 1 synthétisé (une couture peut le remplacer), 255 vide (SENT). */
-static u8 *lo, *own; static size_t lo_cap; static int lo_W, lo_H, lo_S, q_M, q_w, q_KB = KB;   /* q_KB : largeur de la bande source */
+static u8 *lo, *lo0, *own; static size_t lo_cap; static int lo_W, lo_H, lo_S, q_M, q_w, q_KB = KB;   /* q_KB : largeur de la bande source ; lo0 : vraies couleurs (lo passe en résidu) */
 static inline void rgb8(u16 c, int *o) { o[0] = (c & 31) << 3; o[1] = ((c >> 5) & 31) << 3; o[2] = ((c >> 10) & 31) << 3; }
+
+/* Base lente et résidu. Sur un dégradé ou un reflet (sol des écrans de sélection), répéter des pavés montre des marches
+ * de luminosité et les mêmes taches claires. On sépare donc l'image en une base lente (moyenne locale, fenêtre
+ * (2 LR + 1)² à l'échelle 1, calculée sur la bande source) et un résidu (le grain) : la synthèse ne travaille que sur le
+ * résidu, décalé de 16 pour tenir dans 5 bits ; dans la marge, la base est celle des LR + 1 colonnes au ras du bord
+ * (prolongée telle quelle sur toute la largeur), et les pavés posés y ajoutent leur résidu. Les pixels réels sont
+ * sauvegardés (bak) et remis tels quels à la fin. */
+#define LR 5
+static u8 *lbase, *own0; static int *ibase; static u16 *bak; static size_t lbase_cap, ibase_cap, bak_cap;   /* lbase : [côté][y][0..KBw] x 3, dx = KBw pour la marge */
+static u8 ryv[2][512];                            /* rayon vertical de la fenêtre par ligne et côté : LR, ou 1 sur les zones striées (sol réfléchissant) */
+
+static void slow_base(int side, int KBw) {
+    int M = q_M, w = q_w, W = lo_W, h = lo_H, x0 = side ? M + w - KBw : M, cw = KBw + 1;
+    int *I = ibase;                                   /* image intégrale (KBw + 1) x (h + 1) x 4 : sommes r, g, b, nombre */
+    memset(I, 0, sizeof(int) * cw * 4);
+    for (int y = 0; y < h; y++) {
+        int acc[4] = { 0, 0, 0, 0 }; int *row = I + (size_t)(y + 1) * cw * 4; const int *up = I + (size_t)y * cw * 4;
+        row[0] = row[1] = row[2] = row[3] = 0;
+        for (int dx = 0; dx < KBw; dx++) {
+            size_t k = (size_t)y * W + x0 + dx;
+            if (own[k] != 255) { acc[0] += lo[k * 3]; acc[1] += lo[k * 3 + 1]; acc[2] += lo[k * 3 + 2]; acc[3]++; }
+            for (int c = 0; c < 4; c++) row[(dx + 1) * 4 + c] = up[(dx + 1) * 4 + c] + acc[c];
+        }
+    }
+    for (int y = 0; y < h; y++) {
+        int ry = ryv[side][y & 511], ya = y - ry < 0 ? 0 : y - ry, yb = y + ry + 1 > h ? h : y + ry + 1;
+        for (int dx = 0; dx <= KBw; dx++) {
+            int xa, xb;                               /* colonnes [xa, xb) de la bande */
+            if (dx == KBw) { xa = side ? KBw - LR - 1 : 0; xb = side ? KBw : LR + 1; }   /* marge : fenêtre au ras du bord */
+            else { xa = dx - LR; xb = dx + LR + 1; }
+            if (xa < 0) xa = 0; if (xb > KBw) xb = KBw;
+            u8 *o = lbase + (((size_t)side * h + y) * (KB + 1) + dx) * 3;
+            const int *A = I + (size_t)yb * cw * 4, *B = I + (size_t)ya * cw * 4;
+            int n = A[xb * 4 + 3] - A[xa * 4 + 3] - B[xb * 4 + 3] + B[xa * 4 + 3];
+            if (n <= 0) { o[0] = o[1] = o[2] = 0; continue; }
+            for (int c = 0; c < 3; c++) o[c] = (u8)((A[xb * 4 + c] - A[xa * 4 + c] - B[xb * 4 + c] + B[xa * 4 + c]) / n);
+        }
+    }
+}
+
+/* dir -1 : bande et marge d'un côté passées en résidu (sauvegarde dans bak) ; +1 : retour (réels depuis bak) */
+static void shift_cols(int side, int KBw, int dir) {
+    int S = lo_S, st = 1024 * S, M = q_M, w = q_w, Wd = lo_W, h = lo_H;
+    int xa = side ? M + w - KBw : 0, xb = side ? Wd : M + KBw;
+    size_t bwd = (size_t)(M + KBw) * S;
+    for (int y = 0; y < h; y++) for (int x = xa; x < xb; x++) {
+        int dx = side ? (x >= M + w ? KBw : x - (M + w - KBw)) : (x < M ? KBw : x - M);
+        const u8 *L = lbase + (((size_t)side * h + y) * (KB + 1) + dx) * 3;
+        int d0 = dir * ((L[0] >> 3) - 16), d1 = dir * ((L[1] >> 3) - 16), d2 = dir * ((L[2] >> 3) - 16);
+        int real = dir > 0 && own0[(size_t)y * Wd + x] == 0;
+        for (int j = 0; j < S; j++) {
+            u16 *p = wb + (size_t)(y * S + j) * st + (size_t)x * S, *bk = bak + ((size_t)side * h * S + (size_t)y * S + j) * bwd + ((size_t)x - xa) * S;
+            for (int i = 0; i < S; i++) {
+                u16 c = p[i];
+                if (dir < 0) bk[i] = c;
+                if (real && (bk[i] & 0x7fff) != SENT) { p[i] = bk[i]; continue; }   /* (un sous-pixel vide d'une cellule réelle a été comblé : base ajoutée) */
+                if ((c & 0x7fff) == SENT) continue;
+                int r = (c & 31) + d0, g = ((c >> 5) & 31) + d1, b = ((c >> 10) & 31) + d2;
+                r = r < 0 ? 0 : r > 31 ? 31 : r; g = g < 0 ? 0 : g > 31 ? 31 : g; b = b < 0 ? 0 : b > 31 ? 31 : b;
+                u16 v = (u16)((c & 0x8000) | r | g << 5 | b << 10);
+                if ((v & 0x7fff) == SENT) v ^= 0x20;   /* jamais le marqueur de vide */
+                p[i] = v;
+            }
+        }
+    }
+}
 
 static void lo_cell(int x, int y) {                  /* recalcule lo / own du pixel d'origine (x, y) depuis wb */
     int S = lo_S, st = 1024 * S, r = 0, g = 0, b = 0, n = 0;
@@ -150,14 +234,35 @@ static void seam_cut(const int *diff, int nj, int nx, int *seam, int *E) {
 /* un pavé : choix dans la bande source, pose avec coutures. side 0 : marge gauche (le pavé est posé de la droite vers
  * la gauche, son recouvrement connu est à droite) ; 1 : marge droite. (tx0, ty0) coin du pavé posé (pixels d'origine
  * de l'image large, tx0 peut déborder du tampon), bw x bh sa taille, o le recouvrement ; sx0.. la bande source. */
-static void quilt_block(int side, int tx0, int ty0, int bw, int bh, int o, int sxa, int sxb, int sya, int syb, int top_known, int seed, int *tmp) {
-    int S = lo_S, W = lo_W, st = 1024 * S;
+static int quilt_block(int side, int tx0, int ty0, int bw, int bh, int o, int sxa, int sxb, int syl, int syh, int qr, int top_known, int seed, int *tmp, int *used, int nused, const int *twr, int twya, int twyb) {
+    int S = lo_S, W = lo_W, st = 1024 * S, M = q_M, w = q_w;
     /* 1. choix : différence quadratique moyenne sur les pixels connus du pavé cible (échelle 1), plus une préférence
-     *    pour les pavés proches du bord et de la même hauteur ; au hasard parmi les presque meilleurs (pas de répétition) */
-    int nbest = 0, cap = (sxb - sxa + 1) * (syb - sya + 1); if (cap < 1) return;
-    int *cand = tmp; double *cost = (double *)(tmp + cap * 2); double cmin = 1e30;
+     *    pour les pavés proches du bord et de la même hauteur ; au hasard parmi les presque meilleurs (pas de répétition).
+     *    Un pavé source doit tenir dans la largeur utile de chacune de ses lignes (twr : colonnes depuis le bord dont la
+     *    base reste celle du bord ; un objet collé au bord de l'écran en est exclu) : contrainte dure sur les zones
+     *    striées (ryv 1, sol réfléchissant), simple pénalité ailleurs (une bande sombre au ras du bord d'un mur ne doit
+     *    pas envoyer chercher les pavés loin de leur hauteur) ; faute de candidat à qr lignes de hauteur, on cherche à
+     *    3 qr puis à 9 qr sans cette contrainte */
+    int nbest = 0, cap = (sxb - sxa + 1) * (2 * 9 * qr + 1); if (cap < 1 || sxb < sxa) return -1;
+    int *cand = tmp; double *cost = (double *)(tmp + cap * 2); double cmin = 1e30; int sya = syl, syb = syh;
+    for (int att = 0; att < 3 && nbest == 0; att++) {
+    int q = att == 0 ? qr : att == 1 ? 3 * qr : 9 * qr;
+    sya = ty0 - q > syl ? ty0 - q : syl; syb = ty0 + q < syh ? ty0 + q : syh; if (syb < sya) syb = sya;
     for (int sy = sya; sy <= syb; sy++) for (int sx = sxa; sx <= sxb; sx += 2) {   /* une colonne sur deux : assez de choix, deux fois moins cher */
-        double s2 = 0, pen = 1.5 * (side ? sxb - sx : sx - sxa) + 2.0 * abs(sy - ty0), lim = (cmin * 1.15 + 1 - pen) * bw * bh; int n = 0;
+        int nsoft = 0;
+        if (att < 2 && twr) {
+            int dist = side ? M + w - sx : sx + bw - M, ok = 1;   /* (far est un mot réservé de windows.h) */
+            for (int j = 0; j < bh && ok; j++) { int y = sy + j; if (y >= twya && y < twyb && twr[y - twya] < dist) { if (ryv[side][y & 511] == 1) ok = 0; else nsoft++; } }
+            if (!ok) continue;
+        }
+        double s2 = 0, pen = 1.5 * (side ? sxb - sx : sx - sxa) + 2.0 * abs(sy - ty0) + 300.0 * nsoft / bh; int n = 0;
+        for (int k = 0; k < nused; k++) if (abs(used[k] - sx) < 4) pen += used[k] == sx ? 100 : 50;   /* déjà pris dans la rangée : variété */
+        /* typicité : un pavé qui s'écarte de la couleur du bord (base de la marge : objet, reflet isolé) ne se répète pas */
+        { double dv = 0; int nd = 0, KBf = q_KB < q_w ? q_KB : q_w;
+          for (int j = 0; j < bh; j++) { const u8 *m = lbase + (((size_t)side * lo_H + (sy + j)) * (KB + 1) + KBf) * 3; const u8 *p = lo0 + ((size_t)(sy + j) * lo_W + sx) * 3;
+              for (int i = 0; i < bw; i++, p += 3) { int d0 = p[0] - m[0], d1 = p[1] - m[1], d2 = p[2] - m[2]; dv += d0 * d0 + d1 * d1 + d2 * d2; nd++; } }
+          pen += 0.1 * (nd ? dv / nd : 0); }
+        double lim = (cmin * 1.15 + 1 - pen) * bw * bh;
         if (lim < 0) { cand[nbest * 2] = sx; cand[nbest * 2 + 1] = sy; cost[nbest++] = 1e30; continue; }   /* la préférence seule le disqualifie */
         for (int j = 0; j < bh && s2 <= lim; j++) {                    /* abandon dès que la différence dépasse les meilleurs */
             int ty = ty0 + j; if (ty < 0 || ty >= lo_H) continue;
@@ -173,6 +278,8 @@ static void quilt_block(int side, int tx0, int ty0, int bw, int bh, int o, int s
         cand[nbest * 2] = sx; cand[nbest * 2 + 1] = sy; cost[nbest] = c; nbest++;
         if (c < cmin) cmin = c;
     }
+    }
+    if (!nbest) return -1;
     int nok = 0; for (int k = 0; k < nbest; k++) if (cost[k] <= cmin * 1.15 + 1) nok++;
     int pick = (int)(hsh((u32)seed, (u32)(tx0 * 977 + ty0)) % (u32)nok), sx = 0, sy = 0;
     for (int k = 0; k < nbest; k++) if (cost[k] <= cmin * 1.15 + 1 && pick-- == 0) { sx = cand[k * 2]; sy = cand[k * 2 + 1]; break; }
@@ -231,6 +338,7 @@ static void quilt_block(int side, int tx0, int ty0, int bw, int bh, int o, int s
         }
     }
     for (int j = 0; j < bh; j++) { int ty = ty0 + j; if (ty < 0 || ty >= lo_H) continue; for (int i = 0; i < bw; i++) { int tx = tx0 + i; if (tx < 0 || tx >= W) continue; size_t k = (size_t)ty * W + tx; if (own[k] == 0) continue; lo_cell(tx, ty); if (own[k] != 255) own[k] = 1; } }
+    return sx;
 }
 
 /* une bande de lignes [ya, yb) dont la marge d'un côté est vide : remplie de pavés, de l'image vers l'extérieur */
@@ -238,20 +346,36 @@ static void quilt_run(int side, int ya, int yb, int *tmp) {
     int M = q_M, w = q_w, W = lo_W, Hs = yb - ya;
     int b = Hs < QB ? Hs : QB, o = b / 2 < 2 ? 2 : b / 2;   /* grand recouvrement : raccords mieux choisis, coutures cachées */
     if (b < 6) { flat_rows(side, ya, yb); return; }
-    int KBw = q_KB < w ? q_KB : w; if (b > KBw) { b = KBw; o = b / 2 < 2 ? 2 : b / 2; }
+    int KBw = q_KB < w ? q_KB : w;
+    if (b > KBw) { b = KBw; o = b / 2 < 2 ? 2 : b / 2; }
     if (b < 6) { flat_rows(side, ya, yb); return; }
+    /* largeur utile de la bande par ligne : colonnes depuis le bord tant que la base lente reste celle du bord (un objet
+     * collé au bord de l'écran dans le même sprite que le sol en est exclu ; la texture, lissée dans la base, ne compte
+     * pas ; seuil relatif à la clarté, les écrans assombris compris), moins 2 px de garde */
+    int twr[512], twyb = yb - ya > 512 ? ya + 512 : yb;
+    for (int y = ya; y < twyb; y++) {
+        const u8 *L = lbase + ((size_t)side * lo_H + y) * (KB + 1) * 3, *m = L + KBw * 3; int tw = 0, bad = 0, thr = (m[0] + m[1] + m[2]) * 45 / 100;
+        if (thr < 30) thr = 30;
+        for (int k = 0; k < KBw; k++) {
+            const u8 *p = L + (side ? KBw - 1 - k : k) * 3;
+            int d = abs(p[0] - m[0]) + abs(p[1] - m[1]) + abs(p[2] - m[2]);
+            if (d > thr) { if (++bad >= 2) break; } else { bad = 0; tw = k + 1; }
+        }
+        twr[y - ya] = tw >= KBw ? KBw : tw - 2;
+    }
     int s = b - o, bx0 = side ? M + w - KBw : M;
     int ncol = (M + s - 1) / s, nrow = Hs <= b ? 1 : (Hs - b + s - 1) / s + 1;
     for (int r = 0; r < nrow; r++) {
         int ty = ya + r * s; if (ty + b > yb) ty = yb - b;
         int up = r == 0 && ya >= o ? o : 0;          /* première rangée : le pavé englobe o lignes connues au-dessus (raccord) */
         int ty0 = ty - up, bh = b + up;
-        int sya = ya - up, syb = yb - bh; if (syb < sya) syb = sya;
-        if (ty0 - QR > sya) sya = ty0 - QR; if (ty0 + QR < syb) syb = ty0 + QR;
+        int sya = ya - up, syb = yb - bh; if (syb < sya) syb = sya;   /* lignes sources possibles : dans la bande à prolonger */
         if (sya < 0) sya = 0; if (syb + bh > lo_H) syb = lo_H - bh; if (syb < sya) syb = sya;
+        int used[64], nused = 0;
         for (int c = 0; c < ncol; c++) {
             int tx0 = side ? M + w - o + c * s : M + o - c * s - b;
-            quilt_block(side, tx0, ty0, b, bh, o, bx0, bx0 + KBw - b, sya, syb, r > 0 || up > 0, side * 7919 + r * 131 + c, tmp);
+            int sx = quilt_block(side, tx0, ty0, b, bh, o, bx0, bx0 + KBw - b, sya, syb, QR, r > 0 || up > 0, side * 7919 + r * 131 + c, tmp, used, nused, twr, ya, twyb);
+            if (sx >= 0 && nused < 64) used[nused++] = sx;
         }
     }
     (void)W;
@@ -260,7 +384,7 @@ static void quilt_run(int side, int ya, int yb, int *tmp) {
 /* toutes les bandes vides des deux marges, en parallèle (bandes indépendantes) */
 static struct { int side, ya, yb; } runs[256]; static int nruns;
 static void quilt_part(int t, int N) {
-    size_t need = (size_t)(QB + QB / 2) * (QB + QB / 2) * lo_S * lo_S * 2 + 2 * (QB + QB) * lo_S + 8 + (size_t)(KB + 1) * (2 * QR + 1) * 4;
+    size_t need = (size_t)(QB + QB / 2) * (QB + QB / 2) * lo_S * lo_S * 2 + 2 * (QB + QB) * lo_S + 8 + (size_t)(KB + 1) * (18 * QR + 1) * 4;
     int *tmp = malloc(need * sizeof(int)); if (!tmp) return;
     for (int k = t; k < nruns; k += N) quilt_run(runs[k].side, runs[k].ya, runs[k].yb, tmp);
     free(tmp);
@@ -268,9 +392,14 @@ static void quilt_part(int t, int N) {
 static void synth_margins(int S, int M, int w, int h, int Wd, int kb) {
     lo_S = S; lo_W = Wd; lo_H = h; q_M = M; q_w = w; q_KB = kb;
     size_t n = (size_t)Wd * h;
-    if (n > lo_cap) { free(lo); free(own); lo = malloc(n * 3); own = malloc(n); lo_cap = lo && own ? n : 0; if (!lo_cap) return; }
+    if (n > lo_cap) { free(lo); free(lo0); free(own); free(own0); lo = malloc(n * 3); lo0 = malloc(n * 3); own = malloc(n); own0 = malloc(n); lo_cap = lo && lo0 && own && own0 ? n : 0; if (!lo_cap) return; }
+    { size_t lb = (size_t)2 * h * (KB + 1) * 3, ib = (size_t)(KB + 1) * (h + 1) * 4, bb = (size_t)2 * h * S * (M + KB) * S;
+      if (lb > lbase_cap) { free(lbase); lbase = malloc(lb); lbase_cap = lbase ? lb : 0; if (!lbase_cap) return; }
+      if (ib > ibase_cap) { free(ibase); ibase = malloc(ib * sizeof(int)); ibase_cap = ibase ? ib : 0; if (!ibase_cap) return; }
+      if (bb > bak_cap) { free(bak); bak = malloc(bb * 2); bak_cap = bak ? bb : 0; if (!bak_cap) return; } }
     memset(own, 255, n);
     for (int y = 0; y < h; y++) for (int x = 0; x < Wd; x++) lo_cell(x, y);
+    int KBw = kb < w ? kb : w;
     nruns = 0;
     int st = 1024 * S;
     /* sur une ligne à prolonger, la colonne de l'image collée au bord est parfois le texel de bordure du sprite coupé
@@ -292,6 +421,29 @@ static void synth_margins(int S, int M, int w, int h, int Wd, int kb) {
             }
         }
     }
+    /* zones striées (variation verticale bien plus forte que l'horizontale : sol réfléchissant, perspective) : la base y
+     * suit chaque ligne de près (rayon vertical 1) pour que les stries se prolongent ; ailleurs rayon LR */
+    memset(ryv, LR, sizeof ryv);
+    for (int side = 0; side < 2; side++) {
+        int X = side ? (M + w) * S : M * S - 1, x0 = side ? M + w - KBw : M, y = 0;
+        while (y < h) {
+            while (y < h && (wb[(size_t)(y * S) * st + X] & 0x7fff) != SENT) y++;
+            int ya = y; while (y < h && (wb[(size_t)(y * S) * st + X] & 0x7fff) == SENT) y++;
+            if (y - ya < 6) continue;
+            long dh = 0, dv = 0; int nh = 0, nv = 0;
+            for (int yy = ya; yy < y; yy++) for (int x = x0; x < x0 + KBw; x++) {
+                size_t k = (size_t)yy * Wd + x; if (own[k] == 255) continue;
+                int l = lo[k * 3] * 3 + lo[k * 3 + 1] * 6 + lo[k * 3 + 2];
+                if (x + 1 < x0 + KBw && own[k + 1] != 255) { dh += abs(l - (lo[k * 3 + 3] * 3 + lo[k * 3 + 4] * 6 + lo[k * 3 + 5])); nh++; }
+                if (yy + 1 < y && own[k + Wd] != 255) { size_t q = k + Wd; dv += abs(l - (lo[q * 3] * 3 + lo[q * 3 + 1] * 6 + lo[q * 3 + 2])); nv++; }
+            }
+            if (nh && nv && dv * nh > (long)(1.6 * dh * nv) + 20L * nv * nh) for (int yy = ya; yy < y && yy < 512; yy++) ryv[side][yy] = 1;
+        }
+    }
+    /* base lente, puis bandes et marges passées en résidu (lo refait sur ces colonnes) */
+    memcpy(own0, own, n); memcpy(lo0, lo, n * 3);
+    for (int side = 0; side < 2; side++) { slow_base(side, KBw); shift_cols(side, KBw, -1); }
+    for (int y = 0; y < h; y++) { for (int x = 0; x < M + KBw; x++) lo_cell(x, y); for (int x = M + w - KBw; x < Wd; x++) lo_cell(x, y); }
     for (int side = 0; side < 2; side++) {
         int X = side ? (M + w) * S : M * S - 1, y = 0;
         while (y < h) {
@@ -307,6 +459,7 @@ static void synth_margins(int S, int M, int w, int h, int Wd, int kb) {
         for (int X = M * S - 1; X >= 0; X--) if ((row[X] & 0x7fff) == SENT) row[X] = X + 1 < M * S ? row[X + 1] : (row[M * S] & 0x7fff) == SENT ? 0 : row[M * S];
         for (int X = (M + w) * S; X < Wd * S; X++) if ((row[X] & 0x7fff) == SENT) row[X] = X > (M + w) * S ? row[X - 1] : (row[X - 1] & 0x7fff) == SENT ? 0 : row[X - 1];
     }
+    for (int side = 0; side < 2; side++) shift_cols(side, KBw, 1);   /* base remise, pixels réels intacts */
 }
 
 /* ------------------------------------------------------------------ primitives : boîtes, déplacements */
@@ -460,7 +613,13 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
             int l = bx[i].x0 <= 1, r = bx[i].x1 >= w - 1;
             if (l) { q.w += q.v[0].x; q.v[0].x = 0; q.v[0].fx = 0; q.st.cx1 = 0; }
             if (r) { q.w = Wd - q.v[0].x; q.st.cx2 = Wd - 1; }
-        } else if (cls[i] == C_BG && q.kind == 2) { q.st.cx1 = 0; q.st.cx2 = Wd - 1; }   /* remplissage : la marge reste vide (il ne couvre que l'écran) */
+        } else if (cls[i] == C_BG && q.kind == 2) {                       /* remplissage : ramené à l'écran (le jeu efface tantôt l'une,
+                                                                           * tantôt l'autre de ses deux images : même dessin, même empreinte) */
+            int x0 = q.v[0].x < M ? M : q.v[0].x, y0 = q.v[0].y < 0 ? 0 : q.v[0].y, x1 = q.v[0].x + q.w > M + w ? M + w : q.v[0].x + q.w, y1 = q.v[0].y + q.h > h ? h : q.v[0].y + q.h;
+            if (x1 <= x0 || y1 <= y0) continue;
+            q.v[0].x = x0; q.v[0].y = y0; q.v[0].fx = x0 * FP; q.v[0].fy = y0 * FP; q.w = x1 - x0; q.h = y1 - y0; q.st.cx1 = 0; q.st.cx2 = Wd - 1;
+            q.minx = x0; q.maxx = x1; q.miny = y0; q.maxy = y1;
+        }
         clipclamp(&q);
         wk[pass == 0 ? nb++ : pass == 1 ? nb + nm++ : nb + nm + nfg++] = q;
         if (cls[i] == C_BG && q.textured && !q.semi && q.kind <= 1 && grp[i] < 0 && ncut < 64) {
@@ -481,7 +640,12 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
     int st = 1024 * S; double t0 = now_ms();
     u64 hh = 0xcbf29ce484222325ull ^ (u64)nb << 32 ^ (u64)ncut << 48 ^ (u64)(S | M << 4 | w << 14 | h << 24);
     for (int i = 0; i < nb; i++) hh = prim_hash(&wk[i], hh);
-    hh = fnv(cut, sizeof *cut * ncut, hh); hh = vram_hash(vr, wk, nb, hh);
+    u64 hp = hh;
+    hh = fnv(cut, sizeof *cut * ncut, hh); u64 hc = hh; hh = vram_hash(vr, wk, nb, hh);
+    { static int dbg2 = -1, nfr; if (dbg2 < 0) dbg2 = getenv("LARGE_DEBUG") && atoi(getenv("LARGE_DEBUG")) >= 2;
+      if (dbg2 && nfr++ < 3) { fprintf(stderr, "== image %d : nb=%d nm=%d nfg=%d ncut=%d hp=%llx hc=%llx hv=%llx (n=%d)\n", nfr, nb, nm, nfg, ncut, (unsigned long long)hp, (unsigned long long)hc, (unsigned long long)hh, n);
+        for (int i = 0; i < nb; i++) { const Prim *q = &wk[i]; fprintf(stderr, "  b%3d k%d tex%d semi%d x=%d..%d y=%d..%d pg=%d,%d clut=%d,%d uv=%d,%d col=%d,%d,%d clip=%d..%d h=%llx\n", i, q->kind, q->textured, q->semi, q->minx, q->maxx, q->miny, q->maxy, q->st.pg_x, q->st.pg_y, q->st.clut_x, q->st.clut_y, q->v[0].u, q->v[0].v, q->v[0].r, q->v[0].g, q->v[0].b, q->st.cx1, q->st.cx2, (unsigned long long)prim_hash(q, 0)); }
+        for (int c = 0; c < ncut; c++) fprintf(stderr, "  cut side%d %d..%d\n", cut[c].side, cut[c].y0, cut[c].y1); } }
     ph[5] += now_ms() - t0; t0 = now_ms();
     size_t rowb = (size_t)Wd * S * 2;
     if (!wbg || bg_rows != h * S || bg_cols != Wd * S || hh != bg_hash) {
