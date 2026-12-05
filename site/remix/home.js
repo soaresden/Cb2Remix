@@ -15,6 +15,23 @@
   SL.forEach((_, i) => { const b = document.createElement('button'); b.type = 'button'; b.ariaLabel = String(i + 1); b.onclick = () => { show(i); run(); }; DT.appendChild(b); });
   SL[0].classList.add('on'); DT.children[0].classList.add('on'); cap(); run();
   PV.addEventListener('loadedmetadata', () => SC.classList.add('ready'));
+  // 1re visite (rien dans localStorage) : la bande-annonce s'ouvre en grand, sans le son (seule lecture automatique
+  // permise par les navigateurs) ; un bouton met le son, l'autre la ferme. Ensuite, elle se lit dans la télé.
+  const KEY = 'cb2_promo_vue';
+  PV.addEventListener('loadedmetadata', () => {
+    let seen = true; try { seen = !!localStorage.getItem(KEY); localStorage.setItem(KEY, '1'); } catch (e) {}
+    if (seen || document.querySelector('.promo-big')) return;
+    const box = document.createElement('div'), v = document.createElement('video'), bar = document.createElement('div');
+    box.className = 'promo-big'; bar.className = 'pb-bar';
+    v.src = PV.currentSrc || PV.src; v.muted = true; v.autoplay = true; v.playsInline = true;
+    const btn = (k, f) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t(k); b.onclick = f; bar.appendChild(b); return b; };
+    const close = () => { v.pause(); box.remove(); document.removeEventListener('keydown', esc); };
+    const esc = (e) => { if (e.key === 'Escape') close(); };
+    const snd = btn('promo_sound', () => { v.muted = false; v.currentTime = 0; v.play(); snd.remove(); });
+    btn('promo_skip', close);
+    v.addEventListener('ended', close); document.addEventListener('keydown', esc);
+    box.append(v, bar); document.body.appendChild(box); v.play().catch(() => {});
+  }, { once: true });
   PV.addEventListener('error', () => SC.classList.add('novideo'));
   $('#hplay').onclick = () => { SC.classList.add('playing'); cap(); PV.play(); };
   PV.addEventListener('ended', () => { SC.classList.remove('playing'); cap(); });
