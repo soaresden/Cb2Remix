@@ -51,27 +51,50 @@ def course(r, w=0):                                  # -> appuis jusqu'au dépar
     return p + [(tw, 'CROSS'), (tw + 250, 'DOWN'), (tw + 350, 'DOWN'), (tw + 450, 'CROSS')], tw + 1200
 
 # ------------------------------------------------------------------ partie 1 : ce qui s'allume, et quand
-A0, AGO = 4380, 4560                                 # START / READY de la 1re course, GO (sur un temps fort de la musique)
+HUB3 = [(3600, 'DOWN'), (3700, 'CROSS'), (3900, 'RIGHT'), (4100, 'RIGHT'), (4300, 'CROSS'), (4600, 'DOWN'), (4700, 'CROSS')]
+                                                     # hub -> COURSE, Droite x2 : 3e piste (Bear in the forest, des sapins partout)
+A0, AGO = 5300, 5480                                 # START / READY de la descente, GO (sur un temps fort de la musique)
 def temps(n): return round(AGO + n * TEMPS)          # image du jeu du n-ième temps après le GO
-ETAPES = [   # image du jeu (tous les 6 temps), touches du menu (onglet, ligne), titre, sous-titre
-    (temps(8), [(5, 5)], 'WIDESCREEN 16:9', 'the whole slope, no black bars'),
-    (temps(14), [], 'CAMERA VIEWS', 'low and far, on Triangle'),
-    (temps(20), [(6, 3)] * 3 + [(6, 4), (6, 5)], 'HD GRAPHICS', 'four times sharper, rock steady'),
-    (temps(26), [(6, 12)], '60 FPS', 'smooth, instead of 25'),
-    (temps(32), [(6, 10)], 'POWDER SNOW', 'kicked up by the board'),
-    (temps(38), [(6, 16)], 'HD FABRIC OUTFITS', 'see every stitch'),
-    (temps(44), [(6, 6)], 'REDRAWN HUD', 'crisp timer, speedometer and text'),
-    (temps(50), [(6, 9)], 'REDRAWN TREES', 'real pines along the slope'),
-    (temps(56), [(6, 8)], 'MOUNTAINS & SKY', 'painted panoramas, not pixels'),
-    (temps(62), [(6, 11)], 'LIGHTING', 'relief, shadows and haze'),
-    (temps(68), [(6, 14)], 'SENSE OF SPEED', 'snow flying at the screen'),
+# Jauge du boost (mod du Remix, bit 21 des options 0x80057438 : 1 = coupé) : coupée au départ, allumée à l'étape BOOST.
+# Le mot du haut (0x8005743A) de la carte de la vidéo vaut 0x8004 (bits 18 et 31).
+BOOST_OFF, BOOST_ON = '8024', '8004'
+ZOOM_TISSU = (0.50, 0.66, 2.4)                       # zoom (centre x, y en part de l'image, facteur) : le rider
+ZOOM_HUD = (0.14, 0.10, 2.8)                         # le chrono (pas de place affichée en Free Style)
+ETAPES = [   # image du jeu, touches du menu (onglet, ligne), titre, sous-titre, zoom
+    # gardées : ce qui se voit à l'image (essais avant / après) ; retirés : éclairage, neige de la piste (écart
+    # moyen < 7 / 255), sapins redessinés (aucune recette pour les sapins de cette piste), montagnes et ciel (allumés
+    # avec l'image HD : le ciel se voit à peine dans cette forêt)
+    (temps(8), [(5, 5)], 'WIDESCREEN 16:9', 'the whole slope, no black bars', None),
+    (temps(14), [], 'CAMERA VIEWS', 'low and far, on Triangle', None),
+    (temps(20), [(6, 3)] * 3 + [(6, 4), (6, 5), (6, 8)], 'HD GRAPHICS', 'four times sharper, rock steady', None),
+    (temps(26), [(6, 12)], '60 FPS', 'smooth, instead of 25', None),
+    (temps(32), [(6, 16)], 'HD FABRIC OUTFITS', 'see every stitch', ZOOM_TISSU),
+    (temps(40), [(6, 6)], 'REDRAWN HUD', 'crisp timer, speedometer and text', ZOOM_HUD),
+    (temps(48), [(6, 14)], 'POWDER SNOW', 'kicked up by the board', None),
+    (temps(60), [], 'BOOST', 'tricks fill it, R2 to blast', None),
 ]
-A1 = temps(78)
+A1 = temps(80)
 CAMERA = [temps(14) + 10 + round(3 * TEMPS * i) for i in range(4)]   # Triangle : vues du Remix puis retour à la vue normale
+R2 = (temps(71) + 1, temps(71) + 61)                     # boost dépensé (la jauge s'est remplie aux sauts)
 # appuis de la descente (image de début, image de fin, bouton), trouvés par le pilote glouton (voir l'en-tête ; il part
 # d'une sauvegarde rapide, après laquelle les appuis arrivent une image plus tard : +1 ici pour un démarrage complet) :
 # virages Gauche / Droite et trois sauts (X tenu, vrille pendant l'élan, grab en l'air)
-VIRAGES = [
+VIRAGES = [   # 3e piste : la descente de la partie 1
+    (5480, 5491, 'RIGHT'), (5504, 5523, 'RIGHT'), (5528, 5547, 'RIGHT'), (5552, 5571, 'RIGHT'),
+    (5576, 5595, 'RIGHT'), (5600, 5619, 'RIGHT'), (5624, 5643, 'LEFT'), (5648, 5667, 'LEFT'), (5672, 5691, 'LEFT'),
+    (5696, 5726, 'CROSS'), (5712, 5726, 'RIGHT'), (5729, 5738, 'CIRCLE'), (5750, 5761, 'LEFT'), (5774, 5785, 'LEFT'),
+    (5798, 5809, 'LEFT'), (5822, 5841, 'LEFT'), (5846, 5865, 'LEFT'), (5870, 5889, 'RIGHT'), (5894, 5913, 'RIGHT'),
+    (5918, 5937, 'RIGHT'), (5942, 5961, 'RIGHT'), (5966, 5977, 'LEFT'), (6014, 6033, 'RIGHT'), (6038, 6057, 'RIGHT'),
+    (6062, 6081, 'RIGHT'), (6086, 6105, 'RIGHT'), (6134, 6145, 'LEFT'), (6182, 6201, 'LEFT'), (6206, 6217, 'LEFT'),
+    (6230, 6282, 'CROSS'), (6285, 6294, 'SQUARE'), (6306, 6325, 'RIGHT'), (6330, 6349, 'RIGHT'),
+    (6370, 6389, 'RIGHT'), (6394, 6413, 'RIGHT'), (6418, 6429, 'RIGHT'), (6442, 6453, 'RIGHT'),
+    (6490, 6509, 'RIGHT'), (6514, 6533, 'LEFT'), (6538, 6557, 'LEFT'), (6562, 6581, 'LEFT'), (6586, 6597, 'RIGHT'),
+    (6610, 6629, 'LEFT'), (6634, 6653, 'RIGHT'), (6658, 6669, 'RIGHT'), (6682, 6701, 'LEFT'), (6706, 6717, 'LEFT'),
+    (6730, 6741, 'RIGHT'), (6754, 6765, 'RIGHT'), (6778, 6797, 'RIGHT'), (6802, 6821, 'RIGHT'),
+    (6826, 6845, 'RIGHT'), (6850, 6869, 'RIGHT'), (6874, 6893, 'RIGHT'), (6898, 6917, 'LEFT'), (6922, 6941, 'LEFT'),
+    (6946, 6965, 'RIGHT'), (6970, 6989, 'RIGHT'),
+]
+VIRAGES1 = [   # 1re piste : courses de l'écran partagé
     (4560, 4579, 'LEFT'), (4585, 4596, 'RIGHT'), (4609, 4620, 'RIGHT'), (4633, 4644, 'RIGHT'), (4657, 4668, 'RIGHT'),
     (4681, 4700, 'LEFT'), (4705, 4742, 'CROSS'), (4721, 4742, 'RIGHT'), (4745, 4754, 'CIRCLE'), (4767, 4786, 'LEFT'),
     (4791, 4810, 'RIGHT'), (4815, 4834, 'LEFT'), (4839, 4858, 'LEFT'), (4863, 4882, 'LEFT'), (4887, 4906, 'LEFT'),
@@ -88,12 +111,13 @@ VIRAGES = [
 ]
 
 def seq_course():
-    p = [(f, b) for f, b in MENU] + [(3600, 'DOWN'), (3700, 'DOWN'), (3800, 'CROSS')] + [(f, 'TRIANGLE') for f in CAMERA] + VIRAGES
+    p = MENU + HUB3 + [(f, 'TRIANGLE') for f in CAMERA] + [(R2[0], R2[1], 'R2')] + VIRAGES
     keys = [(f, t, l) for f, ks, *_ in ETAPES for t, l in ks]
-    return dict(nom='course', press=p, keys=keys, debut=A0, fin=A1, opts=ORIG + NARROW)
+    boost = ['--poke', f'2100:8005743A:{BOOST_OFF}', '--poke', f"{ETAPES[-1][0]}:8005743A:{BOOST_ON}"]
+    return dict(nom='course', press=p, keys=keys, debut=A0, fin=A1, opts=ORIG + NARROW + boost)
 
 def seqs():
-    S = [seq_course()]
+    S = [seq_course(), dict(nom='titre', disque='pal', press=[(2200, 'START')], debut=2300, fin=2302, opts=['--scale', '4', '--hdtex'])]
     # riders de Irin à Snowman (Jicchi Nick Kelly Boss Gray Snowman), une seconde et un temps chacun
     p = [(f, b) for f, b in MENU] + [(3450, 'CROSS'), (3600, 'RIGHT'), (3670, 'RIGHT'), (3740, 'RIGHT')] + [(3800 + 60 * i, 'RIGHT') for i in range(6)]
     S.append(dict(nom='riders', press=p, debut=3790, fin=4170, opts=FULL + NARROW))
@@ -103,8 +127,8 @@ def seqs():
         S.append(dict(nom=nom, press=p, debut=ts + 100, fin=ts + 130 + 60 * nw + 60, opts=FULL + NARROW))
     for nom, r, w in (('c_jicchi', 4, 0), ('c_nick', 5, 0), ('c_kelly', 6, 0), ('c_cindy', 2, 1), ('c_irin', 3, 1), ('c_boss', 7, 1)):
         p, go = course(r, w)
-        d = go + 10 - AGO                            # leur GO réel : 760 images après le dernier X, comme la 1re course
-        vir = [(f + d, g + d, b) for f, g, b in VIRAGES if f < AGO + 360]                    # mêmes virages, sur leur GO
+        d = go + 10 - 4560                           # leur GO réel : 760 images après le dernier X (1re piste : GO à 4560)
+        vir = [(f + d, g + d, b) for f, g, b in VIRAGES1 if f < 4560 + 360]                    # mêmes virages, sur leur GO
         S.append(dict(nom=nom, press=[(f, b) for f, b in MENU] + p + vir, debut=go + 60, fin=go + 360, opts=FULL + WIDE,
                       ecran=go + 300 if nom == 'c_boss' else None))
     p = [(f, b) for f, b in MENU] + [(3450, 'RIGHT'), (3520, 'DOWN'), (3600, 'CROSS')] + [(3700 + 20 * i, 'DOWN') for i in range(12)]
@@ -128,7 +152,7 @@ def enregistrer(a, s, log):
     for x in s['press']: cmd += ['--press', f'{x[0]}-{x[1] if len(x) == 3 else x[0] + 4}:{x[-1]}']
     for f, t, l in s.get('keys', []): cmd += ['--menu-key', f'{f}:{t}:{l}']
     if s.get('ecran'): cmd += ['--menu-taille', '1280x720', '--ecran', f"{s['ecran']}:{os.path.join(a.work, 'menu_f1.png')}"]
-    sh(cmd + [a.remix], log)
+    sh(cmd + [a.pal if s.get('disque') == 'pal' else a.remix], log)
     sh([a.ffmpeg, '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', os.path.join(d, 'video.rgb'),
         '-i', os.path.join(d, 'audio.wav'), '-c:v', 'libx264', '-preset', 'fast', '-crf', '12', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le',
         out], log)
@@ -169,6 +193,63 @@ def menu_png(src, path):
     m.thumbnail((W - 160, H - 190)); im.alpha_composite(m, ((W - m.width) // 2, 40))
     d = ImageDraw.Draw(im); bandeau(d, 'TWEAK IT LIVE', 'F1 menu: change everything live'); im.save(path)
 
+# ------------------------------------------------------------------ zoom et logo final
+def zoom_expr(fen):
+    """fen : [(t0, t1, (cx, cy, z))] -> expressions zoompan (facteur, x, y) : entrée en 0,4 s, tenu, retour en 0,4 s"""
+    T = 'in/%d' % FPS
+    def e(t0, t1):                                    # 0 -> 1 -> 0, adouci
+        a, b = t0 + 0.25, t1 - 0.35
+        u = f"clip(min(({T}-{a:.3f})/0.4,({b:.3f}-{T})/0.4),0,1)"
+        return f"({u}*{u}*(3-2*{u}))"
+    z = '1' + ''.join(f"+{zz - 1:.3f}*{e(t0, t1)}" for t0, t1, (cx, cy, zz) in fen)
+    def pos(i, n):                                    # centre de la fenêtre en cours (n : 'iw' / 'ih')
+        x = '0.5'
+        for t0, t1, c in reversed(fen): x = f"if(between({T},{t0:.3f},{t1:.3f}),{c[i]},{x})"
+        return f"clip({x}*{n}-{n}/zoom/2,0,{n}-{n}/zoom)"
+    return z, pos(0, 'iw'), pos(1, 'ih')
+
+def logo_final(a, P, dl):
+    """logo du jeu (écran titre du disque du joueur, enregistré en x4) + « REMIX » qui frappe sur le 5e temps, puis
+    « by Soaresden » et la ligne du bas ; images calculées ici, encodées dans le dossier de travail (jamais dans le dépôt)"""
+    import numpy as np
+    src = P('titre.png')
+    sh([a.ffmpeg, '-y', '-v', 'error', '-i', P('titre.mkv'), '-frames:v', '1', src], P('bande_annonce.log'))
+    t = Image.open(src).convert('RGB'); A = np.asarray(t).astype(np.int32)
+    lum = A.max(2); rows = np.where(lum[: int(t.height * 0.72)].max(1) > 40)[0]; cols = np.where(lum[: int(t.height * 0.72)].max(0) > 40)[0]
+    lg = t.crop((cols[0] - 8, rows[0] - 8, cols[-1] + 8, rows[-1] + 8)).convert('RGBA')
+    al = np.clip(np.asarray(lg.convert('RGB')).astype(np.int32).max(2) * 6, 0, 255).astype(np.uint8)   # détourage : fond noir -> transparent
+    lg.putalpha(Image.fromarray(al)); lw = 820; lg = lg.resize((lw, int(lg.height * lw / lg.width)), Image.LANCZOS)
+    rx = promo.mot_remix(a.noto); rx = rx.resize((560, int(rx.height * 560 / rx.width)), Image.LANCZOS)
+    f1, f2 = promo.font('CaveatBrush-Regular.ttf', 70), promo.font('Tinos-Bold.ttf', 28)
+    bg = promo.fond(W, H).convert('RGBA'); n = int(dl * FPS); out = P('logo_anim.mkv')
+    ff = subprocess.Popen([a.ffmpeg, '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
+                           '-c:v', 'libx264', '-preset', 'fast', '-crf', '12', '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
+    ly = 50; ry = ly + lg.height + 70; frappe = 4 * BEAT
+    for k in range(n):
+        tt = k / FPS; im = bg.copy()
+        u = min(1, tt / (2 * BEAT)); sc = 1.10 - 0.10 * (1 - (1 - u) ** 3)
+        l2 = lg.resize((int(lg.width * sc), int(lg.height * sc)), Image.BILINEAR)
+        if tt < 0.3: l2.putalpha(Image.fromarray((np.asarray(l2.getchannel('A')) * (tt / 0.3)).astype(np.uint8)))
+        dx = dy = 0
+        if tt >= frappe:                               # REMIX : frappe (de x3 à x1 en 0,1 s), tremblement, éclair
+            v = min(1, (tt - frappe) / 0.10); s2 = 1 + 2.0 * (1 - v) ** 2
+            amp = max(0, 1 - (tt - frappe) / 0.45) * 12; dx = int(amp * ((k * 7919) % 3 - 1)); dy = int(amp * ((k * 104729) % 3 - 1))
+        im.alpha_composite(l2, ((W - l2.width) // 2 + dx, ly + (lg.height - l2.height) // 2 + dy))
+        if tt >= frappe:
+            r2 = rx.resize((int(rx.width * s2), int(rx.height * s2)), Image.BILINEAR)
+            if v < 1: r2.putalpha(Image.fromarray((np.asarray(r2.getchannel('A')) * v).astype(np.uint8)))
+            im.alpha_composite(r2, (W // 2 - r2.width // 2 + dx, ry - r2.height // 2 + dy))
+        d = ImageDraw.Draw(im)
+        for t0, y, txt, f, c in ((6 * BEAT, 600, 'by Soaresden', f1, (244, 251, 255)), (8 * BEAT, 682, 'decompiled · native PC port · mods', f2, (157, 179, 204))):
+            if tt >= t0:
+                w8 = min(1, (tt - t0) / 0.35); y2 = y + int(18 * (1 - w8))
+                promo.texte_ombre(d, (W / 2, y2), txt, f, tuple(int(cc * w8) for cc in c) , stroke=(10, 16, 28), sw=3 if f is f1 else 1, anchor='mm')
+        if frappe <= tt < frappe + 0.25:              # éclair blanc
+            im = Image.blend(im, Image.new('RGBA', (W, H), (255, 255, 255, 255)), 0.7 * (1 - (tt - frappe) / 0.25))
+        ff.stdin.write(im.convert('RGB').tobytes())
+    ff.stdin.close(); ff.wait()
+    return out
+
 # ------------------------------------------------------------------ montage
 class Graphe:
     """un filtre ffmpeg construit pas à pas : entrées, puis chaînes nommées"""
@@ -191,6 +272,10 @@ def monter(a, log):
         en = f":enable='between(t,{t0:.3f},{t1:.3f})'" if t1 is not None else (f":enable='gte(t,{t0:.3f})'" if t0 else '')
         fc.append(f"[{i}:v]format=rgba,fade=t=in:st={t0:.3f}:d={fondu}:alpha=1[{c}]")
         fc.append(f"[{v}][{c}]overlay=0:0:shortest=1{en}[{o}]"); return o
+    def zoom(v, fen):
+        if not fen: return v
+        z, x, y = zoom_expr(fen); o = g.lab()
+        fc.append(f"[{v}]scale={2 * W}:{2 * H},zoompan=z='{z}':x='{x}':y='{y}':d=1:s={W}x{H}:fps={FPS},setsar=1[{o}]"); return o
     def eclair(v, ts):
         o = g.lab(); fc.append(f"[{v}]" + ','.join(f"eq=brightness=0.35:enable='between(t,{t:.3f},{t + 0.07:.3f})'" for t in ts) + f"[{o}]"); return o
     segs = []                                         # (vidéo, son, durée)
@@ -199,7 +284,8 @@ def monter(a, log):
     dur = (A1 - A0) / 50
     v, au = clip('course', 0, dur)
     faites, ts = [], []
-    for k, (f, _, titre, sous) in enumerate(ETAPES):
+    v = zoom(v, [((f - A0) / 50, ((ETAPES[k + 1][0] if k + 1 < len(ETAPES) else A1) - A0) / 50, z) for k, (f, _, _, _, z) in enumerate(ETAPES) if z])
+    for k, (f, _, titre, sous, _) in enumerate(ETAPES):
         t = (f - A0) / 50; tf = (ETAPES[k + 1][0] - A0) / 50 if k + 1 < len(ETAPES) else dur
         png = P(f'etape_{k}.png'); pastilles(png, faites, titre, sous); v = calque(v, png, t, tf - 0.02, 0.15)
         faites.append(titre); ts.append(t)
@@ -222,8 +308,8 @@ def monter(a, log):
     morceau('riders', 0.2, 8 * BEAT, 'JICCHI, NICK & KELLY', 'the CPU riders, finally playable', True)
     partage(['c_jicchi', 'c_nick', 'c_kelly'], 0.6, 12 * BEAT, 'ALL THREE RACING', 'with their own voices and tricks')
     morceau('riders', 3.8, 8 * BEAT, 'BOSS, GRAY & SNOWMAN', 'hidden riders, unlocked from the start', True)
-    morceau('tenues_cindy', 0.4, 8 * BEAT, 'EVERY OUTFIT', 'Cindy…', True)
-    morceau('tenues_irin', 0.4, 8 * BEAT, 'EVERY OUTFIT', '…and Irin, secret ones included', True)
+    morceau('tenues_cindy', 0.4, 8 * BEAT, 'HIDDEN OUTFITS IN THE GAME', 'Cindy…', True)
+    morceau('tenues_irin', 0.4, 8 * BEAT, 'HIDDEN OUTFITS IN THE GAME', '…and Irin', True)
     partage(['c_cindy', 'c_irin'], 0.6, 12 * BEAT, 'ON THE SLOPE TOO', 'race in any outfit')
     morceau('tenue_boss', 0.3, 4 * BEAT, 'BOSS IN BLACK', 'his second outfit', True)
     morceau('c_boss', 0.6, 8 * BEAT)
@@ -234,11 +320,9 @@ def monter(a, log):
     fc.append(f"[{i}:v]scale={int(W * 1.05)}:{int(H * 1.05)},zoompan=z='1.05-0.05*on/{n}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={W}x{H}:fps={FPS},format=yuv420p,setsar=1[{v}]")
     fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{8 * BEAT:.3f}[{au}]"); segs.append((v, au, 8 * BEAT))
 
-    # final : logo
-    logo = P('logo.png'); promo.logo_png(logo, a.noto, 'decompiled, native PC port, mods')
-    dl = 12 * BEAT; i = g.entree('-loop', '1', '-framerate', str(FPS), '-t', f'{dl:.3f}', '-i', logo); v = g.lab(); au = g.lab(); n = int(dl * FPS)
-    fc.append(f"[{i}:v]scale={int(W * 1.08)}:{int(H * 1.08)},zoompan=z='1.08-0.08*on/{n}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={W}x{H}:fps={FPS},"
-              f"fade=t=in:d=0.25:color=white,format=yuv420p,setsar=1[{v}]")
+    # final : logo du jeu, REMIX qui frappe sur un temps, by Soaresden
+    dl = 16 * BEAT; i = g.entree('-i', logo_final(a, P, dl)); v = g.lab(); au = g.lab()
+    fc.append(f"[{i}:v]fps={FPS},format=yuv420p,setsar=1[{v}]")
     fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{dl:.3f}[{au}]"); segs.append((v, au, dl))
 
     # assemblage, musique par-dessus (fondu de fin), bruitages du jeu dessous
@@ -262,14 +346,14 @@ def monter(a, log):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--exe', default=os.path.join(os.path.dirname(HERE), 'build', 'cb2native.exe'))
-    p.add_argument('--remix', required=True); p.add_argument('--card', required=True); p.add_argument('--bios', required=True)
+    p.add_argument('--remix', required=True); p.add_argument('--pal', required=True, help='disque européen d’origine du joueur (logo de l’écran titre)'); p.add_argument('--card', required=True); p.add_argument('--bios', required=True)
     p.add_argument('--ffmpeg', default='ffmpeg'); p.add_argument('--work', required=True); p.add_argument('--out', required=True)
     p.add_argument('--musique', default='', help='piste audio du disque du joueur en .wav (piste 10, rock, 158 bpm)')
     p.add_argument('--depart', type=float, default=50.59 - (AGO - A0) / 50, help='début de la musique (s) : le GO tombe sur la reprise de la batterie')
     p.add_argument('--noto', default=os.path.join(os.path.dirname(os.path.dirname(HERE)), '..', 'cb2-remix', 'remix', 'fonts', 'NotoSans-BlackItalic.ttf'))
     p.add_argument('--jobs', type=int, default=3); p.add_argument('--seulement', default=''); p.add_argument('--refaire', action='store_true')
     p.add_argument('--monter', action='store_true', help='montage seul (enregistrements déjà faits)')
-    p.add_argument('--max-mo', type=float, default=30)
+    p.add_argument('--max-mo', type=float, default=38)
     a = p.parse_args(); os.makedirs(a.work, exist_ok=True); log = os.path.join(a.work, 'bande_annonce.log')
     if not a.musique: sys.exit('--musique : la piste 10 du disque du joueur, extraite en .wav (44,1 kHz stéréo)')
     if not a.monter:
