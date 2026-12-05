@@ -72,7 +72,7 @@
 #define G_RIDER2       0x80057412u   /* s16 : rider du joueur 2 */
 #define G_JACKET2      0x80057416u   /* s16 : veste du joueur 2 */
 #define G_JACKET2_B    0x80057418u
-#define G_7452         0x80057452u   /* s16 : -1 = pas de modèle 23 */
+#define G_EDIT_BOARD   0x80057452u   /* s16 : planche de l'éditeur (modèle 23), -1 = aucune ; nom : CorrieDivitt */
 #define G_HIDDEN_OUTFIT 0x8005742Au  /* s16 : tenue cachée débloquée */
 
 /* --- variables de l'overlay */
@@ -752,7 +752,7 @@ static void main_sel_init_models(u32 arc) {
         wr16(MS_MODEL_N + 2 * i, (u16)CALL3(MS_PREP_OBJ, arc + rd32(arc + 8 + 4 * (i - 21)) * 4, buf, (u32)i));
     }
     u32 gm = V1 = rd32(GAME_MODE);                 /* V1 : dernière valeur lue, comme le code d'origine */
-    if ((gm == 2 || gm == 5 || gm - 7 < 2) && (s32)(V1 = (u32)(s32)rds16(G_7452)) != -1) {
+    if ((gm == 2 || gm == 5 || gm - 7 < 2) && (s32)(V1 = (u32)(s32)rds16(G_EDIT_BOARD)) != -1) {
         u32 buf = CALL1(MALLOC, 8960);
         wr32(MS_MODEL_BUF + 4 * 23, buf);
         wr16(MS_MODEL_N + 2 * 23, (u16)CALL2(MS_PREP_OBJ_X, arc + rd32(arc + 16) * 4, buf));

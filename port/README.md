@@ -427,3 +427,10 @@ l'image 2). `--record F-G:dossier[:LxH]` enregistre les images F à G (`video.rg
 4:3 au milieu ou 16:9 plein cadre selon la scène, images intermédiaires avec `--interp`) et le mixage final du son
 (`audio.wav`) ; `src/record.c`. La vidéo promo du site se monte d'une commande avec `tools/promo.py` (ffmpeg : séquences
 scriptées, cartons, comparaison avant / après, logo final).
+
+## Remerciements
+
+Merci à CorrieDivitt pour les symboles et les notes de la version US (SCUS-94358) publiés avec son recompilateur
+[Cool-Boarders-2-recomp](https://github.com/CorrieDivitt/Cool-Boarders-2-recomp) (licence PolyForm Noncommercial
+1.0.0). Il nous a autorisés à reprendre son travail ; seuls des noms et des adresses en ont été repris (portés vers le
+PAL, aucune ligne de son code), signalés par « nom : CorrieDivitt ». Correspondance et désaccords : [docs/symboles_us_corrie.md](../docs/symboles_us_corrie.md).

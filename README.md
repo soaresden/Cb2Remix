@@ -134,3 +134,10 @@ images fluides en course, textes redessinés en vectoriel, menu intégré. Déta
 ## Vérifications
 
 - `tools/cb2disc.py` (lecture CHD/BIN, écriture CHD) : relu correctement par chdman, testé en BIN et en CHD (cdlz, cdzl).
+
+## Remerciements
+
+Merci à CorrieDivitt pour les symboles et les notes de la version US (SCUS-94358) publiés avec son recompilateur
+[Cool-Boarders-2-recomp](https://github.com/CorrieDivitt/Cool-Boarders-2-recomp) (licence PolyForm Noncommercial
+1.0.0). Il nous a autorisés à reprendre son travail ; seuls des noms et des adresses en ont été repris (portés vers le
+PAL, aucune ligne de son code), signalés par « nom : CorrieDivitt ». Correspondance et désaccords : [docs/symboles_us_corrie.md](docs/symboles_us_corrie.md).

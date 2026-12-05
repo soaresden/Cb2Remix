@@ -537,13 +537,13 @@ static void sbc2_sort_ft3_(void) {
                                            * au fond de la table d'ordre (ot, -, rect, r) */
 #define SBC2_CUR_OT         0x8009BBA4u   /* u32 : GsOT de l'image en cours */
 #define SBC2_RIDERS         0x8009B9A8u   /* u32[3] : riders (le 1er : joueur) */
-#define SBC2_SETTING        0x80091458u   /* s32 : réglage (nombre de VBlank par image) */
+#define SBC2_VSYNC_INTERVAL  0x80091458u   /* s32 : nombre de VBlank par image (intervalle de VSync) */
 #define SBC2_VIEW           0x8009A8DCu   /* s16[2] décalage de la vue, puis RECT (8 octets) de sa découpe */
 #define SBC2_ROUND_COPY     0x8009A904u   /* s16 : manche (copie) : choisit la couleur du fond */
 #define SBC2_CLEAR_RGB      0x8008F010u   /* 8 octets par manche : r, v, b du fond quand rien n'est dessiné */
 
 /* 0x8005DA9C : une image de la course : interface, vue du joueur, défilement des textures (dernière vue), attente
- * de la VBlank (SBC2_SETTING), échange des tampons, puis pour la vue : décalage, découpe, fond (effacé à la couleur
+ * de la VBlank (SBC2_VSYNC_INTERVAL), échange des tampons, puis pour la vue : décalage, découpe, fond (effacé à la couleur
  * de la manche si la vue n'a rien dessiné, sinon TILE de couleur 0), envoi de la table d'ordre ; enfin les sons */
 static void sbc2_end_frame(u32 view, u32 nviews, u32 arg) {
     SP -= 56;
@@ -552,7 +552,7 @@ static void sbc2_end_frame(u32 view, u32 nviews, u32 arg) {
     wr32(SP + 16, arg);
     wr32(drawn, CALL4(SBC2_DRAW_PLAYER_VIEW, rd32(SBC2_CUR_OT), 0, view, nviews));
     if (view == nviews) CALL0(SBC2_TEXTURE_SCROLL);
-    CALL1(VSYNC, rd32(SBC2_SETTING));
+    CALL1(VSYNC, rd32(SBC2_VSYNC_INTERVAL));
     CALL1(RESET_GRAPH, 1);
     CALL0(GS_SWAP_DISP_BUFF);
     for (u32 i = 0; i < 1; i++) {

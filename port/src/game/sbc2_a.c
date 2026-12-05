@@ -58,7 +58,7 @@
 #define SBC2_VOICE_IS_OFF       0x8006AF14u   /* -1 si la voix est libre */
 #define SBC2_PLAY_VOICE         0x8006AF74u   /* joue l'échantillon n */
 #define SBC2_COUNTER_FN         0x8005BE14u   /* compteur (valeur, mode) */
-#define SBC2_SET_SETTING        0x8005BEB4u   /* pose le réglage */
+#define SBC2_SET_VSYNC_INTERVAL  0x8005BEB4u   /* sbc2_set_vsync_interval : intervalle de VSync */
 #define SBC2_OT_INIT            0x80065434u   /* prépare un GsOT (ot, tableau, précision 11 = 2048 entrées) */
 #define SBC2_SET_VIEWS          0x8005C084u   /* centres et tailles des vues */
 #define SBC2_INIT_RACERS        0x80065944u   /* sbc2_initRacers : prépare la fiche d'un concurrent */
@@ -739,7 +739,7 @@ static void sbc2_init_race(s32 kind, u32 a1, u32 fx_d, u32 snow) {
     wr32(SBC2_RACE_FLAG50, 0);
     CALL2(SBC2_COUNTER_FN, 0, 0);
     wr32(SBC2_RACE_FLAG54, (u32)-1);
-    CALL1(SBC2_SET_SETTING, 2);
+    CALL1(SBC2_SET_VSYNC_INTERVAL, 2);
     wr32(SBC2_SCRATCH_IDX, 0);
     CALL3(SBC2_OT_INIT, SBC2_GS_OT, rd32(SBC2_OT_TAGS), 11);
     CALL3(SBC2_OT_INIT, SBC2_GS_OT + 20, rd32(SBC2_OT_TAGS + 4), 11);

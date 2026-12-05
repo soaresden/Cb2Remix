@@ -28,7 +28,7 @@
 #define FREE_SCRATCH_IDX    0x80098190u   /* s32 : indice d'un mot du scratchpad passé au tri des sprites */
 #define FREE_FX_PARAM       0x800987B8u   /* s16 : paramètre des effets (passé à plusieurs routines de tri) */
 #define FREE_COUNTER        0x80098654u   /* u32 : compteur (posé ou augmenté sans débordement) */
-#define FREE_SETTING        0x8009E23Cu   /* s32 : réglage posé par free_set_setting (ni négatif ni 1) */
+#define FREE_VSYNC_INTERVAL  0x8009E23Cu   /* s32 : VBlank par image (free_set_vsync_interval) ; nom : CorrieDivitt */
 #define FREE_FX_TABLE       0x80096530u   /* 4 x { s16 type, s16 numéro } : effets à afficher */
 #define FREE_GS_OT          0x800A2C6Cu   /* 2 x GsOT (20 octets) : tables d'ordre des deux tampons */
 #define FREE_PACKET_AREA    0x800A2CA8u   /* 2 x u32 : zones des primitives des deux tampons */
@@ -78,9 +78,10 @@ static u32 free_counter(u32 v, u32 mode) {
     return rd32(FREE_COUNTER);
 }
 
-/* 0x8005BE04 : pose le réglage (les valeurs négatives et 1 sont ignorées) */
-static void free_set_setting(s32 v) {
-    if (v >= 0 && v != 1) wr32(FREE_SETTING, (u32)v);
+/* 0x8005BE04 : pose l'intervalle de VSync des images de la course (2 : 25 images/s en PAL, 30 en NTSC ; les
+ * valeurs négatives et 1 sont ignorées) ; nom : CorrieDivitt (recomp US) */
+static void free_set_vsync_interval(s32 v) {
+    if (v >= 0 && v != 1) wr32(FREE_VSYNC_INTERVAL, (u32)v);
 }
 
 /* 0x8005DEB4 : 0 si l'effet (type, numéro) existe sur cette piste, -1 sinon */
@@ -263,7 +264,7 @@ static s32 free_camera_filter(u32 c, s32 target, s32 cur) {
 
 static void free_begin_frame_(void) { FRAME(40, free_begin_frame()); }
 static void free_counter_(void)           { V0 = free_counter(A0, A1); }
-static void free_set_setting_(void)       { free_set_setting((s32)A0); }
+static void free_set_vsync_interval_(void) { free_set_vsync_interval((s32)A0); }
 static void free_fx_valid_(void)          { V0 = (u32)free_fx_valid((s32)A0, A1); }
 static void free_draw_fx_(void) { FRAME(40, free_draw_fx(A0, A1, (s32)A2, (s32)A3)); }
 static void free_same_side_(void)         { V0 = (u32)free_same_side(A0, A1, A2); }
@@ -278,7 +279,7 @@ static void free_camera_filter_(void)     { V0 = (u32)free_camera_filter(A0, (s3
 const GameFn game_free_de_sbc1_a[] = {
     { 0x8005BCCC, 38, 0x8BFA9218, free_begin_frame_,        "free_begin_frame",        0,      160 },
     { 0x8005BD64, 22, 0x62D4AE16, free_counter_,            "free_counter",            OUT_V0, 10 },
-    { 0x8005BE04,  8, 0xC03973D3, free_set_setting_,        "free_set_setting",        0,      8 },
+    { 0x8005BE04,  8, 0xC03973D3, free_set_vsync_interval_, "free_set_vsync_interval", 0, 8 },
     { 0x8005BFD4, 125, 0x424C0A0F, free_set_views_,        "free_set_views",          0,      31 },
     { 0x8005DEB4, 41, 0x2004C8F1, free_fx_valid_,           "free_fx_valid",           OUT_V0, 15 },
     { 0x8005DF58, 84, 0xC0F5AF00, free_draw_scenery_,     "free_draw_scenery",      0,      178311 },

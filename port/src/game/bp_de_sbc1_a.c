@@ -29,7 +29,7 @@
 #define BP_SCRATCH_IDX    0x80097954u   /* s32 : indice d'un mot du scratchpad passé au tri des sprites */
 #define BP_FX_PARAM       0x80097F7Cu   /* s16 : paramètre des effets (passé à plusieurs routines de tri) */
 #define BP_COUNTER        0x80097E18u   /* u32 : compteur (posé ou augmenté sans débordement) */
-#define BP_SETTING        0x8009DA44u   /* s32 : réglage posé par bp_set_setting (ni négatif ni 1) */
+#define BP_VSYNC_INTERVAL  0x8009DA44u   /* s32 : VBlank par image (bp_set_vsync_interval) ; nom : CorrieDivitt */
 #define BP_FX_TABLE       0x80095CA8u   /* 4 x { s16 type, s16 numéro } : effets à afficher */
 #define BP_RIDERS         0x8009FE24u   /* u32[] : riders affichés (pointeurs) */
 #define BP_FX_OBJ         0x800A003Cu   /* u32 : objet de l'effet supplémentaire du type 9 */
@@ -91,9 +91,10 @@ static u32 bp_counter(u32 v, u32 mode) {
     return rd32(BP_COUNTER);
 }
 
-/* 0x8005BC5C : pose le réglage (les valeurs négatives et 1 sont ignorées) */
-static void bp_set_setting(s32 v) {
-    if (v >= 0 && v != 1) wr32(BP_SETTING, (u32)v);
+/* 0x8005BC5C : pose l'intervalle de VSync des images de la course (2 : 25 images/s en PAL, 30 en NTSC ; les
+ * valeurs négatives et 1 sont ignorées) ; nom : CorrieDivitt (recomp US) */
+static void bp_set_vsync_interval(s32 v) {
+    if (v >= 0 && v != 1) wr32(BP_VSYNC_INTERVAL, (u32)v);
 }
 
 /* 0x8005EA04 : vide la liste des objets d'un décor (attribut de chaque objet, compteurs +392 et +3160) */
@@ -667,7 +668,7 @@ static void bp_init_rider(u32 r, u32 d, s32 place, s32 start) {
     SP += 96;
 }
 static void bp_counter_(void)           { V0 = bp_counter(A0, A1); }
-static void bp_set_setting_(void)       { bp_set_setting((s32)A0); }
+static void bp_set_vsync_interval_(void) { bp_set_vsync_interval((s32)A0); }
 static void bp_reset_objects_(void)     { bp_reset_objects(A0); }
 static void bp_fx_valid_(void)          { V0 = (u32)bp_fx_valid((s32)A0, A1); }
 static void bp_draw_fx_(void) { FRAME(40, bp_draw_fx(A0, A1, (s32)A2, (s32)A3)); }
@@ -692,7 +693,7 @@ static void bp_init_rider_(void)        { bp_init_rider(A0, A1, (s32)A2, (s32)A3
 
 const GameFn game_bp_de_sbc1_a[] = {
     { 0x8005BBBC, 22, 0x92D3C755, bp_counter_,            "bp_counter",            OUT_V0, 10 },
-    { 0x8005BC5C,  8, 0x70D62E80, bp_set_setting_,        "bp_set_setting",        0,      8 },
+    { 0x8005BC5C,  8, 0x70D62E80, bp_set_vsync_interval_, "bp_set_vsync_interval", 0, 8 },
     { 0x8005BE2C, 125, 0x964A4A4C, bp_set_views_,        "bp_set_views",          0,      31 },
     { 0x8005DB64, 41, 0xFFEF6127, bp_fx_valid_,           "bp_fx_valid",           OUT_V0, 16 },
     { 0x8005DC08, 84, 0x49DB18CD, bp_draw_scenery_,     "bp_draw_scenery",      0,      136941 },
