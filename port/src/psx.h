@@ -150,6 +150,8 @@ void sio_reset(void);
 u32  sio_read(u32 a, int size); void sio_write(u32 a, u32 v, int size);
 void sio_tick(void);
 extern volatile u16 pad_buttons;     /* actif à 1 : bits de la manette PS (SELECT=0 .. SQUARE=15) */
+extern volatile u16 pad_buttons2;    /* manette du port 2 (2e manette branchée), si pad2_on */
+extern volatile int pad2_on;
 
 /* SPU (pour l'instant : registres seulement) */
 void spu_reset(void);

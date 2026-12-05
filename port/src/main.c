@@ -47,6 +47,8 @@
  *                        « pas » images (dossier/f_IMAGE.png), sortie à l'image N
  *   --hasard F-G:GRAINE  de F à G, un bouton tiré au hasard (graine donnée) toutes les 8 images, tenu 3 images : pour
  *                        parcourir menus et modes au hasard (tests de --verifier)
+ *   --test-manettes      analyseur des rapports HID des manettes, correspondance et .ini (manettes.c), puis manettes
+ *                        branchées et touches appuyées pendant 10 s ; sortie (1 si un test échoue)
  *   --savestate F:fichier  sauvegarde rapide (état complet de la machine) prise juste après l'image F (etat.c)
  *   --loadstate fichier  la partie part de cette sauvegarde rapide (même disque) et reprend à son image
  *   --passer-intro       démarrage à l'écran titre (sans avertissement, présentation ni film d'ouverture)
@@ -76,6 +78,7 @@
 #include "record.h"
 #include "vitesse.h"
 #include "custom.h"
+#include "manettes.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,7 +86,6 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <xinput.h>
 #include <mmsystem.h>
 #endif
 
@@ -410,54 +412,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProc(h, m, w, l);
 }
 
-/* ------------------------------------------------------------------ manette XInput */
-typedef DWORD (WINAPI *XInputGetStateFn)(DWORD, XINPUT_STATE *);
-static XInputGetStateFn xget;
-static WORD xprev;
-
-static u16 pad_xinput(void) {
-    if (!xget) return 0;
-    XINPUT_STATE s; if (xget(0, &s) != ERROR_SUCCESS) { xprev = 0; return 0; }
-    WORD b = s.Gamepad.wButtons; u16 r = 0;
-    int lx = s.Gamepad.sThumbLX, ly = s.Gamepad.sThumbLY;
-    if (lx < -16000) b |= XINPUT_GAMEPAD_DPAD_LEFT; if (lx > 16000) b |= XINPUT_GAMEPAD_DPAD_RIGHT;
-    if (ly > 16000) b |= XINPUT_GAMEPAD_DPAD_UP; if (ly < -16000) b |= XINPUT_GAMEPAD_DPAD_DOWN;
-    WORD press = b & ~xprev; xprev = b;
-    /* L3 + R3 : menu */
-    WORD both = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
-    static int r3_alone;   /* clic du stick droit seul (relâché sans L3) : graphismes d'origine <-> nouveaux */
-    if (press & XINPUT_GAMEPAD_RIGHT_THUMB) r3_alone = 1;
-    if (b & XINPUT_GAMEPAD_LEFT_THUMB) r3_alone = 0;
-    /* stick droit enfoncé (sans L3) + LB : sauvegarde rapide ; + RB : la recharger. Le stick droit ne sert pas au jeu :
-     * pendant qu'il est enfoncé, LB et RB ne vont pas au jeu, et son relâchement ne bascule plus les graphismes. */
-    if ((b & XINPUT_GAMEPAD_RIGHT_THUMB) && !(b & XINPUT_GAMEPAD_LEFT_THUMB)) {
-        if (!menu_open && (press & XINPUT_GAMEPAD_LEFT_SHOULDER)) { etat_req = 1; r3_alone = 0; }
-        if (!menu_open && (press & XINPUT_GAMEPAD_RIGHT_SHOULDER)) { etat_req = 2; r3_alone = 0; }
-        if (b & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER)) r3_alone = 0;
-        b &= ~(WORD)(XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER);
-    }
-    if (!(b & XINPUT_GAMEPAD_RIGHT_THUMB) && r3_alone) { r3_alone = 0; if (!menu_open) classic_toggle(); }
-    if ((b & both) == both && (press & both)) { if (menu_open) menu_key(MK_BACK); else menu_open = 1; return 0; }
-    if (menu_open) {
-        if (press & XINPUT_GAMEPAD_DPAD_UP) menu_key(MK_UP);
-        if (press & XINPUT_GAMEPAD_DPAD_DOWN) menu_key(MK_DOWN);
-        if (press & XINPUT_GAMEPAD_DPAD_LEFT) menu_key(MK_LEFT);
-        if (press & XINPUT_GAMEPAD_DPAD_RIGHT) menu_key(MK_RIGHT);
-        if (press & XINPUT_GAMEPAD_A) menu_key(MK_OK);
-        if (press & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_START)) menu_key(MK_BACK);
-        if (press & XINPUT_GAMEPAD_LEFT_SHOULDER) menu_key(MK_TAB_PREV);
-        if (press & XINPUT_GAMEPAD_RIGHT_SHOULDER) menu_key(MK_TAB_NEXT);
-        return 0;
-    }
-    if (b & XINPUT_GAMEPAD_DPAD_UP) r |= B_UP; if (b & XINPUT_GAMEPAD_DPAD_DOWN) r |= B_DOWN;
-    if (b & XINPUT_GAMEPAD_DPAD_LEFT) r |= B_LEFT; if (b & XINPUT_GAMEPAD_DPAD_RIGHT) r |= B_RIGHT;
-    if (b & XINPUT_GAMEPAD_A) r |= B_CROSS; if (b & XINPUT_GAMEPAD_B) r |= B_CIRCLE;
-    if (b & XINPUT_GAMEPAD_X) r |= B_SQUARE; if (b & XINPUT_GAMEPAD_Y) r |= B_TRIANGLE;
-    if (b & XINPUT_GAMEPAD_START) r |= B_START; if (b & XINPUT_GAMEPAD_BACK) r |= B_SELECT;
-    if (b & XINPUT_GAMEPAD_LEFT_SHOULDER) r |= B_L1; if (b & XINPUT_GAMEPAD_RIGHT_SHOULDER) r |= B_R1;
-    if (s.Gamepad.bLeftTrigger > 100) r |= B_L2; if (s.Gamepad.bRightTrigger > 100) r |= B_R2;
-    return r;
-}
+/* ------------------------------------------------------------------ manettes : manettes.c (XInput, DualSense, DualShock 4, winmm) */
 
 /* ------------------------------------------------------------------ son : waveOut, une trame (882 échantillons stéréo) par image */
 int spu_out_pull(s16 *dst, int n); u32 spu_out_avail(void);
@@ -513,6 +468,12 @@ static void draw_notice(HDC dc, int cw, int ch) {
     HBRUSH e = CreateSolidBrush(RGB(240, 200, 40)); FrameRect(dc, &r, e); DeleteObject(e);
     SetTextColor(dc, RGB(240, 200, 40)); txt(dc, x, y, t);
 }
+static void manette_note(const char *t) {     /* bandeau 4 s ; ajouté au bandeau en cours s'il y en a un */
+    if (notice_t && GetTickCount() - notice_t < notice_ms && notice_ms > 2000) {
+        size_t l = strlen(notice_txt); snprintf(notice_txt + l, sizeof notice_txt - l, "    %s", t); return;
+    }
+    notice(t); notice_ms = 4000;
+}
 
 /* ------------------------------------------------------------------ jauge de charge des figures
  * Pendant l'élan d'un saut (rider accroupi, bouton du saut tenu), le jeu accumule les rotations demandées dans le bloc
@@ -542,7 +503,11 @@ static void jauge_tick(void) {                /* une fois par VBlank */
     if (!cfg.jauge && !jg_trace) return;
     Charge c; int ok = charge_read(&c);
     if (jg_trace && ok) fprintf(stderr, "jauge %u état %d salto %d vrille %d tenu %u\n", P->frames, c.st, c.salto, c.vrille, c.tenu);
-    jg_live = ok && c.st == 2 && c.tenu;
+    /* charge vivante seulement si le compteur d'images tenues avance : à la fin d'une course (classement), le bloc du
+     * rider reste figé en élan et la jauge restait affichée */
+    static u32 last_tenu, stale;
+    if (ok && c.tenu != last_tenu) { last_tenu = c.tenu; stale = 0; } else if (stale < 1000) stale++;
+    jg_live = ok && c.st == 2 && c.tenu && stale < 6;
     if (jg_live) { jg = c; jg_until = P->frames + 20; }   /* restée 0,4 s après le départ du saut */
     else if (!ok) jg_until = 0;
 }
@@ -633,6 +598,8 @@ static void draw_menu(HDC dc, int cw, int ch) {
     SelectObject(dc, font_small); SetTextColor(dc, RGB(130, 140, 170));
     const char *h1 = menu_tab < 6 ? "Effet à la scène suivante (16:9 et chocs : tout de suite). Sauvé avec la carte mémoire."
                    : perso ? "Tenues : effet à la scène suivante. Planche : carte vue par le jeu (le fichier .mcd n'est pas modifié)."
+                   : menu_tab == menu_tab_manettes() ? (manettes_capture() ? "Appuyez, sur la manette, sur la touche voulue pour le bouton indiqué    Échap : arrêter"
+                                                    : "Entrée (Croix, A) sur un bouton : le changer seul    Touches gardées par type de manette (cb2native.ini)")
                    : menu_tab == 8 ? "F5 (R3 + LB) : sauvegarde rapide    Maj+F5, F9 (R3 + RB) : la recharger    (carte mémoire non comprise)"
                                   : "F2 (stick droit) : graphismes d'origine / nouveaux    Alt+Entrée, F11 : plein écran    Tab : accéléré";
     const char *h2 = "Haut/Bas : choisir    Gauche/Droite, Entrée (A) : changer    Q/E (LB/RB) : onglet    Échap, F1 (L3+R3) : fermer";
@@ -811,8 +778,13 @@ static u16 script_pad(int f);
 static void save_png(const char *path);
 static void win_poll(void) {                  /* messages, manette, réglages du menu */
     MSG m; while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
-    u16 xb = pad_xinput();
-    pad_buttons = menu_open ? 0 : (key_buttons | xb | wt_pad);
+    PadFrame pf; manettes_lit(&pf, menu_open);
+    if (pf.menu) { if (menu_open) menu_key(MK_BACK); else menu_open = 1; }   /* L3 + R3 */
+    for (int k = 0; k < pf.nkeys; k++) menu_key(pf.keys[k]);
+    if (pf.classic && !menu_open) classic_toggle();                         /* R3 seul */
+    if (pf.etat && !menu_open) etat_req = pf.etat;                          /* R3 + L1 / R3 + R1 */
+    pad_buttons = menu_open ? 0 : (key_buttons | pf.p1 | wt_pad);
+    pad_buttons2 = menu_open ? 0 : pf.p2; pad2_on = pf.p2_on;
     int res = classic ? 1 : cfg.res + 1; if ((aq_mask & AQ_RES) && res == 4) res = 3;   /* qualité automatique : x4 -> x3 */
     if (gpu_scale != res) { gpu_set_scale(res); grab(); }   /* changé dans le menu, par F2 ou la qualité automatique */
     int interp = cfg.interp && !(aq_mask & AQ_INTERP);
@@ -1001,8 +973,7 @@ static int run_window(void) {
     wnd = CreateWindow("CB2Native", "Cool Boarders 2 Remix - natif  (F1 : menu)", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                        CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, 0, 0, hi, 0);
     apply_window();
-    HMODULE xi = LoadLibraryA("xinput1_4.dll"); if (!xi) xi = LoadLibraryA("xinput9_1_0.dll");
-    if (xi) xget = (XInputGetStateFn)(void *)GetProcAddress(xi, "XInputGetState");
+    manettes_demarre(manette_note);              /* détection des manettes (fil à part, toutes les 2 s) */
     timeBeginPeriod(1);
     audio_open();
     QueryPerformanceFrequency(&w_freq); QueryPerformanceCounter(&w_t0);
@@ -1172,6 +1143,7 @@ int main(int argc, char **argv) {
         }
 #endif
         else if (!strcmp(argv[i], "--headless") && i + 1 < argc) headless = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--test-manettes")) return manettes_test() ? 1 : 0;
         else if (!strcmp(argv[i], "--record") && i + 1 < argc) { if (!record_parse(argv[++i])) fprintf(stderr, "--record : attendu F-G:dossier[:LxH]\n"); }
 #ifdef _WIN32
         else if (!strcmp(argv[i], "--client") && i + 1 < argc) { if (sscanf(argv[++i], "%dx%d", &cli_w, &cli_h) != 2) cli_w = cli_h = 0; }   /* test : zone d'affichage imposée */

@@ -990,3 +990,30 @@ vérifié). Aucun code du jeu changé, aucun nouveau type d'op ; dans le paquet,
 Vérifié dans Beetle PSX (tous les mods) et dans le portage à x4 : WEAR (dos, face, profil), BOARDER après validation de
 la tenue, Big Air de la Compétition en noir (modèle de course BOSS1 : images du portage identiques à la v92) ; Boss
 tatoué identique à la v92 (images du portage identiques).
+
+v94 : **Choix du rider : Haut / Bas en un seul pas, plus de modèle de base pendant la lecture d'un alias** (mod `ridersel`). Retours du propriétaire : « Haut et bas, ça fait un
+saut de 5 » et « on voit Cindy à la sélection de Kelly ».
+- Cause 1 : depuis la v88, `rpad` injectait Gauche / Droite cinq fois (une image sur deux) : cinq sons de curseur, cinq
+  riders montrés (portrait, nom, modèle) avant d'arriver. Correction : sur Haut / Bas, `rpad` (0x80061628) note la case
+  de départ et le sens dans sp + 0x44 et rend au jeu un seul appui ; le pas du jeu passe par `rstep` (0x80061568
+  `sll a1, s4, 16` → `jal rstep`), qui appelle `navB` de crew (adresse lue dans le `jal` de 0x80061570) autant de fois
+  qu'il faut sans rien dessiner, puis revient après le `jal navB` du jeu (0x80061578) : un son, un modèle préparé, rider
+  de la même colonne dès la 1re image. Mêmes règles qu'avant pour les riders verrouillés.
+- Cause 2 : le modèle de menu d'un alias (Jicchi, Nick, Kelly, Boss en noir) est lu sur le CD dans l'unique tampon
+  MENU_BUF (0x801C2000, 63 Ko : pas de place pour les trois) ; pendant la lecture (~11 images), `mdl` de crew montrait
+  le modèle de base (Cindy pour Kelly, Jin pour Nick, Yaggi pour Jicchi). Correction : le modèle 3D de l'écran
+  (0x800627F8 `jal func_80064BC4` de sel_drawBoarderInfo) passe par `rdraw`, qui ne le dessine pas tant que
+  crew.PENDING est non nul ; portrait, nom et barres sont déjà ceux du rider choisi, le modèle apparaît dès qu'il est lu
+  (tout de suite si l'alias est déjà dans le tampon) ; X est ignoré pendant la lecture (WEAR montrerait le modèle de
+  base). Limite : un seul tampon, donc quelques images sans modèle au premier passage sur un alias.
+- Code : `rpad` + `rcase` dans 0x80064300..0x800643D4, `rstep` + `rnav` + `rdraw` dans 0x80064514..0x8006476C (début
+  de la présentation func_80064300, morte avec ce mod ; mots de crew et de max évités). Sans crew : Haut / Bas ne font
+  rien, `rstep` et `rdraw` se comportent comme le jeu.
+- Vérifié dans le portage (`--shot` à chaque image) : 22 passages (Jicchi, Nick, Kelly par la gauche, la droite, le haut
+  et le bas, aller et retour) : aucune image ne montre un autre rider que celui du portrait ; sons de curseur comptés
+  (key on du SPU, `--trace`) : Haut / Bas 5 → 1, Gauche / Droite 1 ; sans crew, Haut / Bas sans effet ; X pendant la
+  lecture ignoré, accepté ensuite. JS = Python. Paquet : seules les ops de `ridersel` régénérées.
+- Vu en même temps, pas changé : « BOARDWEAR » (le graffiti WEAR posé sur BOARDER) est l'écran d'origine (mêmes
+  images avec le disque non modifié) ; le portrait qui se déplace entre BOARDER et WEAR vient du 16:9 recomposé du
+  portage (`port/src/large.c` : le groupe du portrait, collé au bord, suit le nouveau bord ; sur WEAR, « PANTS » le
+  relie au titre et le groupe large reste au centre), pas du Remix (rien dans la PS1 ni sur Batocera).
