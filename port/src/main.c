@@ -542,7 +542,11 @@ static void jauge_tick(void) {                /* une fois par VBlank */
     if (!cfg.jauge && !jg_trace) return;
     Charge c; int ok = charge_read(&c);
     if (jg_trace && ok) fprintf(stderr, "jauge %u état %d salto %d vrille %d tenu %u\n", P->frames, c.st, c.salto, c.vrille, c.tenu);
-    jg_live = ok && c.st == 2 && c.tenu;
+    /* charge vivante seulement si le compteur d'images tenues avance : à la fin d'une course (classement), le bloc du
+     * rider reste figé en élan et la jauge restait affichée */
+    static u32 last_tenu, stale;
+    if (ok && c.tenu != last_tenu) { last_tenu = c.tenu; stale = 0; } else if (stale < 1000) stale++;
+    jg_live = ok && c.st == 2 && c.tenu && stale < 6;
     if (jg_live) { jg = c; jg_until = P->frames + 20; }   /* restée 0,4 s après le départ du saut */
     else if (!ok) jg_until = 0;
 }
