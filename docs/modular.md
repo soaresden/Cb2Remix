@@ -1050,3 +1050,30 @@ Haut / Bas, MAX (FLAGB = 1, planche 3, motif choisi par R1), planche perso (ORIG
 slot 23 non vérifiée faute de vraie planche perso sur la carte), mode 7 (un seul style, pas de flèches), sans max ni
 special avec SPECIAL verrouillées (TYPE-1..3 seulement). JS = Python (paquet : seules les ops de `boardlist` et la
 liste des mods reprises du paquet reconstruit sous Windows ; VERSION inchangée).
+
+v96 : **Noms des figures en course** (mod `tricknames`, `remix/tricknames.py`). Dans la démo, le jeu écrit sous le rider
+le nom de chaque figure (« 360 Melancholy », « Fakie to BackFlip Indy Grab »…) ; le mod le fait pour le joueur.
+Mécanisme : chaque overlay de course a nameOf(enregistrement de 52 octets, tampon, partie) et
+drawTrickName(ot, enregistrement, &compteur, on, 100) (deux lignes en fondu pendant 100 images ; compteur à -1 = rien,
+mis à 0 quand un saut est noté). La routine du HUD de chaque rider (FREE func_8005EEB0) n'appelle le dessin que si un
+halfword de l'overlay, NAMES, est non nul (FREE 0x8005EFC4 : lui / lh 0x800A2CB8 / beq). NAMES est posé par la
+préparation de la course (FREE func_800630EC, 0x80063150) : -1 pour la démo (son argument a2, aussi le replay d'après
+course), sinon -(halfword 0x8005744E != 0), un drapeau de débogage ; une touche de débogage (func_8005C1C8) inverse
+NAMES quand R2 est pressé si 0x8005744E est non nul.
+Le mod (ops `w` seulement, mots d'origine vérifiés, aucun code nouveau) : dans l'init, les six mots qui lisent
+0x8005744E lisent l'interrupteur (lui v0, 0x8005 / lhu v0, 0x7440(v0) / nop / andi v0, 0x1000 / nop / sltiu v0, 1 ;
+le j / subu du jeu suivent) ; dans la touche, le beq v0, zero devient b (R2, le boost, n'inverse plus les noms).
+Sites (INIT, TOUCHE) : SBC1 0x80062C94 / 0x8005C5C8, FREE 0x80063158 / 0x8005C804, HP 0x800629D8 / 0x8005C5C4,
+COMB 0x8006383C / 0x8005C724 ; 20 ops. Pas le Big Air : le Master (TM) a sa case de figure, le Contest (OMT, même code
+que FREE) écrit le nom de chaque saut dans son panneau de classement. Pas SBC2, BP ni VS (course à deux, écran
+partagé) : nameOf et drawTrickName y existent mais ne sont jamais appelés (le Remix réutilise leur place pour le radar
+dans SBC2 et crewrank dans BP).
+Interrupteur : bit 12 de 0x80057440 (bit à 1 = coupé ; une nouvelle partie y met 15 : noms allumés par défaut),
+ligne 35 de l'écran REMIX (TRICK NAMES, onglet GAME). Code de configuration : `tricknames` est le bit 24 des mods,
+d'où une **version 3** du code (4 octets de mods) en Python (`encode_config` / `decode_config`) et en JS (`seed.js`) ;
+les versions 1 et 2 restent lues. Effet de bord corrigé : 0x8005744E n'est pas « jamais lu » (note de la v81) : il
+porte REAR_RT (vue arrière coupée), donc sans ce mod un mode à REAR VIEW coupée montrait déjà les noms, et R2 les
+basculait. Avec le mod, c'est l'interrupteur qui décide, dans tous les modes.
+Vérifié dans le portage : « Indy Grab » en Free Style, « BackSide Indy Grab » au Half-pipe, sous le rider (le
+compteur de vitesse et les notes ne sont pas touchés) ; interrupteur coupé : rien ; drapeau de débogage + R2 : le nom
+reste. Beetle PSX : démo du disque Remix inchangée (« 360 Melancholy »). JS = Python vérifié.
