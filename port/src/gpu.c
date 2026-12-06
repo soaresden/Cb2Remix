@@ -1908,6 +1908,35 @@ void gpu_fige(const GpuFige *f) { if (f) fz = *f; else fz.on = 0; }
 u32 gpu_frames(void) { return fz.on ? fz.frames : P ? P->frames : 0; }
 float gpu_hproj(void) { return fz.on ? fz.hproj : gte_hproj; }
 
+/* Affichage sans images enregistrées (sans interpolation, captures --shot) juste après une sauvegarde rapide rechargée :
+ * la copie agrandie est refaite depuis la mémoire vidéo d'origine (gpu_state), donc l'image affichée et la suivante (déjà
+ * en partie dessinée avant la sauvegarde) sortaient en graphismes d'origine. L'essai de main.c (etat_chauffe) va jusqu'à
+ * la 2e image du jeu, dessinée entièrement en HD : gpu_garde_prendre en copie la partie affichée de l'image agrandie ;
+ * au rechargement, l'affichage la montre (gpu_garde) jusqu'à ce que le jeu ait redessiné son image après le chargement
+ * (2e changement d'image), comme gpu_rec_garde avec l'interpolation. Affichage seulement : rien du jeu n'est touché. */
+static u16 *hg_buf; static int hg_pret, hg_on, hg_x, hg_y, hg_w, hg_h, hg_S; static u32 hg_f0;
+void gpu_garde_prendre(void) {
+    hg_pret = 0;
+    if (!gpu_hvram) return;
+    sync_rendu(); gpu_flush();
+    if (hv_stale) return;                         /* mode fluide : l'image agrandie n'est pas dessinée (images enregistrées) */
+    int x, y, w, h, is24; gpu_display_rect(&x, &y, &w, &h, &is24);
+    if (w <= 0 || is24) return;
+    if (h > 576) h = 576;
+    int S = gpu_scale; size_t st = (size_t)1024 * S;
+    if (!hg_buf || hg_S != S) { free(hg_buf); hg_buf = malloc(st * 512 * S * 2); hg_S = hg_buf ? S : 0; if (!hg_buf) return; }
+    for (int j = 0; j < h * S; j++) { size_t r = (size_t)((y * S + j) % (512 * S)) * st; memcpy(hg_buf + r, gpu_hvram + r, st * 2); }
+    hg_x = x; hg_y = y; hg_w = w; hg_h = h; hg_pret = 1;
+}
+/* 1 : montrer l'image gardée (*buf, coin *x, *y, même format que gpu_hvram) au lieu de l'image affichée de taille w x h */
+int gpu_garde(const u16 **buf, int *x, int *y, int w, int h) {
+    if (!hg_on) return 0;
+    if (gpu_flips - hg_f0 >= 2 || !gpu_hvram || hg_S != gpu_scale || w != hg_w || (h > 576 ? 576 : h) != hg_h) {
+        hg_on = 0; free(hg_buf); hg_buf = 0; hg_S = 0; return 0;
+    }
+    *buf = hg_buf; *x = hg_x; *y = hg_y; return 1;
+}
+
 /* sauvegarde rapide (etat.c) : mémoire vidéo d'origine et registres du GPU. Au chargement, la copie agrandie est refaite
  * à partir de la mémoire vidéo (comme un changement de résolution) et les images enregistrées pour l'interpolation sont
  * oubliées (affichage seulement : le jeu redessine tout à l'image suivante). */
@@ -1925,6 +1954,7 @@ void gpu_state(StIo io, int load) {
     if (ncmd < 0 || ncmd > 16) ncmd = need = 0;
     tex_src = vram_buf;
     if (gpu_hvram) { int s = gpu_scale; gpu_scale = 0; gpu_set_scale(s); }
+    hg_on = hg_pret && gpu_hvram && hg_S == gpu_scale; hg_pret = 0; hg_f0 = gpu_flips;   /* image gardée de l'essai (gpu_garde) */
     rec_skip = 0;
     if (gpu_rec_garde && rec_k2 >= 0 && rec_cnt <= 3 && recs[rec_k2].n) {   /* 2e image de l'essai, montrée telle quelle */
         r_last = rec_k2; recs[r_last].shown = P->frames; r_prev = -1; rec_skip = 1;

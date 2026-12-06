@@ -275,7 +275,12 @@ static void grab(void) {
     if (large_want() && large_grab(fb, &fb_w, &fb_h, FB_MAX)) { fb_wide = 1; return; }   /* écran 2D recomposé en 16:9 */
 #endif
     fb_wide = 0; large_invalidate();
-    if (gpu_hvram && !is24) { grab_from(gpu_hvram, gpu_scale, x, y, w, h); return; }   /* image agrandie (les films en 24 bits restent à la taille d'origine) */
+    if (gpu_hvram && !is24) {                    /* image agrandie (les films en 24 bits restent à la taille d'origine) */
+        const u16 *g; int gx, gy;
+        if (gpu_garde(&g, &gx, &gy, w, h)) grab_from(g, gpu_scale, gx, gy, w, h);   /* juste après F9 : image HD de l'essai */
+        else grab_from(gpu_hvram, gpu_scale, x, y, w, h);
+        return;
+    }
     fb_w = w; fb_h = h;
     for (int j = 0; j < h; j++) {
         const u16 *row = gpu_vram + ((y + j) & 511) * 1024;
@@ -421,6 +426,10 @@ static u32 w3_seen; static u64 w3_n, w3_last;
 static int w3_race;
 static void scene_tick(void) { w3_n++; if (gte_rtp_total != w3_seen) { w3_seen = gte_rtp_total; w3_last = w3_n; } if (want_wide()) w3_race = race_now(); }
 static int scene_wide(void) { return want_wide() && w3_race && w3_n - w3_last < 12; }
+/* sauvegarde rapide rechargée : ce qu'on avait vu avant (autre partie, autre écran) ne vaut plus. vu3d : le GTE a projeté
+ * des sommets pendant l'essai (etat_chauffe), donc image 3D ; sinon écran 2D tout de suite (les résultats du Big Air
+ * sortaient en 4:3 étiré pendant 12 VBlank après F9 : image 3D vue avant le chargement, ou w3_last = 0 au lancement) */
+static void scene_recharge(int vu3d) { w3_seen = gte_rtp_total; w3_last = vu3d ? w3_n : w3_n - 12; w3_race = want_wide() && race_now(); }
 static void apply_window(void) {
     if (cfg.fullscreen && !is_full) {
         GetWindowPlacement(wnd, &wp_saved);
@@ -1410,7 +1419,15 @@ static void etat_top(void) {
 static int ch_vb; static u32 ch_f0;
 static void chauffe_vb(void) { if (++ch_vb >= 16 || gpu_flips - ch_f0 >= 2) etat_now = 2; }   /* VBlank de l'essai (aussi dans une fonction lisible) */
 static void etat_chauffe(const char *path) {
-    if (!gpu_interp) return;
+#ifdef _WIN32
+    u32 r0 = gte_rtp_total;
+#endif
+    if (!gpu_interp && !gpu_hvram) {
+#ifdef _WIN32
+        scene_recharge(0);
+#endif
+        return;
+    }
     void (*hook)(void) = game_vblank_hook; int vg = vit_gte_on; u32 f0 = ch_f0 = gpu_flips;
     game_vblank_hook = chauffe_vb; ch_vb = 0; etat_now = 0;
     while (etat_now != 2) { vit_gte_on = 0; run_frame(); if (P->frame_done) chauffe_vb(); }   /* en course, le VBlank tombe dans une fonction lisible : run_frame rend la main au tour suivant (etat_now = 2) */
@@ -1418,8 +1435,12 @@ static void etat_chauffe(const char *path) {
     { s16 t[4096 * 2]; while (spu_out_pull(t, 4096) > 0) ; }   /* son de l'essai jeté */
     u32 meta;
     gpu_rec_garde = gpu_flips - f0 >= 2;
+    if (gpu_rec_garde) gpu_garde_prendre();                     /* sans interpolation : image agrandie de l'essai */
     if (!etat_charger(path, &meta)) fprintf(stderr, "sauvegarde rapide : rechargement après l'essai impossible (%s)\n", etat_erreur);
     gpu_rec_garde = 0;
+#ifdef _WIN32
+    scene_recharge(gte_rtp_total != r0);                        /* 16:9 : image 3D ou écran 2D, d'après l'essai */
+#endif
 }
 
 int main(int argc, char **argv) {

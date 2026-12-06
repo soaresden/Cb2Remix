@@ -928,6 +928,8 @@ static void convert_part(int t, int N) {
 int large_grab(u32 *fb, int *fbw, int *fbh, size_t fb_max) {
     int ox, oy, w, h, is24; gpu_display_rect(&ox, &oy, &w, &h, &is24);
     if (w <= 0 || is24) return 0;
+    const u16 *garde = 0;                          /* juste après F9 : image agrandie de l'essai (gpu.c, gpu_garde) */
+    if (gpu_hvram) { int gx, gy; if (gpu_garde(&garde, &gx, &gy, w, h)) { ox = gx; oy = gy; } else garde = 0; }
     if (h > 576) h = 576;
     int S = gpu_scale, M = (int)((h * 16.0 / 9 - w) / 2 + 0.5);
     if (M < 8 || S < 1 || S > 4) return 0;
@@ -940,7 +942,7 @@ int large_grab(u32 *fb, int *fbw, int *fbh, size_t fb_max) {
     if (!c15[0x7fff]) for (u32 c = 0; c < 32768; c++) c15[c] = (c & 31) << 19 | ((c >> 5) & 31) << 11 | ((c >> 10) & 31) << 3;
     const Prim *rp; int n, dx, dy; const u16 *vr;
     int prims = gpu_last_rec(&rp, &n, &vr, &dx, &dy) && dx == ox && dy == oy && n <= 16384 && wide_prims(rp, n, ox, oy, w, h, M, S, vr);
-    const u16 *src = gpu_hvram ? gpu_hvram : gpu_vram; int Ssrc = gpu_hvram ? S : 1;
+    const u16 *src = garde ? garde : gpu_hvram ? gpu_hvram : gpu_vram; int Ssrc = gpu_hvram ? S : 1;
     if (prims) {
         /* les primitives redessinées doivent redonner l'image du jeu au centre : carrés de 8 x 8 pixels d'origine noirs
          * d'un côté et clairs de l'autre, contre l'image du jeu en x1 (toujours à jour, même en mode fluide ; textes et
@@ -966,7 +968,7 @@ int large_grab(u32 *fb, int *fbw, int *fbh, size_t fb_max) {
         if (nd * 10 > ns) {
             for (int Y = 0; Y < h * S; Y++) { u16 *row = wb + (size_t)Y * 1024 * S;
                 for (int X = 0; X < Wd * S; X++) row[X] = X < M * S || X >= (M + w) * S ? 0 : SENT; }
-            bg_hash = 0; bg_rows = 0; prims = 0; gpu_hv_refresh(); src = gpu_hvram ? gpu_hvram : gpu_vram;
+            bg_hash = 0; bg_rows = 0; prims = 0; gpu_hv_refresh(); src = garde ? garde : gpu_hvram ? gpu_hvram : gpu_vram;
         }
     }
     else wide_pixels(src, Ssrc, ox, oy, w, h, M, S);
