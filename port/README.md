@@ -365,6 +365,12 @@ lignes au choix, « d'origine » ou « de la version US / PAL » :
 - **Musique de chargement** (`musique_chargement_autre_version=1`) : le son 8 des banques `SEL_SE.VB` et
   `SBC_SEL.VB` (boucle des chargements, jouée par le SPU et non par le CD) est remplacé, à l'écoute seulement, par
   celui de l'autre disque.
+- **Musique pendant les chargements** (disque américain seulement, `musique_pendant_chargements=1`, **activée par
+  défaut** ; `--musique-chargements 0|1` en test) : le jeu américain ne joue cette boucle qu'au départ des courses de
+  Compétition ; le portage la fait jouer, comme le jeu européen, au départ de l'écran des modes (« Now Loading » avant
+  l'écran du rider), au départ des courses des autres modes et au retour à l'écran des modes (son 8 de la banque
+  chargée, par la fonction des bruitages du jeu, à l'appel qui prépare le chargement suivant, code vérifié).
+  Coupée : jeu américain d'origine (même `--hash`) ; le disque européen et le Remix ne sont pas touchés.
 
 Écran titre et panneaux : le lecteur CD émulé sert au jeu, à la place des secteurs de ces fichiers, ceux préparés au
 lancement depuis l'autre disque (mêmes tailles) ; la musique : le SPU fait entendre l'autre son sur la voix qui joue
