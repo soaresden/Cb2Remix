@@ -56,6 +56,12 @@ int remix_bit_on(int bit) {
     return (INV >> bit & 1) ? set : !set;
 }
 int remix_widescreen(void) { return remix && remix_bit_on(5); }
+/* WIDESCREEN 16:9 du Remix allumé : la matrice élargie (X x 0,75, mot 0x80059288 du mod options) est remise à chaque
+ * VBlank si le jeu l'a remise à l'identité. Le mod ne l'écrit qu'aux changements de scène passés par son crochet : la
+ * démo lancée depuis l'écran titre tournait avec l'identité (image 4:3 du jeu montrée étirée en 16:9). */
+void remix_wide_tick(void) {
+    if (remix_widescreen() && rd32(PATCH[2].a) == PATCH[2].on) wr32(PATCH[2].a, PATCH[2].off);
+}
 
 /* L'entrée REMIX du menu des modes (mod options du Remix : sous OPTIONS, Bas puis X) fait double emploi avec ce menu :
  * cachée par défaut. Son code (remix/options.py) revient en mémoire avec l'overlay MODE_SEL : à chaque VBlank, ses

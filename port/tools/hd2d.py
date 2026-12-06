@@ -1350,6 +1350,11 @@ def main():
     if cache.get('_dirty'): pickle.dump(cache, open(cache_path(), 'wb'))
     harmonise(recs, fonts, rapport)
     recs += formes(dumps, fonts)
+    # une case dessinée par le Remix (bouton START, Croix) n'est pas un glyphe : sur un disque Remix, la planche de
+    # référence de la petite police a ces cases redessinées, et auto_glyphes prenait le bout gauche du START pour « { »
+    # (même empreinte, recette trouvée avant celles du bouton : un « ( » fin dessiné à sa place)
+    fk = set((R['sum'], R['w'], R['h']) for R in recs if R.get('font') == 'forme')
+    recs = [R for R in recs if R.get('font') == 'forme' or (R['sum'], R['w'], R['h']) not in fk]
     print(NL + 'Familles (paramètres unifiés) :'); print(NL.join(rapport))
     sortie = os.path.join(ICI, '..', 'src', 'hd2d_recettes.c')
     anciens = []

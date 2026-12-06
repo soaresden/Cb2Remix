@@ -22,6 +22,7 @@ const char *menu_tab_name(int t);
 int  menu_lines(MenuLine *out);
 int  menu_input(int key);
 int  remix_widescreen(void);
+void remix_wide_tick(void);       /* à chaque VBlank : matrice 16:9 du Remix remise si l'option est allumée */
 void remix_hide_tick(void);       /* à chaque VBlank : l'entrée REMIX du menu des modes cachée (si cfg.remix_menu == 0) */
 void settings_load(const char *dir);
 void settings_save(void);

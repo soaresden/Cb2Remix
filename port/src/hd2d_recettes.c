@@ -1445,9 +1445,6 @@ static const unsigned short r479[] = { 0x056b, 0x056b, 0x058c, 0x05ae, 0x05cf, 0
 static const short p480[] = { 571, 162, 593, 448, 427, 448, 403, 162, 233, 162, 225, 64, 733, 64, 741, 162, 1170, 64, 1324, 162, 1333, 256, 1340, 350, 1202, 448, 1069, 448, 932, 448, 778, 350, 771, 256, 764, 162, 900, 64, 1035, 64, 988, 153, 936, 199, 941, 239, 943, 273, 946, 313, 1006, 359, 1061, 359, 1114, 359, 1166, 313, 1163, 273, 1161, 239, 1156, 199, 1096, 153, 1043, 153, 1683, 162, 1707, 448, 1541, 448, 1517, 162, 1347, 162, 1339, 64, 1845, 64, 1853, 162, 2271, 448, 2245, 394, 2063, 394, 2045, 448, 1875, 448, 2033, 64, 2227, 64, 2447, 448, 2091, 308, 2203, 308, 2137, 171, 2135, 171, 2449, 64, 2615, 64, 2639, 350, 2905, 350, 2913, 448, 2479, 448 };
 static const unsigned short n480[] = { 8, 12, 14, 8, 8, 4, 6 };
 static const unsigned short r480[] = { 0x056b, 0x056b, 0x058c, 0x05ae, 0x05cf, 0x01cf, 0x01cf, 0x01cf, 0x01cf, 0x01cf, 0x01cf, 0x09d0, 0x1210, 0x2232, 0x2a74, 0x3295 };
-static const short p481[] = { 481, 288, 449, 288, 428, 288, 410, 270, 409, 249, 405, 203, 402, 197, 398, 195, 389, 195, 385, 154, 394, 154, 398, 152, 399, 146, 395, 105, 392, 82, 406, 64, 427, 64, 459, 64, 463, 106, 445, 106, 449, 152, 448, 162, 446, 170, 441, 174, 441, 176, 446, 179, 452, 188, 453, 197, 459, 247, 477, 247 };
-static const unsigned short n481[] = { 30 };
-static const unsigned short r481[] = { 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff };
 static const short p482[] = { 545, 42, 935, 326, 763, 326, 763, 480, 327, 480, 327, 326, 155, 326 };
 static const unsigned short n482[] = { 7 };
 static const unsigned short r482[] = { 0x6f7f, 0x6f7f, 0x6f7f, 0x6f7f, 0x6b5f, 0x631f, 0x5eff, 0x5adf, 0x56bf, 0x4e7c, 0x421a, 0x39dc, 0x39df, 0x39df, 0x39df, 0x39df };
@@ -2696,7 +2693,6 @@ const Hd2dRecette hd2d_recettes[] = {
     { 0xfb1e74afu, 48, 16, p478, n478, 4, r478, 0x8000, 0, 0, 0, 0, 56, 24, 4, 4 },   /* TIME (regles) */
     { 0x3ce94187u, 48, 16, p479, n479, 6, r479, 0x8000, 0, 0, 0, 0, 56, 24, 4, 4 },   /* TRICK (regles) */
     { 0x60d0a398u, 48, 16, p480, n480, 7, r480, 0x8000, 0, 0, 0, 0, 56, 24, 4, 4 },   /* TOTAL (regles) */
-    { 0x0794c113u, 8, 12, p481, n481, 1, r481, 0x9084, 0, 0, 8, 0, 8, 12, 0, 0 },   /* { (petite) */
     { 0x5368a741u, 16, 16, p482, n482, 1, r482, 0x0421, 0, 0, 16, 0, 16, 16, 0, 0 },   /* flèche */
     { 0x19c590afu, 80, 16, p483, n483, 1, r483, 0x8000, 0, 0, 0, 0, 80, 16, 0, 0 },   /* START (Remix, grand) */
     { 0x19c590afu, 80, 16, p484, n484, 1, r484, 0x8000, 0, 0, 0, 0, 80, 16, 0, 0 },   /* START (Remix, grand) */
@@ -2953,7 +2949,7 @@ const Hd2dRecette hd2d_recettes[] = {
     { 0xe57fbb8bu, 8, 12, p735, n735, 1, r735, 0x8000, 0, 0, 0, 0, 8, 12, 0, 0 },   /* Croix (Remix) */
     { 0xe57fbb8bu, 8, 12, p736, n736, 2, r736, 0x8000, 0, 0, 0, 0, 8, 12, 0, 0 },   /* Croix (Remix) */
 };
-const int hd2d_nrecettes = 737;
+const int hd2d_nrecettes = 736;
 
 /* Colonnes du HUD (affichage seul) : sur la ligne d'une étiquette ancre, les cases cw x ch posées à x + dx, x + dx + pas, ... sont décalées de decal texels. */
 const Hd2dColonne hd2d_colonnes[] = {
@@ -2965,7 +2961,7 @@ const int hd2d_ncolonnes = 3;
 
 /* Glyphes de la petite police (cases 8 x 12, chasse fixe du jeu) recomposés à l'affichage avec un espacement régulier (gpu.c). */
 const unsigned hd2d_chasse[] = {
-    0x0018ac94u, 0x022c5d4au, 0x075cfd5cu, 0x0794c113u, 0x0ceeb206u, 0x0e7a737bu, 0x0ee1833du, 0x0ef6cd1fu,
+    0x0018ac94u, 0x022c5d4au, 0x075cfd5cu, 0x0ceeb206u, 0x0e7a737bu, 0x0ee1833du, 0x0ef6cd1fu,
     0x0f3e4d51u, 0x14cea95du, 0x15a8f41fu, 0x17e6e041u, 0x1c147eacu, 0x1da274a2u, 0x235c2b53u, 0x258b152fu,
     0x29241082u, 0x2aafec79u, 0x2b566325u, 0x36ba5395u, 0x37e70b42u, 0x4253cfb6u, 0x43a37f45u, 0x4a17dc3du,
     0x4a359068u, 0x4d515fc5u, 0x503d92c4u, 0x54d72e00u, 0x54fa0911u, 0x5a2b62fcu, 0x5afc7b14u, 0x5bf1056bu,
@@ -2977,4 +2973,4 @@ const unsigned hd2d_chasse[] = {
     0xd55387cfu, 0xdbe33eefu, 0xdc734765u, 0xdc8acfdeu, 0xe9ddf2b4u, 0xeb784aefu, 0xebfd1c84u, 0xef17998du,
     0xf396f8feu, 0xf50e4857u, 0xfad1634bu, 0xfc4035a4u,
 };
-const int hd2d_nchasse = 84;
+const int hd2d_nchasse = 83;

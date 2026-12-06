@@ -1097,7 +1097,7 @@ static void quit_now(void) {
     ExitProcess(0);
 }
 static void win_vblank(void) {
-    remix_hide_tick();
+    remix_hide_tick(); remix_wide_tick();
     LARGE_INTEGER now;
     if (perf_on) { double t = now_ms(); if (!pf_t0) pf_t0 = t; if (pf_out) pf[0] += t - pf_out; pf_n++; if (pf_n >= 250) perf_report(); }
     wl_note(); scene_tick(); jauge_tick(); etat_pending_tick(etat_req || menu_action); journal_vblank();
@@ -1307,7 +1307,7 @@ static void hl_pad(int f) {                                   /* boutons de l'im
 static jmp_buf hl_jb; static int hl_jb_on;
 static int cmp_dbl(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 static void hl_vblank(void) {
-    remix_hide_tick();
+    remix_hide_tick(); remix_wide_tick();
     int f = hl_f;
     if (f > headless) return;
     for (int i = 0; i < nishots; i++) if (ishots[i].t == 3 && ishots[i].f + 1 == f) { pipe_join(); save_png(ishots[i].path); }   /* --pshot */
