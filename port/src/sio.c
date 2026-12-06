@@ -3,6 +3,7 @@
 #include "psx.h"
 #include <stdio.h>
 #include <string.h>
+u16 custom_pad(u16 buttons);          /* custom.c : boutons du joueur 1 vus par le jeu (appui rejoué, écran WEAR) */
 
 volatile u16 pad_buttons, pad_buttons2;
 volatile int pad2_on;
@@ -144,7 +145,7 @@ void sio_write(u32 a, u32 v, int size) {
         if (dev == 0 && idx == 0) {
             if (tx == 0x01) dev = 1; else if (tx == 0x81 && card_path[0] && !port2) dev = 2; else { rx = 0xff; rx_full = 1; idx = 99; break; }
         }
-        if (dev == 1) rx = pad_exchange(tx, &ack, port2 ? pad_buttons2 : pad_buttons);
+        if (dev == 1) rx = pad_exchange(tx, &ack, port2 ? pad_buttons2 : custom_pad(pad_buttons));   /* custom.c : appui rejoué */
         else if (dev == 2) rx = card_exchange(tx, &ack);
         else rx = 0xff;
         rx_full = 1;

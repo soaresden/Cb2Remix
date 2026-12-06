@@ -10,8 +10,12 @@
 void custom_init(const char *dir);
 /* cdrom.c : secteur lu sur le disque (lba absolu, raw : 2352 octets) ; remplacé par celui des tenues perso s'il y a lieu */
 void custom_sector(u32 lba, u8 *raw);
-/* à chaque VBlank (main.c) : écran WEAR, les tenues perso du rider ajoutées à celles que fait défiler la ligne JACKET */
+/* à chaque VBlank (main.c) : écran WEAR, les costumes perso du rider ajoutés à celles que fait défiler la ligne JACKET */
 void custom_tick(void);
+/* sio.c : boutons de la manette du joueur 1 vus par le jeu (appui rejoué par custom_tick sur l'écran WEAR) */
+u16  custom_pad(u16 buttons);
+/* tests (--perso-dump, avant custom_init) : toutes les tenues imposées comme le site, pas d'écran WEAR ni de choix */
+extern int custom_tout;
 /* onglet PERSO du menu (menu.c) */
 int  custom_menu_lines(MenuLine *out);
 int  custom_menu_input(int line, int d);
