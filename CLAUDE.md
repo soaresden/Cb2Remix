@@ -12,7 +12,7 @@ Un seul dépôt GitHub, `soaresden/Cb2Remix` (ex-`cb2-decomp` ; l'ancien dépôt
 
 Site (GitHub Pages, `.github/workflows/pages.yml`, à chaque push de `site/**` sur l'une des deux branches) :
 https://soaresden.github.io/Cb2Remix/ = `site/` de `main` ; https://soaresden.github.io/Cb2Remix/remix/ = `site/remix/`
-de `remix` (le patcheur). Version du Remix : `remix/VERSION` (93) sur `remix`. Historique détaillé, version par
+de `remix` (le patcheur). Version du Remix : `remix/VERSION` (96) sur `remix`. Historique détaillé, version par
 version : **`docs/modular.md`** (branche `remix` ; à lire avant de toucher un mod ; ajouter une entrée « vNN : »).
 
 ## Règles du propriétaire (toujours en vigueur)
@@ -94,7 +94,21 @@ g_rider 0x80057408, veste 0x8005740C (J2 : 0x80057412 / 0x80057416), mode 0x8005
 chargement CD func_80013BD0. Curseur de l'écran des modes 0x80070B2C. Alias Jicchi/Nick/Kelly : crew.ALIASV
 0x8001FBC4, ALIAS2 0x8001FC98. Voir les modules pour le reste.
 
-## État au 5 décembre 2026 (v91)
+## État au 6 décembre 2026 (v96)
+
+- v96 : noms des figures en course (`remix/tricknames.py`, Free Style, Half-pipe, 1re épreuve de Compétition ; ligne 35
+  TRICK NAMES de l'onglet GAME, bit 12 de 0x80057440) ; 25e mod : code de configuration en version 3 (4 octets de mods,
+  les codes v1/v2 restent lus). Code du propriétaire : CB2-0FZF-QZR1-HG.
+- v95 : écran BOARD refait (`remix/boardlist.py`) : un groupe par style (Gauche / Droite), toutes les planches dessinées
+  avec leur texture, stats MAXSPEED / RESPONSE / STABILITY, dessus / dessous toutes les 2 s (TOP / BOTTOM), L1 / R1
+  motif, ligne MAX revenue.
+- v94 : `ridersel` : Haut / Bas en un seul pas ; plus de modèle de base (Cindy pour Kelly…) pendant la lecture d'un alias.
+- v92-v93 : Boss en noir jouable, corrections des tenues.
+- Portage (main, 6 décembre) : manettes auto (XInput, DualSense, DS4), sous-titres du commentateur, 16:9 recomposé par
+  défaut (`port/src/large.c`), textes redessinés (hd2d : messages de course, compte à rebours, démo), bruit du SPU
+  (raclement Carré + virage), poudre sous la planche, compteur d'images (F3), journal `cb2native.log` (à demander au
+  propriétaire en cas de problème). Référence du test d'empreinte : `cb2-decomp/work/ref_hash.txt`.
+- Recette (6 décembre) : rapports des testeurs dans `D:\DOCS\Documents\GitHub\CoolBoardersRemixecette\` (hors dépôt).
 
 - v91 : `touches` : le PRESS START rose de la Compétition (écran de l'épreuve, résultats) devient un grand bouton START
   (case et palette des effets, aucun code) ; la démo montre la Croix et le bouton START (police 8 × 12 des courses).
