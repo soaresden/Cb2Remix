@@ -129,11 +129,12 @@
     const memoE = top.find((x) => low(x) === 'disque.txt'), iniE = top.find((x) => low(x) === 'cb2native.ini'), cardE = top.find((x) => low(x) === 'carte_memoire_1.mcd');
     if (memoE) G.memo = (await (await memoE.get()).text()).replace(/^﻿/, '').trim();
     if (iniE) G.ini = parseIni(await (await iniE.get()).text());
-    // the disc, like RUNME.bat: the one named in disque.txt, then a Remix, then the others (not the BIOS, not a .cue's tracks)
+    // the disc, like RUNME.bat: the one named in disque.txt, then a Remix, then the others, PAL before USA (CB2Id.best;
+    // not the BIOS, not a .cue's tracks); the editors' Game step offers the others
     const files = []; for (const x of top) if (DISC.includes(ext(x.path))) { const f = await x.get(); if (!(ext(f.name) === 'bin' && f.size <= 1048576)) files.push(f); }
     const memoName = G.memo.split(/[\\/]/).pop();
-    const order = files.map((f) => f.name).sort((a, b) => (/remix/i.test(b) - /remix/i.test(a)) || a.localeCompare(b));
-    if (memoName && order.includes(memoName)) order.unshift(memoName);
+    const order = files.map((f) => f.name).filter((n) => /remix/i.test(n)).sort();
+    if (memoName && files.some((f) => f.name === memoName)) { order.unshift(memoName); order.pin = true; }
     else if (memoName) G.elsewhere = memoName;
     G.discs = files;
     // the port's memory card: its « Original board » (read only: the card is never written)

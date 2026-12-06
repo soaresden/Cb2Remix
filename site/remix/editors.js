@@ -96,6 +96,10 @@
   function gameQ(ed) {
     const cards = [];
     if (S.disc) cards.push({ svg: I.disc, title: t('eqUseDisc'), sub: S.file.name, rec: true, go: () => answered(ed, 'disc') });
+    // the folder (or the drop) had other discs, e.g. PAL and USA: one click to take another one (PAL is taken first)
+    if (S.disc && !Wz.W.busy) for (const r of Wz.usable().filter((x) => x !== S.info && x.item && x.item.main))
+      cards.push({ svg: I.disc, title: t('eqSwitch', t(r.region === 'us' ? 'wUS' : 'wPAL')), sub: r.item.main.name, go: async () => {
+        Wz.W.base = r; await App.useDisc(r); document.dispatchEvent(new CustomEvent('cb2:discs')); answered(ed, 'disc'); } });
     if (St.saved && !St.G) cards.push({ cls: 'folder', svg: I.folder, title: t('eqReopen', St.saved.name), sub: t('eqReopenSub'), rec: !S.disc, go: async () => { wait = ed; if (!(await St.reopen())) wait = null; } });
     cards.push({ cls: 'folder', svg: I.folder, title: t('eqFolder'), sub: t('eqFolderSub'), go: () => { wait = ed; St.pickFolder(); } });
     cards.push({ svg: I.disc, title: t('eqDisc'), sub: t('eqDiscSub'), go: () => pickFiles(ed) });
@@ -141,7 +145,9 @@
     if (faceG !== S.discGen) {
       faceG = S.discGen;
       const dsc = S.disc, crewFaces = async (d) => {   // -> [MAIN_SEL.FBD with them, the op's places]
-        const op = (await App.modsPkg()).ops.crew.find((x) => x[0] === 'face'); if (S.crewLoc) return [d, op[3]];
+        let op = (await App.modsPkg()).ops.crew.find((x) => x[0] === 'face'); if (S.crewLoc) return [d, op[3]];
+        // the USA disc: the same movie as SBCMOVA.STR, at 30 frames a second (the same cards at Jicchi 382, Nick 411, Kelly 393)
+        if (!dsc.files[op[2]] && dsc.files['/MOVIE/SBCMOVA.STR']) op = [op[0], op[1], '/MOVIE/SBCMOVA.STR', { ...op[3], cards: op[3].cards.map((c, k) => [[382, 411, 393][k], ...c.slice(1)]) }];
         const c = d.slice(), m = dsc.files[op[2]]; await dsc.faceOp(c, (k) => dsc.user(m.lba + k), Math.floor(m.size / 2048), op); return [c, op[3]];
       };
       faceP = dsc.readFile('/TITLE/MAIN_SEL.FBD').then(async (d0) => {

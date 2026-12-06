@@ -139,7 +139,11 @@
     }
     W.busy = false;
     const list = usable();
-    if (!list.includes(W.base)) W.base = (W.prefer || []).map((n) => list.find((r) => r.item.main.name === n || (r.item.cue && r.item.cue.name === n))).find(Boolean) || list[0] || null;
+    // the disc to use: the preferred names (the one of disque.txt first when it is there, W.prefer.pin), PAL before USA
+    // between them (the patches are made for PAL; the USA disc is still offered), else the best one of CB2Id
+    const named = (W.prefer || []).map((n) => list.find((r) => r.item.main.name === n || (r.item.cue && r.item.cue.name === n))).filter(Boolean);
+    const key = (r, i) => (i === 0 && W.prefer.pin ? -1 : r.region === 'us' ? 1 : 0);
+    if (!list.includes(W.base)) W.base = named.map((r, i) => [key(r, i), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2])[0] || Id.best(list)[0] || list[0] || null;
     if (W.base && App.S.info !== W.base) await App.useDisc(W.base);
     renderDiscs(); if (W.mode === 'studio') render(); nav();
     document.dispatchEvent(new CustomEvent('cb2:discs'));
@@ -394,5 +398,5 @@
   I18N.onChange(() => { if (W.made && App.S.patchedName === W.made) $('#patchStatus').textContent = t('patchDone', W.made) + (W.code ? '\n' + t('cfgCode') + ' : ' + W.code : '');   // app.js writes it once
     render(); nav(); });
   if (!route(location.hash)) go('want');
-  window.CB2Wizard = { W, addFiles, setDiscs, go, flow, render, pager, next, onBato };   // for tests (tools/dev, the page's console)
+  window.CB2Wizard = { W, usable, addFiles, setDiscs, go, flow, render, pager, next, onBato };   // for tests (tools/dev, the page's console)
 })();
