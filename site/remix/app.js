@@ -568,7 +568,18 @@
       header = null; regUI();
       S.disc.bootExe().then((p) => { region = p === '/SCUS_943.58' ? 'us' : 'eu'; regUI(); return S.disc.readFile(p); }).then((exe) => { header = Board.header(exe); if (card) setCard(card, cardName, true); }).catch((e) => ($('#mcInfo').textContent = t('error', e.message)));
       S.disc.readFile('/DATA/CHR/BOARD.DAT').then((dat) => { origs = Board.originals(dat); showOrig(); }).catch(() => { origs = []; showOrig(); });
-      cpu = []; Promise.all(['/DATA/CHR/ENEMY1.FBD', '/DATA/CHR/ENEMY2.FBD'].map((p) => S.disc.readFile(p))).then(([e1, e2]) => { cpu = Board.cpuBoards(e1, e2); showOrig(); }).catch(() => {});
+      // Jicchi, Nick, Kelly: their board is the last 64 rows of their texture (outfit 1, the one their model wears in
+      // race): top rows 192-223 in sub-palette 22 (CLUT 494, x 864), bottom 224-255 in 23 (x 880), nose on the left
+      const disc0 = S.disc; cpu = [];
+      Promise.all(RIDERS.filter((r) => r.crew != null).map(async (r) => {
+        const f = CB2.readFBD(await crewTexture(r.slots[0])), rgba = new Uint8ClampedArray(W * H * 4);
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const c = f.clut[(y < 32 ? 22 : 23) * 16 + f.pix[(192 + y) * TW + x]], i = (y * W + x) * 4;
+          if (!c) { rgba.set([235, 235, 235, 255], i); continue; }   // colour 0: outside the outline (as Board.originals)
+          rgba.set([(c & 31) << 3 | (c & 31) >> 2, (c >> 5 & 31) << 3 | (c >> 5 & 31) >> 2, (c >> 10 & 31) << 3 | (c >> 10 & 31) >> 2, 255], i);
+        }
+        return { name: r.name, rgba };
+      })).then((L) => { if (S.disc === disc0) { cpu = L; showOrig(); } }).catch(() => {});
       draw();
     }
     // the game's own designs (from the player's disc): editors.js shows them as cards
