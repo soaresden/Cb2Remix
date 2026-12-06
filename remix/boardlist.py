@@ -9,13 +9,13 @@
 #        SPECIAL
 #        MAX
 #    Colonnes = style de planche (x CX0 + CXP x style ; en-têtes en police 1),
-#    lignes = genre (y Y0 + RH x rang ; étiquettes du jeu à gauche : func_8007021C TYPE-n / SPECIAL, func_80070704
-#    planche perso « ORIGINAL » en 1re ligne si elle existe, la routine msp du mod max pour MAX ; celle de la ligne du
-#    curseur est « choisie », 10, les autres 11). Chaque case montre ses trois stats en petites barres (MAXSPEED,
-#    RESPONSE, STABILITY de haut en bas ; 7 px par point sur un fond sombre de 70 px ; couleurs du jeu D_8007D0A4 + 4,
-#    doublées dans la case du curseur) ; la case du curseur est encadrée en jaune. Une case n'existe que si la planche
-#    est permise : SPECIAL verrouillée = « LOCKED », planche perso dans la colonne de son style seulement, ligne MAX si
-#    le mod max est actif. Haut / Bas parcourt la colonne, Gauche / Droite change de colonne en gardant le genre (sinon
+#    lignes = genre (y Y0 + RH x rang ; étiquettes du jeu à gauche : func_8007021C TYPE-n / SPECIAL, la routine msp du
+#    mod max pour MAX ; celle de la ligne du curseur est « choisie », 10, les autres 11 ; la ligne de la planche perso
+#    « ORIGINAL », func_80070704, n'est plus jamais là depuis v108 : CST = -1, voir plus bas). Chaque case montre ses
+#    trois stats en petites barres (MAXSPEED, RESPONSE, STABILITY de haut en bas ; 7 px par point sur un fond sombre de
+#    70 px ; couleurs du jeu D_8007D0A4 + 4, doublées dans la case du curseur) ; la case du curseur est encadrée en
+#    jaune. Une case n'existe que si la planche est permise : SPECIAL verrouillée = « LOCKED », ligne MAX si le mod max
+#    est actif. Haut / Bas parcourt la colonne, Gauche / Droite change de colonne en gardant le genre (sinon
 #    le plus proche au-dessus) ; Half-pipe (mode 7) : une seule colonne, comme le jeu. En haut à droite : la bannière
 #    du style (func_80070450) et l'étiquette du genre de la case ; en bas, ses stats en grand avec les routines du jeu
 #    (étiquettes func_8005CC78, ids D_8007D048 ; barres en dégradé func_8005C6F4, couleurs D_8007D0A4, 9 x valeur).
@@ -24,19 +24,25 @@
 #    l'image déjà en VRAM, chargée de BOARD.DAT par le jeu ; hauteur = demi-hauteur x cos, table COS de 33 valeurs sur
 #    un tour de 128 VBlank, décalé de 6 VBlank par planche ; cos < 0 : face du dessous, lignes 32..63 de l'image, à
 #    l'envers). TYPE-1..3 : les 6 motifs du style (communs aux trois types, comme l'écran DESIGN), 2 colonnes x 3, à la
-#    taille de l'image (128 x 32) ; MAX : les 21 motifs (comme le mod max), 3 x 7 ; SPECIAL et planche perso : leur
-#    motif seul, en grand. Le curseur part du motif actuel ; la planche du curseur est plus grande et pleine lumière.
+#    taille de l'image (128 x 32) ; MAX : les 21 motifs (comme le mod max), 3 x 7 ; SPECIAL : son motif seul, en
+#    grand. Le curseur part du motif actuel ; la planche du curseur est plus grande et pleine lumière.
 #    Les 4 flèches le déplacent (Haut / Bas d'une ligne, Gauche / Droite d'une planche, en boucle), X valide la planche
 #    et le motif, Triangle / Rond revient au tableau.
 # - Un son par mouvement : 1 Haut / Bas, 2 colonne, 3 design, 4 X (valider), 5 Triangle / Rond (retour), ceux du jeu.
 #
 # Verrous : SPECIAL seulement si le bit du style est mis dans 0x80057442 ou si le mod special est en place (son mot
-# 0x3405FFFF en 0x8006C5C8, lu en mémoire pour suivre l'écran REMIX) ; planche perso (BDEDIT : 0x80057452 style,
-# 0x80057454 type, -1 sans) dans les modes 2, 5, 7, 8, dans la colonne de son style ; MAX (joueur 1 seulement, comme
+# 0x3405FFFF en 0x8006C5C8, lu en mémoire pour suivre l'écran REMIX) ; MAX (joueur 1 seulement, comme
 # le mod max) si le mod max est en place et actif : son crochet 0x8006B68C (jal maxb) n'est pas revenu au mot
 # d'origine (l'écran REMIX le remet en coupant max) ; son drapeau FLAGB est lu dans le code de max (ovh = 0x8002815C,
 # 2e mot `lw t0, FLAGB(at)`, at = 0x80030000). Planche MAX = la dernière du style (SPECIAL si permise, sinon TYPE-3),
 # comme la ligne MAX d'origine ; X écrit FLAGB (1 sur MAX, 0 sinon) que le crochet de course de max lit.
+#
+# Plus d'éditeur de planches (v108) : les planches perso se posent sur les places de BOARD.DAT depuis le site, au
+# moment du patch. Le jeu d'origine gardait la planche de l'éditeur BDEDIT (OPTIONS > BOARD EDIT, outil Load de la
+# carte) en 0x80057452 (style) / 0x80057454 (type) et la proposait (motif 23, modèle 23 chargé par MAIN_SEL dans les
+# modes 2, 5, 7, 8) ; blist garde CST = CTY = -1, donc ni ligne ORIGINAL ni motif 23. Dans l'écran OPTIONS de MODE_SEL,
+# BOARD EDIT n'est plus dessinée ni atteignable (voir options_ops) : rien n'écrit plus 0x80057452 (INIT y met -1, seul
+# BDEDIT l'écrivait ; la sauvegarde ne le contient pas), donc aucune course ne prend le motif 23.
 #
 # MAIN_SEL : func_8006A998(ots, joueur) copie la planche 0x8005740A et le motif 0x80057410 (joueur 2 : 0x80057414 /
 # 0x8005741A) dans 0x8007D03C + 2 j / 0x8007D040 + 2 j, appelle func_8006B2D0 (carrousel : 0 = annulé) puis
@@ -172,10 +178,8 @@ def source(lab):
           # colonnes : styles LO .. HI - 1 (mode 7 : celui de la planche)
           'e2:', 'lh t3, 0(s4)', f'sw zero, {LO}(sp)', 'sra s6, t3, 2', 'addiu t1, zero, 3', f'sw t1, {HI}(sp)', 'addiu t1, zero, 7',
           'bne t9, t1, e3', 'addiu t1, s6, 1', f'sw s6, {LO}(sp)', f'sw t1, {HI}(sp)',
-          # planche perso : CST = son style (modes 2, 5, 7, 8), sinon -1 ; CTY = son type
-          'e3:', 'addiu t1, zero, -1', f'sw t1, {CST}(sp)', 'lui t0, 0x8005', 'lh t1, 0x7454(t0)', 'nop', f'sw t1, {CTY}(sp)',
-          'addiu t1, zero, 2', 'beq t9, t1, e4', 'addiu t1, zero, 5', 'beq t9, t1, e4', 'addiu t1, t9, -7', 'sltiu t1, t1, 2',
-          'beqz t1, e5', 'nop', 'e4:', 'lh t1, 0x7452(t0)', 'nop', f'sw t1, {CST}(sp)',
+          # planche perso (ligne ORIGINAL) : jamais (v108, plus d'éditeur BDEDIT) : CST = CTY = -1
+          'e3:', 'addiu t1, zero, -1', f'sw t1, {CST}(sp)', f'sw t1, {CTY}(sp)',
           # motifs : M = motif actuel (< 21) pour MAX, K = motif % 6 (< 18) pour TYPE-1..3
           'e5:', 'lh t8, 0(s5)', f'sw zero, {M}(sp)', 'slti t1, t8, 21', 'beqz t1, e6', f'sw zero, {K}(sp)', f'sw t8, {M}(sp)',
           'e6:', 'slti t1, t8, 18', 'beqz t1, e8', 'move t1, t8',
@@ -418,6 +422,53 @@ def code(lab):
     return out, syms
 
 
+# ---- MODE_SEL : l'écran OPTIONS du jeu sans BOARD EDIT (v108)
+# func_80064C10 (écran OPTIONS) : grille de 2 colonnes, curseur 0 VOLUME, 1 BOARD EDIT, 2 RANKING, 3 YOUR NAME,
+# 4 AUTO SAVE ; func_80064E5C dessine les étiquettes (BOARD EDIT : func_80065878, son seul appel en 0x80064EA8) ;
+# func_8006617C (seul appel 0x80064D3C) déplace le curseur ; X saute par la table 0x800702C0 (case 1 : BDEDIT).
+OPT_DRAW, OPT_DRAW_ORIG = 0x80064EA8, 0x0C01961E          # jal func_80065878 (BOARD EDIT) -> nop
+OPT_NAV, OPT_NAV_END = 0x8006617C, 0x80066318             # func_8006617C, réécrite à sa place
+OPT_JT, OPT_LOOP = 0x800702C0, 0x80064C54                 # table des 6 cases ; retour à la boucle (rien)
+# déplacements (Haut, Bas, Droite, Gauche) depuis les cases 0..5 : la colonne de droite n'a plus que YOUR NAME
+#   VOLUME            Droite -> YOUR NAME ; Haut / Bas depuis YOUR NAME -> VOLUME / AUTO SAVE
+#   RANKING  YOUR NAME
+#   AUTO SAVE
+NAV = [(4, 3, 0, 0, 2, 3), (2, 3, 4, 4, 0, 3), (3, 3, 3, 3, 4, 3), (0, 0, 2, 2, 4, 4)]
+
+
+def nav_source():
+    """func_8006617C(curseur) : X -> curseur | 0x8000 (son 4), flèches -> NAV (son 0), Triangle / Rond -> | 0x4000 (son 5)"""
+    tab = OPT_NAV_END - 32
+    S = ['nav:', 'addiu sp, sp, -0x18', 'sw s0, 0x10(sp)', 'move s0, a0', 'sw ra, 0x14(sp)',
+         'lui t0, 0x8008', 'lhu t2, 0x32C2(t0)', 'nop',
+         'andi t1, t2, 0x40', 'beqz t1, nv1', 'nop', 'addiu a0, zero, 4', 'jal 0x80015BFC', 'addiu a1, zero, 0x7f',
+         'j nvo', 'ori v0, s0, 0x8000',
+         'nv1:', 'andi t1, t2, 0x1000', 'bnez t1, nvd', 'move t3, zero',
+         'andi t1, t2, 0x4000', 'bnez t1, nvd', 'addiu t3, zero, 8',
+         'andi t1, t2, 0x2000', 'bnez t1, nvd', 'addiu t3, zero, 16',
+         'andi t1, t2, 0x8000', 'bnez t1, nvd', 'addiu t3, zero, 24',
+         'andi t1, t2, 0x30', 'beqz t1, nvo', 'move v0, s0',
+         'addiu a0, zero, 5', 'jal 0x80015BFC', 'addiu a1, zero, 0x7f', 'j nvo', 'ori v0, s0, 0x4000',
+         'nvd:', 'andi t4, s0, 7', 'addu t3, t3, t4', f'lui t4, {H(tab)}', 'addu t4, t4, t3', f'lbu s0, {L(tab)}(t4)',
+         'move a0, zero', 'jal 0x80015BFC', 'addiu a1, zero, 0x7f', 'move v0, s0',
+         'nvo:', 'sll v0, v0, 16', 'sra v0, v0, 16', 'lw ra, 0x14(sp)', 'lw s0, 0x10(sp)', 'jr ra', 'addiu sp, sp, 0x18']
+    c, _ = asm(S, OPT_NAV)
+    assert c[-1][0] + 4 <= tab
+    tb = b''.join(bytes(row) + bytes(2) for row in NAV)
+    return c + [(tab + i, struct.unpack_from('<I', tb, i)[0]) for i in range(0, 32, 4)]
+
+
+def options_ops(disc):
+    d = disc.read_file('/MODE_SEL.BIN')
+    w = lambda a: struct.unpack_from('<I', d, a - OVL)[0]
+    assert w(OPT_DRAW) == OPT_DRAW_ORIG and w(OPT_NAV) == 0x3C038008 and w(OPT_NAV_END - 8) == 0x03E00008
+    assert w(OPT_JT + 4) == 0x80064DB8 and w(OPT_JT + 20) == 0x80064E24
+    out = [['w', '/MODE_SEL.BIN', OPT_DRAW - OVL, OPT_DRAW_ORIG, 0]]
+    out += [['w', '/MODE_SEL.BIN', a - OVL, w(a), n] for a, n in nav_source()]
+    out += [['w', '/MODE_SEL.BIN', OPT_JT + k - OVL, w(OPT_JT + k), OPT_LOOP] for k in (4, 20)]   # cases 1 et 5 : rien
+    return out
+
+
 def ops(disc):
     d = disc.read_file(MS)
     w = lambda a: struct.unpack_from('<I', d, a - OVL)[0]
@@ -430,7 +481,7 @@ def ops(disc):
     out += [['w', MS, DATA + i - OVL, w(DATA + i), struct.unpack_from('<I', db, i)[0]] for i in range(0, len(db), 4)]
     out.append(['w', MS, CALL1 - OVL, CALL1_ORIG, (3 << 26) | ((l['blist'] >> 2) & 0x3ffffff)])
     out.append(['w', MS, CALL2 - OVL, CALL2_ORIG, 0x24020001])
-    return out
+    return out + options_ops(disc)
 
 
 if __name__ == '__main__':
