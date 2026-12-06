@@ -1,33 +1,38 @@
-# Planches en tableau (mod `boardlist` : liste en v88, groupes en v95, mosaïque en v100, tableau en v104) : l'écran
+# Planches en tableau (mod `boardlist` : liste en v88, groupes en v95, mosaïque en v100, tableau en v104, planches
+# debout et 21 places partout en v109) : l'écran
 # BOARD (carrousel 3D d'une planche qui tourne, puis l'écran DESIGN) devient deux étapes dans le style du jeu :
 #
 # 1. Un tableau style x type, comme le propriétaire l'a dessiné :
 #        _        FREESTYLE   ALL AROUND   ALPINE
-#        TYPE-1
-#        TYPE-2
-#        TYPE-3
+#        TYPE 1
+#        TYPE 2
+#        TYPE 3
 #        SPECIAL
-#        MAX
+#                             [   MAX   ]
 #    Colonnes = style de planche (x CX0 + CXP x style ; en-têtes en police 1),
-#    lignes = genre (y Y0 + RH x rang ; étiquettes du jeu à gauche : func_8007021C TYPE-n / SPECIAL, la routine msp du
-#    mod max pour MAX ; celle de la ligne du curseur est « choisie », 10, les autres 11 ; la ligne de la planche perso
-#    « ORIGINAL », func_80070704, n'est plus jamais là depuis v108 : CST = -1, voir plus bas). Chaque case montre ses
-#    trois stats en petites barres (MAXSPEED, RESPONSE, STABILITY de haut en bas ; 7 px par point sur un fond sombre de
-#    70 px ; couleurs du jeu D_8007D0A4 + 4, doublées dans la case du curseur) ; la case du curseur est encadrée en
-#    jaune. Une case n'existe que si la planche est permise : SPECIAL verrouillée = « LOCKED », ligne MAX si le mod max
-#    est actif. Haut / Bas parcourt la colonne, Gauche / Droite change de colonne en gardant le genre (sinon
-#    le plus proche au-dessus) ; Half-pipe (mode 7) : une seule colonne, comme le jeu. En haut à droite : la bannière
-#    du style (func_80070450) et l'étiquette du genre de la case ; en bas, ses stats en grand avec les routines du jeu
-#    (étiquettes func_8005CC78, ids D_8007D048 ; barres en dégradé func_8005C6F4, couleurs D_8007D0A4, 9 x valeur).
-#    X : choix du design ; Triangle / Rond : retour au hub (annulé).
-# 2. Le design : une mosaïque de toutes les planches de la case, qui tournent sur leur longueur (POLY_FT4 depuis
-#    l'image déjà en VRAM, chargée de BOARD.DAT par le jeu ; hauteur = demi-hauteur x cos, table COS de 33 valeurs sur
-#    un tour de 128 VBlank, décalé de 6 VBlank par planche ; cos < 0 : face du dessous, lignes 32..63 de l'image, à
-#    l'envers). TYPE-1..3 : les 6 motifs du style (communs aux trois types, comme l'écran DESIGN), 2 colonnes x 3, à la
-#    taille de l'image (128 x 32) ; MAX : les 21 motifs (comme le mod max), 3 x 7 ; SPECIAL : son motif seul, en
-#    grand. Le curseur part du motif actuel ; la planche du curseur est plus grande et pleine lumière.
-#    Les 4 flèches le déplacent (Haut / Bas d'une ligne, Gauche / Droite d'une planche, en boucle), X valide la planche
-#    et le motif, Triangle / Rond revient au tableau.
+#    lignes = genre (y Y0 + RH x rang ; étiquettes à gauche en police 1, comme les en-têtes, depuis v109 : avant,
+#    les images orange du jeu, func_8007021C, d'une autre taille et d'un autre dessin ; couleur 1 (blanc) pour la ligne
+#    du curseur, 0 (gris) pour les autres, comme l'en-tête de sa colonne ; la ligne de la planche perso « ORIGINAL »
+#    n'est plus jamais là depuis v108 : CST = -1, voir plus bas). Chaque case montre ses trois stats en petites barres
+#    (MAXSPEED, RESPONSE, STABILITY de haut en bas ; 7 px par point sur un fond sombre de 70 px ; couleurs du jeu
+#    D_8007D0A4 + 4, doublées dans la case du curseur) ; la case du curseur est encadrée en jaune. Une case n'existe que
+#    si la planche est permise : SPECIAL verrouillée = « LOCKED ». Ligne MAX (si le mod max est actif) : une seule case,
+#    au milieu du tableau, marquée « MAX » et encadrée de gris (v109 ; avant : une case par style) ; le style de la
+#    planche MAX est celui de la colonne d'où l'on vient (bannière en haut), Gauche / Droite le changent.
+#    Haut / Bas parcourt la colonne, Gauche / Droite change de colonne en gardant le genre (sinon le plus proche
+#    au-dessus) ; Half-pipe (mode 7) : une seule colonne, comme le jeu. En haut à droite : la bannière du style
+#    (func_80070450) et l'étiquette du jeu du genre de la case (func_8007021C, msp du mod max pour MAX) ; en bas, ses
+#    stats en grand avec les routines du jeu (étiquettes func_8005CC78, ids D_8007D048 ; barres en dégradé
+#    func_8005C6F4, couleurs D_8007D0A4, 9 x valeur). X : choix du design ; Triangle / Rond : retour au hub (annulé).
+# 2. Le design (v109) : une mosaïque des 21 places de BOARD.DAT pour toutes les cases (les planches perso posées par
+#    le site ou le portage sont sur ces places : toutes se choisissent, quel que soit le style de la case), planches
+#    debout : ligne = style (FREESTYLE, ALL AROUND, ALPINE), colonnes = designs 1..6 puis la SPECIAL du style ; la
+#    planche du curseur est aussi dessinée en grand à droite. Chaque planche tourne sur sa longueur (POLY_FT4 depuis
+#    l'image déjà en VRAM, chargée de BOARD.DAT par le jeu, tournée d'un quart de tour : spatule en haut ; largeur =
+#    demi-largeur x cos, table COS de 33 valeurs sur un tour de 128 VBlank, décalé de 6 VBlank par planche ; cos < 0 :
+#    face du dessous, lignes 32..63 de l'image, retournée). Le curseur part du motif actuel ; la planche du curseur est
+#    plus grande et pleine lumière. Haut / Bas changent de ligne, Gauche / Droite de colonne (en boucle), X valide la
+#    planche et le motif, Triangle / Rond revient au tableau.
 # - Un son par mouvement : 1 Haut / Bas, 2 colonne, 3 design, 4 X (valider), 5 Triangle / Rond (retour), ceux du jeu.
 #
 # Verrous : SPECIAL seulement si le bit du style est mis dans 0x80057442 ou si le mod special est en place (son mot
@@ -52,7 +57,7 @@
 # posé automatiquement dans les trous (un `j` relie deux morceaux, jamais entre un saut et son créneau).
 # Mémoire : rien hors du cadre de pile de blist (0xB0 octets) et des fonctions mortes ; aucune zone libre utilisée.
 # Primitives (TILE 16 octets, POLY_FT4 40) dans le tampon du jeu (0x80058E0C), entrée 10 de l'OT courante : au plus
-# 15 cases x 6 TILE + 4 (cadre) en tableau, 21 POLY_FT4 en mosaïque, moins que le modèle 3D du rider du hub.
+# 12 cases x 6 TILE + 8 (cadres) en tableau, 22 POLY_FT4 en mosaïque, moins que le modèle 3D du rider du hub.
 # Image : fond func_8005C2AC(ots, p, 12), titre func_8006ED18(ots, p, 16, 24, 10), badge 1P / 2P func_8005CEF8 en
 # 2 joueurs, textes func_8005E784 (police 1), fin d'image func_8005BFD0. Manette : 0x8007D186 appuis, 0x8007D182
 # répétition (Haut / Bas) ; en 2 joueurs l'écran du joueur 2 recopie sa manette sur celle du joueur 1 (comme le jeu).
@@ -79,31 +84,42 @@ OVH_LW = 0x80028160                            # 2e mot de ovh (mod max) : lw t0
 MSP = 0x8001B790                               # msp du mod max (boardmax.MSP) : étiquette « MAX »
 # présentation (écran 320 x 240 ; textes en police 1 : 8 px par lettre, dessinés au-dessus de leur y)
 CX0, CXP = 112, 82              # tableau : centre de la colonne FREESTYLE, écart des colonnes
-LX = 6                          # x des étiquettes des lignes (bord gauche)
-Y0, RH = 79, 21                 # centre de la 1re ligne, écart des lignes
-LBY = 2                         # étiquette d'une ligne : y passé au jeu par rapport au centre de la ligne
-MXY = 3                         # étiquette MAX (msp) : décalage en y
+LX = 14                         # x des étiquettes des lignes (bord gauche ; police 1 comme les en-têtes)
+Y0, RH = 79, 19                 # centre de la 1re ligne, écart des lignes
+LTY = 3                         # étiquette d'une ligne (police 1, haut des lettres à y - 8 en coordonnées de TILE) : y
+                                # par rapport au centre de la ligne
+MXY = 3                         # étiquette MAX (msp, en haut à droite) : décalage en y
 HY = 67                         # y des en-têtes des colonnes
 BW, BL, BT = 35, 7, 0x60181818  # mini-barres : demi-largeur, px par point, fond (TILE)
 # couleurs des mini-barres (0xBBGGRR, case du curseur ; les autres à moitié) : cyan, vert, rouge comme les barres du jeu
 BARC = (0xF0C820, 0x30E030, 0x3030F0)
 FRAME = 0x6000D0F0              # cadre de la case du curseur (TILE, jaune)
+MAXBOX = 0x60606060             # cadre de la case MAX quand le curseur n'y est pas (TILE, gris)
 BNX, BNY = 128, 30              # bannière du style de la case (en haut)
 TLX, TLY = 244, 34              # étiquette du genre de la case (en haut à droite)
 SBX, SBP, SBY = 18, 100, 215    # grandes stats en bas : x de la 1re, écart, y
 ON, OFF = 0x808080, 0x404040    # mosaïque : planche du curseur, les autres
 SPIN = 6                        # décalage du tour d'une planche à la suivante (VBlank)
-# mosaïque selon le nombre de motifs : colonnes, x0, écart x, y0, écart y, demi-largeur, demi-hauteur
-LAYOUTS = [(21, (3, 62, 98, 70, 24, 44, 11)), (6, (2, 88, 144, 96, 52, 64, 16)), (1, (1, 160, 0, 140, 0, 96, 24))]
+# mosaïque (planches debout, v109) : 3 lignes (styles) x 7 colonnes (designs 1..6, puis la SPECIAL du style), et la
+# planche du curseur en grand à droite ; demi-longueur (verticale) / demi-largeur (qui tourne) ; l'image fait 128 x 32
+GX0, GXP, GAP = 24, 29, 8       # x de la 1re colonne, écart, écart de plus avant la colonne SPECIAL
+GY0, GYP = 84, 62               # y de la 1re ligne, écart
+GHH, GHW = 27, 7                # planche de la mosaïque
+GCH, GCW = 4, 2                 # en plus pour celle du curseur
+PVX, PVY, PHH, PHW = 268, 146, 88, 22   # planche du curseur en grand
 FONT = 1
 HEADS = [b'FREESTYLE', b'ALL AROUND', b'ALPINE']
-STRS = [('s_h0', HEADS[0]), ('s_h1', HEADS[1]), ('s_h2', HEADS[2]), ('s_lock', b'LOCKED')]
+# étiquettes des lignes, police 1 comme les en-têtes (v109) ; sans tiret : dans cette police « - » est un trait en haut,
+# et « _ » (trait du milieu) n'a pas de dessin HD dans le portage (hd2d), qui le décale après le chiffre
+LABELS = [b'TYPE 1', b'TYPE 2', b'TYPE 3', b'SPECIAL']
+STRS = [('s_h0', HEADS[0]), ('s_h1', HEADS[1]), ('s_h2', HEADS[2]), ('s_lock', b'LOCKED'), ('s_max', b'MAX')] + \
+       [(f's_l{g}', s) for g, s in enumerate(LABELS)]
 # pile de blist
 FR = 0xB0
 ROWS = 0x20                     # 6 octets : genre de chaque ligne de la colonne (0 perso, 1..4 type 0..3, 5 MAX)
 K, M, FLB, CST, CTY, LO, HI, RO = 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44
 LOT, LI, LY, LK, TT, SEL = 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C
-CUR, COL, PH, DI, DN, DB = 0x60, 0x64, 0x68, 0x6C, 0x70, 0x74
+CUR, COL, PH, DI, DN, DB = 0x60, 0x64, 0x68, 0x6C, 0x70, 0x74   # K, DN, DB : plus utilisés depuis v109
 DG, RA2, CXS, PT = 0x78, 0x7C, 0x80, 0x84
 SAVE = 0x88                     # s0..s7, fp, ra
 
@@ -113,15 +129,13 @@ def L(a): return a - (((a + 0x8000) >> 16) << 16)
 
 
 def data():
-    """chaînes ASCII (0 final), table COS (33 octets : 64 cos(2 pi k / 128)), mosaïques (8 demi-mots chacune)"""
+    """chaînes ASCII (0 final), table COS (33 octets : 64 cos(2 pi k / 128))"""
     b = bytearray(); lab = {}
     for k, s in STRS:
         lab[k] = DATA + len(b); b += s + b'\0'
         b += bytes(-len(b) % 4)
     lab['cos'] = DATA + len(b); b += bytes(round(64 * math.cos(2 * math.pi * k / 128)) for k in range(33))
     b += bytes(-len(b) % 4)
-    lab['lay'] = DATA + len(b)
-    for _, t in LAYOUTS: b += struct.pack('<8h', *t, 0)
     return bytes(b), lab
 
 
@@ -129,10 +143,27 @@ def sound(n): return [f'addiu a0, zero, {n}', 'jal 0x80015BFC', 'addiu a1, zero,
 
 
 def text(lbl, x, y, hl='zero'):
-    """texte en police 1 ; x, y : immédiats ; hl : registre (0 / 1 surligné)"""
-    return [f'lui a2, {H(lbl)}', f'addiu a2, a2, {L(lbl)}', 'move a0, s0', 'move a1, s7', f'addiu a3, zero, {x}',
+    """texte en police 1 ; x : immédiat ou registre (pas t0 ni a0..a2), y : immédiat ; hl : registre (0 / 1 surligné)"""
+    xs = f'move a3, {x}' if isinstance(x, str) else f'addiu a3, zero, {x}'
+    return [f'lui a2, {H(lbl)}', f'addiu a2, a2, {L(lbl)}', 'move a0, s0', 'move a1, s7', xs,
             f'addiu t0, zero, {y}', 'sw t0, 0x10(sp)', f'sw {hl}, 0x14(sp)', f'addiu t0, zero, {FONT}', 'jal 0x8005E784',
             'sw t0, 0x18(sp)', 'move s7, v0']
+
+
+def box(color):
+    '''cadre d'une case (4 TILE) autour de (CXS, LY) de la pile'''
+    S = []
+    for dx, dy, w, h in ((-39, -9, 78, 1), (-39, 8, 78, 1), (-39, -9, 1, 18), (38, -9, 1, 18)):
+        S += [f'lw a0, {CXS}(sp)', f'lw a1, {LY}(sp)', f'addiu a2, zero, {w}', f'addiu a0, a0, {dx}', f'addiu a1, a1, {dy}',
+              f'lui t0, {color >> 16:#x}', f'ori t0, t0, {color & 0xffff:#x}', 'jal tile', f'addiu a3, zero, {h}']
+    return S
+
+
+def maxx(dst):
+    """dst = x de la case MAX, au milieu du tableau : CX0 + CXP x (LO + HI - 1) / 2 (t2, t3 détruits)"""
+    assert CXP % 2 == 0
+    return [f'lw t2, {LO}(sp)', f'lw t3, {HI}(sp)', 'nop', f'addu {dst}, t2, t3', f'addiu {dst}, {dst}, -1',
+            f'addiu t3, zero, {CXP // 2}', f'mult {dst}, t3', f'mflo {dst}', f'addiu {dst}, {dst}, {CX0}']
 
 
 def rowy(dst, g):
@@ -180,10 +211,8 @@ def source(lab):
           'bne t9, t1, e3', 'addiu t1, s6, 1', f'sw s6, {LO}(sp)', f'sw t1, {HI}(sp)',
           # planche perso (ligne ORIGINAL) : jamais (v108, plus d'éditeur BDEDIT) : CST = CTY = -1
           'e3:', 'addiu t1, zero, -1', f'sw t1, {CST}(sp)', f'sw t1, {CTY}(sp)',
-          # motifs : M = motif actuel (< 21) pour MAX, K = motif % 6 (< 18) pour TYPE-1..3
-          'e5:', 'lh t8, 0(s5)', f'sw zero, {M}(sp)', 'slti t1, t8, 21', 'beqz t1, e6', f'sw zero, {K}(sp)', f'sw t8, {M}(sp)',
-          'e6:', 'slti t1, t8, 18', 'beqz t1, e8', 'move t1, t8',
-          'e7:', 'slti t2, t1, 6', 'bnez t2, e7b', 'nop', 'j e7', 'addiu t1, t1, -6', 'e7b:', f'sw t1, {K}(sp)',
+          # motif : M = motif actuel (< 21, sinon 0) ; la mosaïque propose les 21 places à toutes les cases (v109)
+          'e5:', 'lh t8, 0(s5)', f'sw zero, {M}(sp)', 'slti t1, t8, 21', 'beqz t1, e8', 'nop', f'sw t8, {M}(sp)',
           # ligne de départ : MAX si le drapeau est mis, planche perso si motif 23, sinon le type de la planche
           'e8:', 'lh t3, 0(s4)', 'addiu t1, zero, 23', 'andi a0, t3, 3', 'bne t8, t1, e9', 'addiu a0, a0, 1', 'move a0, zero',
           'e9:', f'lw t1, {FLB}(sp)', 'nop', 'beqz t1, e10', 'nop', 'lw t1, 0(t1)', 'nop', 'beqz t1, e10', 'nop', 'addiu a0, zero, 5',
@@ -216,15 +245,18 @@ def source(lab):
     # link : chaîne s7 (t8 = longueur << 24) en tête de l'entrée 10 de l'OT, s7 += taille
     S += ['tile:', 'sw t0, 4(s7)', 'addiu t1, a1, -120', 'sll t1, t1, 16', 'addiu t2, a0, -160', 'andi t2, t2, 0xFFFF',
           'or t1, t1, t2', 'sw t1, 8(s7)', 'sll t1, a3, 16', 'or t1, t1, a2', 'sw t1, 0xC(s7)', 'j link', 'lui t8, 0x0300']
-    S += ['quad:', 'sw t0, 4(s7)', 'subu t5, a1, a3', 'addiu t5, t5, -160', 'addu t6, a1, a3', 'addiu t6, t6, -160',
-          'addiu t2, a2, -120', 'subu t1, t2, t3', 'addu t2, t2, t3', 'sll t1, t1, 16', 'sll t2, t2, 16',
+    # planche debout (v109) : a3 = demi-longueur (verticale), t3 = demi-largeur signée (le tour) ; l'image est tournée
+    # d'un quart de tour dans le sens des aiguilles : spatule (colonne u = 0) en haut, bord v = 0 à droite
+    S += ['quad:', 'sw t0, 4(s7)', 'subu t5, a1, t3', 'addiu t5, t5, -160', 'addu t6, a1, t3', 'addiu t6, t6, -160',
+          'subu t1, a2, a3', 'addiu t1, t1, -120', 'addu t2, a2, a3', 'addiu t2, t2, -120', 'sll t1, t1, 16', 'sll t2, t2, 16',
           'andi t5, t5, 0xFFFF', 'andi t6, t6, 0xFFFF',
           'or t0, t1, t5', 'sw t0, 8(s7)', 'or t0, t1, t6', 'sw t0, 0x10(s7)', 'or t0, t2, t5', 'sw t0, 0x18(s7)', 'or t0, t2, t6', 'sw t0, 0x20(s7)',
           # dd = d < 16 ? d : d - 16 ; u = (dd & 1) x 128 ; v = (dd >> 2) x 64 + 32 (dessous)
           'slti t9, t3, 0', 'sll t9, t9, 5', 'slti t5, t4, 16', 'move t6, t4', 'bnez t5, q3', 'nop', 'addiu t6, t4, -16',
-          'q3:', 'andi t7, t6, 1', 'sll t7, t7, 7', 'srl t6, t6, 2', 'sll t6, t6, 6', 'addu t6, t6, t9',
-          'sb t7, 0xC(s7)', 'sb t6, 0xD(s7)', 'sb t7, 0x1C(s7)', 'addiu t5, t6, 31', 'sb t5, 0x1D(s7)', 'sb t5, 0x25(s7)',
-          'addiu t5, t7, 127', 'sb t5, 0x14(s7)', 'sb t6, 0x15(s7)', 'sb t5, 0x24(s7)',
+          'q3:', 'andi t7, t6, 1', 'sll t7, t7, 7', 'srl t6, t6, 2', 'sll t6, t6, 6', 'addu t6, t6, t9', 'addiu t5, t6, 31',
+          # sommets haut-gauche (u0, v0 + 31), haut-droit (u0, v0), bas-gauche (u0 + 127, v0 + 31), bas-droit (u0 + 127, v0)
+          'sb t7, 0xC(s7)', 'sb t5, 0xD(s7)', 'sb t7, 0x14(s7)', 'sb t6, 0x15(s7)',
+          'addiu t8, t7, 127', 'sb t8, 0x1C(s7)', 'sb t5, 0x1D(s7)', 'sb t8, 0x24(s7)', 'sb t6, 0x25(s7)',
           # palette (768, 491 + d) ; page 8 bits, x 768 / 896, y 0 / 256
           'addiu t5, t4, 491', 'sll t5, t5, 6', 'ori t5, t5, 48', 'sh t5, 0xE(s7)',
           'andi t5, t4, 2', 'addiu t5, t5, 0x8C', 'slti t6, t4, 16', 'bnez t6, q4', 'nop', 'addiu t5, t5, 0x10',
@@ -256,17 +288,16 @@ def source(lab):
           'jal glab', 'addiu t8, zero, 10',
           f'lw t0, {PH}(sp)', 'nop', 'bnez t0, dsg', 'nop']
     # ==== étape 1 : le tableau
-    # en-têtes des colonnes (le paramètre « surligné » de la police ne change rien de visible : la colonne du curseur est montrée par le cadre et la bannière)
+    # en-têtes des colonnes : couleur 1 (blanc 127) pour la colonne du curseur, 0 (gris 76) pour les autres ; même chose
+    # pour les étiquettes des lignes et la case MAX (v109)
     for s, h in enumerate(HEADS):
         x = CX0 + CXP * s - 4 * len(h)
         S += [f'xori t1, s6, {s}', 'sltiu t1, t1, 1'] + text(lab[f's_h{s}'], x, HY, 't1')
-    # étiquettes des lignes (perso si elle existe, MAX si le mod max est actif)
-    for g in range(6):
-        S += [f'addiu t7, zero, {g}']
-        if g == 0: S += [f'lw t1, {CST}(sp)', 'nop', 'bltz t1, rl9_0', 'nop']
-        if g == 5: S += [f'lw t1, {FLB}(sp)', 'nop', 'beqz t1, rl9_5', 'nop']
-        S += rowy('a3', 't7') + [f'addiu a3, a3, {LBY}', f'lw t1, {DG}(sp)', 'addiu t8, zero, 11', f'bne t1, t7, rl1_{g}', 'nop', 'addiu t8, zero, 10',
-                                  f'rl1_{g}:', 'jal glab', f'addiu a2, zero, {LX}', f'rl9_{g}:']
+    # étiquettes des lignes TYPE-1..3, SPECIAL : police 1, comme les en-têtes (v109 ; avant : les images du jeu, plus
+    # grosses et orange). RO vaut toujours 1 (plus de ligne perso depuis v108) : y fixes. La ligne MAX n'a pas
+    # d'étiquette : sa case unique, au milieu, porte « MAX ».
+    for g in range(1, 5):
+        S += [f'lw t1, {DG}(sp)', 'nop', f'xori t1, t1, {g}', 'sltiu t1, t1, 1'] + text(lab[f's_l{g - 1}'], LX, Y0 + RH * (g - 1) + LTY, 't1')
     # cases : boucle des colonnes (styles LO .. HI - 1), puis retour à celle du curseur
     S += [f'sw s6, {CUR}(sp)', f'lw t0, {LO}(sp)', 'nop', f'sw t0, {COL}(sp)',
           'col:', f'lw s6, {COL}(sp)', f'lw t1, {HI}(sp)', 'nop', 'slt t0, s6, t1', 'beqz t0, cold', 'nop',
@@ -277,27 +308,34 @@ def source(lab):
           'addiu a3, a3, -24', 'move a0, s0', 'move a1, s7', 'sw zero, 0x14(sp)', f'addiu t0, zero, {FONT}', 'jal 0x8005E784',
           'sw t0, 0x18(sp)', 'move s7, v0', 'j row', 'nop',
           'coln:', f'lw t0, {COL}(sp)', 'nop', 'addiu t0, t0, 1', 'j col', f'sw t0, {COL}(sp)',
-          'cold:', f'lw s6, {CUR}(sp)', 'jal mkrows', 'nop', 'j cursor', 'nop']
-    # lignes d'une colonne : y (LY), case du curseur (SEL), stats du jeu (PT), trois mini-barres
+          # ligne MAX : une seule case, au milieu du tableau, marquée « MAX » (v109 ; le style reste celui de la colonne
+          # d'où l'on vient, montré par la bannière ; Gauche / Droite le changent)
+          # (cadre gris quand le curseur n'y est pas : le cadre jaune du curseur prend sa place)
+          'cold:', f'lw t1, {FLB}(sp)', 'nop', 'beqz t1, cold2', 'nop'] + maxx('t4') + [
+          f'lw t1, {DG}(sp)', 'addiu t4, t4, -12', 'xori t1, t1, 5', 'sltiu t1, t1, 1'] + text(lab['s_max'], 't4', Y0 + RH * 4 + LTY, 't1') + [
+          f'lw t1, {DG}(sp)', 'addiu t0, zero, 5', 'beq t1, t0, cold2', 'nop'] + maxx('t1') + [f'sw t1, {CXS}(sp)', f'addiu t2, zero, {Y0 + RH * 4}',
+          f'sw t2, {LY}(sp)'] + box(MAXBOX) + [
+          'cold2:', f'lw s6, {CUR}(sp)', 'jal mkrows', 'nop', 'j cursor', 'nop']
+    # lignes d'une colonne : y (LY), case du curseur (SEL), stats du jeu (PT), trois mini-barres ; pas la ligne MAX
     S += ['row:', f'lw t9, {LI}(sp)', 'nop', 'slt t0, t9, s3', 'beqz t0, coln', 'addu t0, sp, t9', f'lbu t7, {ROWS}(t0)', 'nop',
+          'addiu t0, zero, 5', 'beq t7, t0, rnx', 'nop',
           f'sw t7, {LK}(sp)'] + rowy('t2', 't7') + [f'sw t2, {LY}(sp)',
           f'lw t1, {CUR}(sp)', 'move t0, zero', 'bne s6, t1, rs1', 'nop', 'bne t9, s2, rs1', 'nop', 'addiu t0, zero, 1',
           'rs1:', f'sw t0, {SEL}(sp)'] + local(statp('t7')) + [f'sw t5, {PT}(sp)']
     for n in range(3):
-        S += [f'lw t5, {PT}(sp)', f'lw t7, {LK}(sp)', f'lh t1, {2 * n}(t5)', 'addiu t0, zero, 5', f'bne t7, t0, rb{n}', 'nop', 'addiu t1, zero, 10',
-              f'rb{n}:', 'sll a2, t1, 3', 'subu a2, a2, t1',
+        S += [f'lw t5, {PT}(sp)', 'nop', f'lh t1, {2 * n}(t5)', 'nop',
+              'sll a2, t1, 3', 'subu a2, a2, t1',
               f'lui t0, {BARC[n] >> 16:#x}', f'ori t0, t0, {BARC[n] & 0xffff:#x}', f'lw t1, {SEL}(sp)', 'lui t2, 0x7F', f'bnez t1, rc{n}',
               'ori t2, t2, 0x7F7F', 'srl t0, t0, 1', 'and t0, t0, t2',
               f'rc{n}:', 'lui t1, 0x6000', 'or t0, t0, t1',
               f'lw a0, {CXS}(sp)', f'lw a1, {LY}(sp)', f'addiu a0, a0, -{BW}', f'addiu a1, a1, {-5 + 4 * n}', 'jal tile', 'addiu a3, zero, 3',
               f'lw a0, {CXS}(sp)', f'lw a1, {LY}(sp)', f'addiu a0, a0, -{BW}', f'addiu a1, a1, {-5 + 4 * n}', f'addiu a2, zero, {2 * BW}',
               f'lui t0, {BT >> 16:#x}', f'ori t0, t0, {BT & 0xffff:#x}', 'jal tile', 'addiu a3, zero, 3']
-    S += [f'lw t9, {LI}(sp)', 'nop', 'addiu t9, t9, 1', 'j row', f'sw t9, {LI}(sp)']
-    # cadre de la case du curseur
-    S += ['cursor:', f'lw t7, {DG}(sp)'] + colx('t1') + [f'sw t1, {CXS}(sp)'] + rowy('t2', 't7') + [f'sw t2, {LY}(sp)']
-    for dx, dy, w, h in ((-39, -9, 78, 1), (-39, 8, 78, 1), (-39, -9, 1, 18), (38, -9, 1, 18)):
-        S += [f'lw a0, {CXS}(sp)', f'lw a1, {LY}(sp)', f'addiu a2, zero, {w}', f'addiu a0, a0, {dx}', f'addiu a1, a1, {dy}',
-              f'lui t0, {FRAME >> 16:#x}', f'ori t0, t0, {FRAME & 0xffff:#x}', 'jal tile', f'addiu a3, zero, {h}']
+    S += ['rnx:', f'lw t9, {LI}(sp)', 'nop', 'addiu t9, t9, 1', 'j row', f'sw t9, {LI}(sp)']
+    # cadre de la case du curseur (MAX : la case du milieu)
+    S += ['cursor:', f'lw t7, {DG}(sp)'] + colx('t1') + ['addiu t0, zero, 5', 'bne t7, t0, cu1', 'nop'] + maxx('t1') + [
+          'cu1:', f'sw t1, {CXS}(sp)'] + rowy('t2', 't7') + [f'sw t2, {LY}(sp)']
+    S += box(FRAME)
     # stats de la case en grand : étiquette du jeu + barre en dégradé (9 x valeur ; MAX : 10)
     S += ['stats:', f'lw t7, {DG}(sp)', 'nop'] + local(statp('t7')) + [f'sw t5, {PT}(sp)', f'sw zero, {LI}(sp)',
           'st2:', f'lw t9, {LI}(sp)', f'addiu t0, zero, {SBP}', 'mult t9, t0', 'mflo a2', 'lui t8, 0x8008', 'sll t0, t9, 1', 'addu t0, t0, t8',
@@ -310,34 +348,39 @@ def source(lab):
           f'addiu t0, zero, {SBP}', 'mult t9, t0', 'mflo a2', f'addiu a3, zero, {SBY}', f'addiu a2, a2, {SBX}', 'move a0, s0', 'jal 0x8005C6F4', 'move a1, s7',
           'move s7, v0', f'lw t9, {LI}(sp)', 'nop', 'addiu t9, t9, 1', f'sw t9, {LI}(sp)', 'slti t0, t9, 3', 'bnez t0, st2', 'nop',
           'j pad', 'nop']
-    # ==== étape 2 : la mosaïque des motifs de la case (PT = sa mise en page)
-    S += ['dsg:', f'lw t0, {DN}(sp)', f'lui t1, {H(lab["lay"])}', f'addiu t1, t1, {L(lab["lay"])}', 'addiu t2, zero, 21',
-          'beq t0, t2, dg1', 'addiu t2, zero, 6', 'addiu t1, t1, 16', 'beq t0, t2, dg1', 'nop', 'addiu t1, t1, 16',
-          'dg1:', f'sw t1, {PT}(sp)', f'sw zero, {LI}(sp)',
-          'dgl:', f'lw t9, {LI}(sp)', f'lw t0, {DN}(sp)', 'nop', 'slt t1, t9, t0', 'beqz t1, pad', 'nop',
-          f'lw t8, {PT}(sp)', 'nop', 'lh t0, 0(t8)', 'nop', 'divu t9, t0', 'mflo t2', 'mfhi t3',
-          'lh t1, 2(t8)', 'lh t4, 4(t8)', 'nop', 'mult t3, t4', 'mflo t3', 'addu a1, t1, t3',
-          'lh t1, 6(t8)', 'lh t4, 8(t8)', 'nop', 'mult t2, t4', 'mflo t2', 'addu a2, t1, t2',
-          'lh a3, 10(t8)', 'lh t3, 12(t8)', f'lw t1, {DI}(sp)', f'lui t0, {OFF >> 16 | 0x2C00:#x}', f'ori t0, t0, {OFF & 0xffff:#x}',
-          'bne t9, t1, dg2', 'nop', 'addiu a3, a3, 6', 'addiu t3, t3, 2', f'lui t0, {ON >> 16 | 0x2C00:#x}', f'ori t0, t0, {ON & 0xffff:#x}',
-          # tour : demi-hauteur x cos((temps + SPIN x i) & 127)
+    # ==== étape 2 : la mosaïque des 21 places (planches debout), ligne = style, colonne = design (7e : SPECIAL), puis la
+    # planche du curseur (DI) en grand à droite
+    S += ['dsg:', f'sw zero, {LI}(sp)',
+          'dgl:', f'lw t9, {LI}(sp)', 'nop', 'slti t1, t9, 21', 'beqz t1, dgp', 'nop',
+          'jal rc', 'move a0, t9',
+          f'addiu t1, zero, {GXP}', 'mult t4, t1', 'mflo a1', f'addiu a1, a1, {GX0}', 'slti t1, t4, 6', 'bnez t1, dg1', 'nop',
+          f'addiu a1, a1, {GAP}',
+          'dg1:', f'addiu t1, zero, {GYP}', 'mult t3, t1', 'mflo a2', f'addiu a2, a2, {GY0}',
+          f'addiu a3, zero, {GHH}', f'addiu t3, zero, {GHW}', f'lw t1, {DI}(sp)', f'lui t0, {OFF >> 16 | 0x2C00:#x}', f'ori t0, t0, {OFF & 0xffff:#x}',
+          'bne t9, t1, dg2', 'nop', f'addiu a3, a3, {GCH}', f'addiu t3, t3, {GCW}', f'lui t0, {ON >> 16 | 0x2C00:#x}', f'ori t0, t0, {ON & 0xffff:#x}',
+          # tour : demi-largeur x cos((temps + SPIN x i) & 127)
           'dg2:', f'lw a0, {TT}(sp)', 'sll t1, t9, 1', 'addu t1, t1, t9', 'sll t1, t1, 1', 'addu a0, a0, t1', 'jal cosv', 'nop',
-          'mult t3, v0', 'mflo t3', 'sra t3, t3, 6', f'lw t4, {DB}(sp)', 'nop', 'addu t4, t4, t9', 'jal quad', 'nop',
-          f'lw t9, {LI}(sp)', 'nop', 'addiu t9, t9, 1', 'j dgl', f'sw t9, {LI}(sp)']
+          'mult t3, v0', 'mflo t3', 'sra t3, t3, 6', 'jal quad', 'move t4, t9',
+          f'lw t9, {LI}(sp)', 'nop', 'addiu t9, t9, 1', 'j dgl', f'sw t9, {LI}(sp)',
+          # la planche du curseur en grand, au même angle que dans la mosaïque
+          'dgp:', f'lw t9, {DI}(sp)', f'lw a0, {TT}(sp)', 'sll t1, t9, 1', 'addu t1, t1, t9', 'sll t1, t1, 1', 'jal cosv', 'addu a0, a0, t1',
+          f'addiu t3, zero, {PHW}', 'mult t3, v0', 'mflo t3', 'sra t3, t3, 6', f'addiu a1, zero, {PVX}', f'addiu a2, zero, {PVY}',
+          f'addiu a3, zero, {PHH}', f'lui t0, {ON >> 16 | 0x2C00:#x}', f'ori t0, t0, {ON & 0xffff:#x}', 'jal quad', 'move t4, t9',
+          'j pad', 'nop']
     assert SPIN == 6
+    # ---- place a0 (0..20) -> t3 = ligne (style), t4 = colonne (design 0..5, 6 = SPECIAL) ; feuille (t1, t2)
+    S += ['rc:', 'slti t1, a0, 18', 'bnez t1, rc1', 'addiu t2, zero, 6', 'addiu t3, a0, -18', 'jr ra', 'addiu t4, zero, 6',
+          'rc1:', 'divu a0, t2', 'mflo t3', 'mfhi t4', 'jr ra', 'nop']
     # ---- fin de l'image, manette
     S += ['pad:', 'lui at, 0x8006', 'sw s7, -29172(at)', 'jal 0x8005BFD0', 'move a0, s0',
           'lui t0, 0x8005', 'lw t0, 0x7420(t0)', 'addiu t1, zero, 3', 'bne t0, t1, pd1', 'addiu t1, zero, 1', 'bne s1, t1, pd1', 'lui t0, 0x8008',
           'lhu t1, -11896(t0)', 'lhu t2, -11904(t0)', 'lhu t3, -11900(t0)', 'sh t1, -11898(t0)', 'sh t2, -11906(t0)', 'sh t3, -11902(t0)',
           'pd1:', 'lui t0, 0x8008', 'lhu s7, -11898(t0)', 'lhu t9, -11902(t0)', f'lw t8, {PH}(sp)', f'lw t7, {DG}(sp)',
           'andi t1, s7, 0x40', 'bnez t8, dpad', 'nop',
-          # tableau : X -> la mosaïque de la case (DN motifs à partir de DB, curseur DI = motif actuel)
+          # tableau : X -> la mosaïque des 21 places (toutes les planches posées, quel que soit leur style ; v109),
+          # curseur DI = motif actuel
           'beqz t1, pd2', 'andi t1, s7, 0x30',
-          'addiu t2, zero, 1', 'addiu t3, zero, 23', 'move t4, zero', 'beqz t7, gx9', 'addiu t0, zero, 4',
-          'beq t7, t0, gx9', 'addiu t3, s6, 18', 'addiu t0, zero, 5', 'bne t7, t0, gx2', 'nop',
-          'addiu t2, zero, 21', 'move t3, zero', f'lw t4, {M}(sp)', 'j gx9', 'nop',
-          'gx2:', 'addiu t2, zero, 6', 'sll t3, s6, 2', 'sll t0, s6, 1', 'addu t3, t3, t0', f'lw t4, {K}(sp)',
-          'gx9:', f'sw t2, {DN}(sp)', f'sw t3, {DB}(sp)', f'sw t4, {DI}(sp)', 'addiu t0, zero, 1', f'sw t0, {PH}(sp)'] + sound(4) + ['j frame', 'nop',
+          f'lw t4, {M}(sp)', 'addiu t0, zero, 1', f'sw t4, {DI}(sp)', f'sw t0, {PH}(sp)'] + sound(4) + ['j frame', 'nop',
           'pd2:', 'beqz t1, pd3', 'nop'] + sound(5) + ['j out', 'move v0, zero',
           # Haut / Bas (répétition) : ligne
           'pd3:', 'andi t1, t9, 0x1000', 'beqz t1, pd4', 'andi t1, t9, 0x4000', 'addiu s2, s2, -1', 'bgez s2, pdm', 'nop', 'addiu s2, s3, -1', 'j pdm', 'nop',
@@ -349,25 +392,26 @@ def source(lab):
           'pd6:', 'slt t0, s6, t3', 'beqz t0, pd6b', 'nop', 'addiu s6, t2, -1',
           'pd6b:', 'slt t0, s6, t2', 'bnez t0, pd6c', 'nop', 'move s6, t3',
           'pd6c:', 'jal mkrows', 'sw t7, 0x10(sp)', 'jal findk', 'lw a0, 0x10(sp)'] + sound(2) + ['j frame', 'nop']
-    # mosaïque : X valide (K ou M = motif choisi), Triangle / Rond revient au tableau, flèches en boucle
-    S += ['dpad:', 'beqz t1, dp2', f'lw t4, {DI}(sp)', 'addiu t0, zero, 5', 'bne t7, t0, dx1', 'nop', f'sw t4, {M}(sp)',
-          'dx1:', 'addiu t0, t7, -1', 'sltiu t0, t0, 3', 'beqz t0, px', 'nop', 'j px', f'sw t4, {K}(sp)',
+    # mosaïque : X valide (M = motif choisi), Triangle / Rond revient au tableau ; Haut / Bas changent de ligne (style),
+    # Gauche / Droite de colonne, en boucle
+    S += ['dpad:', 'beqz t1, dp2', f'lw t4, {DI}(sp)', 'j px', f'sw t4, {M}(sp)',
           'dp2:', 'andi t1, s7, 0x30', 'beqz t1, dp3', 'nop', f'sw zero, {PH}(sp)'] + sound(5) + ['j frame', 'nop',
-          'dp3:', f'lw t2, {DN}(sp)', f'lw t3, {PT}(sp)', 'slti t0, t2, 2', 'bnez t0, frame', 'move t4, zero', 'lh t3, 0(t3)',
-          'andi t1, t9, 0x1000', 'beqz t1, dp4', 'nop', 'subu t4, zero, t3',
-          'dp4:', 'andi t1, t9, 0x4000', 'beqz t1, dp5', 'nop', 'move t4, t3',
-          'dp5:', 'andi t1, s7, 0x8000', 'beqz t1, dp6', 'nop', 'addiu t4, zero, -1',
-          'dp6:', 'andi t1, s7, 0x2000', 'beqz t1, dp7', 'nop', 'addiu t4, zero, 1',
-          'dp7:', 'beqz t4, frame', f'lw t0, {DI}(sp)', 'nop', 'addu t0, t0, t4', 'bgez t0, dp8', 'nop', 'addu t0, t0, t2',
-          'dp8:', 'slt t1, t0, t2', 'bnez t1, dp9', 'nop', 'subu t0, t0, t2',
+          'dp3:', f'lw a0, {DI}(sp)', 'jal rc', 'nop', 'move t5, zero',
+          'andi t1, t9, 0x1000', 'beqz t1, dp4', 'nop', 'addiu t3, t3, 2', 'addiu t5, zero, 1',
+          'dp4:', 'andi t1, t9, 0x4000', 'beqz t1, dp5', 'nop', 'addiu t3, t3, 1', 'addiu t5, zero, 1',
+          'dp5:', 'andi t1, s7, 0x8000', 'beqz t1, dp6', 'nop', 'addiu t4, t4, 6', 'addiu t5, zero, 1',
+          'dp6:', 'andi t1, s7, 0x2000', 'beqz t1, dp7', 'nop', 'addiu t4, t4, 1', 'addiu t5, zero, 1',
+          # ligne % 3, colonne % 7 (deux instructions entre mfhi et la division suivante)
+          'dp7:', 'beqz t5, frame', 'addiu t1, zero, 3', 'divu t3, t1', 'mfhi t3', 'addiu t1, zero, 7', 'nop', 'divu t4, t1', 'mfhi t4',
+          # place = colonne < 6 ? 6 x ligne + colonne : 18 + ligne
+          'slti t1, t4, 6', 'bnez t1, dp8', 'sll t2, t3, 1', 'j dp9', 'addiu t0, t3, 18',
+          'dp8:', 'addu t2, t2, t3', 'sll t2, t2, 1', 'addu t0, t2, t4',
           'dp9:', f'sw t0, {DI}(sp)'] + sound(3) + ['j frame', 'nop']
-    # X : planche et motif dans les cases de travail, drapeau MAX, 1 (t7 = genre)
-    S += ['px:', 'sll t1, s6, 2', 'bnez t7, px1', 'addiu t2, zero, 23', f'lw t3, {CTY}(sp)', 'j pxw', 'addu t1, t1, t3',
-          'px1:', 'addiu t0, zero, 5', 'bne t7, t0, px2', 'addiu t0, zero, 4', 'srlv t3, fp, s6', 'andi t3, t3, 1', 'addiu t3, t3, 2', 'addu t1, t1, t3',
-          f'lw t2, {M}(sp)', 'j pxw', 'nop',
-          'px2:', 'addu t1, t1, t7', 'addiu t1, t1, -1', 'bne t7, t0, px3', 'addiu t2, s6, 18', 'j pxw', 'nop',
-          'px3:', f'lw t2, {K}(sp)', 'sll t3, s6, 2', 'addu t2, t2, t3', 'sll t3, s6, 1', 'addu t2, t2, t3',
-          'pxw:', 'sh t1, 0(s4)', 'sh t2, 0(s5)', f'lw t0, {FLB}(sp)', 'xori t1, t7, 5', 'beqz t0, px9', 'sltiu t1, t1, 1', 'sw t1, 0(t0)',
+    # X : planche et motif dans les cases de travail, drapeau MAX, 1 (t7 = genre 1..5 ; plus de planche perso, v108)
+    S += ['px:', 'sll t1, s6, 2', 'addiu t0, zero, 5', 'bne t7, t0, px2', 'nop',
+          'srlv t3, fp, s6', 'andi t3, t3, 1', 'addiu t3, t3, 2', 'j pxw', 'addu t1, t1, t3',
+          'px2:', 'addu t1, t1, t7', 'addiu t1, t1, -1',
+          'pxw:', f'lw t2, {M}(sp)', 'sh t1, 0(s4)', 'sh t2, 0(s5)', f'lw t0, {FLB}(sp)', 'xori t1, t7, 5', 'beqz t0, px9', 'sltiu t1, t1, 1', 'sw t1, 0(t0)',
           'px9:'] + sound(4) + ['j out', 'addiu v0, zero, 1',
           # ra d'abord : `jr ra` juste après `lw ra` lirait l'ancien ra (délai de chargement du R3000)
           'out:', f'lw ra, {SAVE + 36}(sp)'] + [f'lw {r}, {SAVE + 4 * i}(sp)' for i, r in enumerate('s0 s1 s2 s3 s4 s5 s6 s7 fp'.split())] + ['jr ra', f'addiu sp, sp, {FR}']

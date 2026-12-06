@@ -8,9 +8,10 @@ par `func_80018EB4`. Les 26 premiers octets de données (à 0x220) sont une copi
 
 | Adresse (PAL) | Contenu |
 |---|---|
+| 0x80057438 / 743A | secret de Bear in the Forest (0xFFFF dans les deux, voir plus bas) ; dans le Remix : les 32 interrupteurs de l'écran REMIX (`remix/options.py`), le secret passe au bit 11 de 0x80057440 |
 | 0x8005743C | pistes ouvertes au Free Style (3 au départ, 10 après un podium en Compétition) |
 | 0x8005743E | pistes ouvertes au Free Style en Mirror (3 après ce podium, 10 après un podium en Compétition Mirror) |
-| 0x80057440 | riders : 0x0F au départ ; 0x10 Boss, 0x20 Gray, 0x40 Snowman |
+| 0x80057440 | riders : 0x0F au départ ; 0x10 Boss, 0x20 Gray, 0x40 Snowman (Remix : bit 11 secret de l'ours, bits 12..15 interrupteurs) |
 | 0x80057442 | planches SPECIAL (bits 0, 1, 2) |
 | 0x80057444 | mode Mirror débloqué |
 | 0x80057446 | mode Hard débloqué |
@@ -24,14 +25,37 @@ Suivent les records (0x800582F8…, 10 × 0xC0 octets de classements par piste, 
 - **Hard** et les 10 pistes : podium en Compétition Mirror ;
 - **Hard + Mirror** (ajouté par le Remix, L1 + R1 + ✕) : disponible dès que le Hard l'est (le jeu exige le Hard
   débloqué pour L1 + ✕, et le Hard suppose le Mirror) ; gagner en Hard + Mirror ne débloque rien de plus (le jeu ne
-  l'enregistre pas). 0x80057438 et 0x8005743A sont sauvegardés mais jamais lus par le jeu : place libre pour
-  enregistrer un jour une victoire en Hard + Mirror ;
+  l'enregistre pas). (Ce document disait que 0x80057438 et 0x8005743A n'étaient jamais lus par le jeu : c'est faux,
+  ce sont les drapeaux du secret de Bear in the Forest, ci-dessous, lus et écrits par pointeur, 0x800A3DAC + 4 / + 6
+  dans FREE.BIN.) ;
 - **Boss** : 1re place en Compétition Mirror ;
 - **Snowman** : 1re place en Compétition après avoir débloqué le Hard, **ou** les 30 trophées du Free Style (FREE) ;
 - **Gray** : half-pipe ≥ 376 (37,6 points, HP `sltiu s2, 0x178`), **ou** toutes les figures du Big Air Master (TM) ;
 - **planches SPECIAL** : records du Free Style (compteurs de trophées, conditions exactes à confirmer) ;
 - les tenues cachées de Cindy et Irin ne sont pas sauvegardées (code manette dans le jeu d'origine ; toujours là avec le
   mod `outfits`).
+
+## Le secret de Bear in the Forest (« le bruit de l'ours »)
+
+En **Free Style** sur Bear in the Forest (piste 2), cinq lignes de déclenchement d'attribut 55 partent chacune du tronc
+d'un sapin (lignes 255, 256, 257, 258 et 351, vers 10 %, 48 %, 61 %, 87 % et 99 % de la piste). Couper les cinq dans une
+même descente, dans n'importe quel ordre (FREE `0x80072230`, liste au rider +2114, compte +2124, remis à 0 à chaque
+départ) : le jeu met 0xFFFF dans 0x80057438 et 0x8005743A (pointeur 0x800A3DAC = 0x80057434, + 4 et + 6), lève le
+drapeau de sauvegarde automatique 0x80048054 et joue la voix n° 26 de la banque du Free Style (`FR1P<n>A/B` ; le son
+26 change avec la banque, sans doute selon le rider). Chaque ligne coupée joue aussi le bruitage n° 32 de la piste.
+
+Effet : quand une course du Free Style est préparée (FREE `0x80062CE8`, en venant du menu ; pas au Restart du menu
+de pause, vérifié dans le portage), 0x8005743A est copié dans 0x8005744E
+(drapeau A) et 0x80057438 dans 0x80057450 (drapeau B). Les autres overlays de course (SBC1, SBC2, BP, HP, OMT, TM, VS,
+COMB) **mettent ces deux drapeaux à 0** : le secret ne sert qu'en Free Style. En course, Rond tenu :
+- **Rond + L2** (drapeau B) : tableau des notes de la dernière figure, critère par critère, à gauche (TOTAL, SPEED,
+  FAKIE, BACKSIDE, TRICK1, TRICK2, HOLD, LANDING, SPIN, FLIP, 3D, LENGTH) ;
+- **Rond + R2** (drapeau A) : nom de la figure sous le rider (affiché d'office au départ avec le drapeau A).
+
+Le Remix range ses interrupteurs dans 0x80057438 : depuis la v109, le correctif `bear` (`remix/bearsecret.py`, appliqué
+avec n'importe quel mod) fait écrire le secret au bit 11 de 0x80057440 (sauvegardé, remis à 0 par une nouvelle
+partie) et fait copier ce bit dans les deux drapeaux à la préparation de la course ; avant, une carte du Remix ouvrait Rond + L2 / Rond +
+R2 en Free Style sans le secret, et le secret coupait les 32 options d'un coup.
 
 Les guides en ligne (GameFAQs, SuperCheats, Neoseeker… lus via des résumés de recherche) donnent les mêmes
 conditions, avec des seuils de half-pipe variables (37,5 à 38) ; le code dit 37,6.

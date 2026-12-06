@@ -369,6 +369,10 @@ F1_PILL = (342, 316)                             # '{' .. 0x7F of race font 1: r
 F1_CROSS = [((320, 280), 0x5C39BECC), ((348, 292), 0xADEFEAF2), ((320, 304), 0xDB0A9FE3)]   # '@' '^' '`' (8 x 12 each)
 F1_CLUT, F1_PAL_CRC = (992, 460), 0xAD7C6FF8
 DEMO_STR = STR_OLD[:5] + b'@^`' + STR_OLD[8:18] + PILL + STR_OLD[23:]   # "Press@^`Button or {|}~\x7f Button"
+# v109: the spin counter of every race overlay (sprintf "%4d\x7f ": 180, 360... on the right during a spin) ends
+# with 0x7F, an empty cell of the original font (a degree sign never drawn): with the START button in that cell, the
+# right end of the pill (a dark half-disc, the top of the T) showed after the number. 0x7F becomes a space there.
+SPIN_OLD, SPIN_NEW = b'%4d\x7f ', b'%4d  '
 
 
 GLYPHS8x10 = {'S': ['.######.', '########', '##......', '##......', '#######.', '.#######', '......##', '......##', '########', '.######.'],
@@ -473,7 +477,9 @@ def demo_ops(disc):
         out += cells_ops(f, F, *F1_PILL, pill_cells(pal))
         g = demo_cross(pal)
         for k, ((x, y), _) in enumerate(F1_CROSS): out += cells_ops(f, F, x, y, g[:, 8 * k:8 * k + 8])
-    for f in RACE_OVL: out += str_ops(f, disc.read_file(f), STR_OLD, DEMO_STR)
+    for f in RACE_OVL:
+        d = disc.read_file(f)
+        out += str_ops(f, d, STR_OLD, DEMO_STR) + str_ops(f, d, SPIN_OLD, SPIN_NEW)
     return out
 
 

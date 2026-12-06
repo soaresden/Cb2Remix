@@ -62,6 +62,9 @@ version : **`docs/modular.md`** (branche `remix` ; à lire avant de toucher un m
 - `remix/options.py` + `remix/toggles.py` : écran REMIX dans le jeu (onglets COMP FREE AIR PIPE PARK GAME) ; mot
   sauvegardé 0x80057438 (bit à 1 = coupé ; INV inverse certains bits) ; ses 32 bits sont tous pris : la signature de
   l'écran titre utilise le bit 15 de 0x80057440 (ligne 32). Bloc des interrupteurs copié à 0x801F2000.
+  Le jeu n'utilisait 0x80057438 / 0x8005743A que pour le secret de Bear in the Forest (5 sapins en Free Style →
+  Rond + L2 / Rond + R2 en course, `docs/progression.md`) : le correctif `bear` (`remix/bearsecret.py`, avec n'importe
+  quel mod, comme `brand`) le range au bit 11 de 0x80057440. Vue arrière du mode (`options.REAR_RT`) : 0x80057456.
 - `batocera/pygame_template.py` + `mkpygame.py` : patcheur autonome (Batocera ou PC, détecte `/userdata/roms`).
 - `port/` : portage natif Windows en cours (`cb2native.exe`, voir `port/README.md`) : machine PS1 en C (processeur,
   GTE, GPU logiciel, MDEC, CD avec lecture directe du `.chd`), menu intégré, code du jeu recompilé en C par blocs

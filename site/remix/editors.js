@@ -80,6 +80,7 @@
     bar.querySelector('.pp').onclick = () => { ED[ed].page--; layout(ed); }; bar.querySelector('.pn').onclick = () => { ED[ed].page++; layout(ed); };
     new ResizeObserver(() => layout(ed)).observe(box.querySelector('.cards'));
   }
+  const CARDX = '.mcd,.mcr,.srm,.mc,.mem,.vm1,.ddf,.gme,.vmp,.mcs,.ps1,.psx';   // memory cards (Board.cardFrom)
   const link = (txt, f) => { const b = mk('button', 'linkish', txt); b.type = 'button'; b.onclick = f; return b; };
   const note = (txt) => mk('p', 'note', txt);
   // the answers, at the top: each one goes back to its question
@@ -111,7 +112,7 @@
   const several = () => discList().length > 1;
   const discTitle = (r) => t(r.region === 'us' ? 'wUS' : 'wPAL') + (/remix/.test(r.state) ? ' · Remix' : '');
   function pickFiles(ed) {
-    const inp = mk('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.chd,.cue,.bin,.img,.iso,.mcd,.srm,.mcr,.mc,.json,.cb2skin,.png,.jpg,.jpeg,.webp,.gif,.ini';
+    const inp = mk('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.chd,.cue,.bin,.img,.iso,' + CARDX + ',.json,.cb2skin,.png,.jpg,.jpeg,.webp,.gif,.ini';
     inp.onchange = async () => { const fs = [...inp.files]; if (!fs.length) return; wait = ed; await St.take(fs); if (S.disc && wait === ed && !several()) answered(ed, 'disc'); else if (wait === ed) { wait = null; rerender(); } };
     inp.click();
   }
@@ -360,6 +361,28 @@
     for (const k of [0, 1]) { x.save(); x.beginPath(); x.roundRect(2, 2 + k * 42, 266, 38, 19); x.clip(); x.drawImage(src, 0, k * 32, 128, 32, 2, 2 + k * 42, 266, 38); x.restore(); }
     return c;
   };
+  // « Planche de ma carte mémoire » : the board of the game's own editor (BOARD EDIT, the « mode board perso »), kept on
+  // the player's memory card (file BESCES-00992BOARD1 / BASCUS-94358BOARD1), read here in the page, nothing is sent.
+  // It goes into the workshop with a place of the game proposed (the cb2slot of the PC export, the slot grid of the
+  // Remix): design 6 of its style, or the next free one going down, then the style's SPECIAL (like the PC port's
+  // planche_carte_place=auto, which lays the card's board by itself)
+  function cardPick() {
+    const inp = mk('input'); inp.type = 'file'; inp.accept = CARDX;
+    inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return;
+      const c = Board.cardFrom(new Uint8Array(await f.arrayBuffer())); if (!c) return App.say(t('bNotCard'));
+      const file = Board.readFile(c, Board.NAMES.eu) || Board.readFile(c, Board.NAMES.us);
+      if (!file) { BD.setCard(c, f.name, true); fillBoards(); return App.say(t('boardNone', f.name)); }
+      let d; try { d = Board.decode(file); } catch (e) { BD.setCard(c, f.name, true); return App.say(t('boardBad', f.name)); }
+      BD.setCard(c, f.name);   // into the editor, with the style and the type kept on the card
+      const st = d.style < 3 ? d.style : 0, taken = new Set(BD.placedList().map((x) => x.slot));
+      const slot = [5, 4, 3, 2, 1, 0].map((k) => st * 6 + k).concat(18 + st).find((x) => !taken.has(x)) ?? st * 6 + 5;
+      $('#bSlot').value = slot; $('#bSlot').dispatchEvent(new Event('change')); $('#bType').value = d.type;
+      $('#bName').value = t('bCardName'); paint({ name: t('bCardName'), k: 'card' });
+      App.say(t('bFromCardOk', f.name, Board.slotName(slot).toUpperCase()));
+    };
+    inp.click();
+  }
   const cardBoard = () => { const c = BD.card; if (!c) return null; const f = Board.readFile(c, Board.NAMES.eu) || Board.readFile(c, Board.NAMES.us); if (!f) return null; try { return { ...Board.decode(f), name: BD.cardName, file: null }; } catch (e) { return null; } };
   async function bGo(step) { if (step === 'board' || step === 'start') step = 'paint'; B.step = step; bRender(); }
   function bRender() {
@@ -468,6 +491,7 @@
     const A = BK.acts; A.innerHTML = '';
     const btn = (txt, tip, f) => { const b = mk('button', null, txt); b.type = 'button'; b.title = tip; b.onclick = f; A.append(b); };
     btn('＋ ' + t('bNew'), t('bNewSub'), () => { BD.blank(); paint({ name: t('bNewShort'), k: 'new' }); });
+    btn('▣ ' + t('bFromCard'), t('bFromCardSub'), cardPick);
     if (B.pick && B.pick.mine && B.pick.b && B.pick.b.file && !B.pick.copy) btn('⧉ ' + t('bCopy'), t('bCopySub'), () => { BD.load(B.pick.b, true); B.pick.copy = true; B.pick.name = t('bCopyOf', B.pick.name); bRender(); });
     showStats();
   }

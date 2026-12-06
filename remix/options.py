@@ -4,7 +4,10 @@
 # Circle goes back. (v26..v36: a panel shown while R1 was held.)
 #
 # The switches are bits of the word 0x80057438 (bit set = off; line i = bit i), in the progress block that
-# the game saves on the memory card but never reads (see docs/progression.md; INIT zeroes it): they follow the save.
+# the game saves on the memory card (see docs/progression.md; INIT zeroes it): they follow the save. The game itself
+# only uses that word for the Bear in the Forest secret (0xFFFF in both halves, copied into the Free Style's debug
+# flags 0x8005744E / 0x80057450 at each start): the fix `bear` (remix/bearsecret.py) moves the secret to bit 11 of
+# 0x80057440, so the word is the Remix's alone.
 #   - radar tests bit 64 (the line), bit 128 (the ranking panel), bit 17 (falls as a number);
 #   - rear, hplive, news test their bit themselves;
 #   - air and ramming are switched where their code lives in the exe (always in memory): every frame of the mode
@@ -55,8 +58,8 @@ LINES = ['BIG AIR MASTER JUMP AT MAX', 'LIVE HALF PIPE MARKS',   # v98: no '-' (
          'SSX STYLE BOOST',                  # bit 21: v66 the boost in the Free Style (v61..v64: PARK ICONS, now bit 16)
          # v64: per game mode values of the switches found in several modes (bits 22..30; COMP keeps bit 3 for AIR
          # CONTROL): REAR VIEW for COMP, FREE, AIR, PIPE, PARK, AIR CONTROL for FREE, AIR, PIPE, PARK. On the mode
-         # select screen `pmd` copies the REAR VIEW of the mode under the cursor into bit 0 (read by the mod rear in the
-         # race) and gives `oap` the AIR CONTROL of that mode
+         # select screen `pmd` copies the REAR VIEW of the mode under the cursor into REAR_RT (read by the mod rear in
+         # the race; bit 0 until v80) and gives `oap` the AIR CONTROL of that mode
          'REAR VIEW (O)', 'REAR VIEW (O)', 'REAR VIEW (O)', 'REAR VIEW (O)', 'REAR VIEW (O)',
          'AIR CONTROL', 'AIR CONTROL', 'AIR CONTROL', 'AIR CONTROL',
          '-',                                   # bit 31: the R-E-M-I-X letters taken (remix/bpletters.py), no line
@@ -119,7 +122,14 @@ SIGN_SLOTS = 0x801FFFA4
 SIGN_BK, SIGN_MAGIC, SIGN_MAGIC_V = 0x801E4000, 0x801E7FE0, 0x53494742   # free menu RAM (after wearprev's copies)
 SIGN_BOX = (64, 226, 192, 16)            # v98: x, y, w, h in the title picture: the signature (229..237, x ~93..227) with room
 assert 2 * SIGN_BOX[2] * SIGN_BOX[3] <= SIGN_MAGIC - SIGN_BK
-REAR_RT = 0x8005744E                     # v81: the REAR VIEW of the mode under the cursor (unsaved byte; read by remix/rear.py)
+# v81: the REAR VIEW of the mode under the cursor (unsaved byte; read by remix/rear.py, its OPT_FLAGS). v109: was
+# 0x8005744E, the Free Style's flag A of the Bear in the Forest secret (remix/bearsecret.py): every race overlay
+# rewrites it at the start (FREE copies the secret's flag there, the others clear it), so the REAR VIEW switches did
+# nothing in the race. 0x80057456: between the board editor's halfwords 0x80057452 / 0x80057454 and the round
+# 0x80057458, outside the save (0x80057434..0x8005744D), no instruction of the game reads or writes it (checked in
+# every file: no access by address, and the race overlays' only pointers into this block are 0x80057434 and
+# 0x8005744E); zero at boot (bss).
+REAR_RT = 0x80057456
 PMT = [(22, 3), (24, 28), (25, 29), (23, 27), (26, 30), (23, 27), (23, 27), (23, 27)]
 TAB_X0, TAB_X1 = -132, 136               # the tabs' names (menu font, 8 pixels a letter): v67 from the lines' left edge to
                                         # the ON / OFF column's right edge, the same gap between names

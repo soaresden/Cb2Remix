@@ -8,7 +8,7 @@
   const App = window.CB2App, S = App.S, Wz = window.CB2Wizard, BD = App.BD, { RIDERS } = CB2;
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const ext = (n) => (/\.([^.\\/]+)$/.exec(n) || ['', ''])[1].toLowerCase();
-  const DISC = ['chd', 'cue', 'iso', 'img', 'bin'], IMG = ['png', 'jpg', 'jpeg', 'webp', 'gif'], CARD = ['mcd', 'srm', 'mcr', 'mc'];
+  const DISC = ['chd', 'cue', 'iso', 'img', 'bin'], IMG = ['png', 'jpg', 'jpeg', 'webp', 'gif'], CARD = ['mcd', 'srm', 'mcr', 'mc', 'mem', 'vm1', 'ddf', 'gme', 'vmp', 'mcs', 'ps1', 'psx'];
   let G = null;   // the game's folder: { name, handle, discs, memo, elsewhere, card, ini, costumes, boards, exe }
   let note = '';  // what the last drop did
 
@@ -20,6 +20,7 @@
     if (n === 'disque.txt') return 'memo';
     if (IMG.includes(e)) return 'image';
     if (f.size === 131072) { const h = new Uint8Array(await f.slice(0, 2).arrayBuffer()); if (h[0] === 0x4d && h[1] === 0x43) return 'card'; }
+    if (CARD.includes(e) && f.size <= 135000 && Board.cardFrom(new Uint8Array(await f.arrayBuffer()))) return 'card';   // .gme, .vmp, one save alone (.mcs…)
     if (f.size === 0x4000) { const h = new Uint8Array(await f.slice(0x200, 0x208).arrayBuffer()); if (String.fromCharCode(...h) === 'ORGBOARD') return 'raw'; }
     if (e === 'bin' && f.size <= 1048576) return 'bios';   // the PlayStation BIOS (512 KB) that RUNME.bat keeps next to the game
     if (DISC.includes(e)) return 'disc';
@@ -63,7 +64,7 @@
       try {
         if (k === 'disc') discs.push(f);
         else if (k === 'skin') { const j = JSON.parse(await f.text()); await App.applySkin(j, { file: f.name }); notes.push(t('gSkinLoaded', f.name)); to = to || 'costumes'; }
-        else if (k === 'card') { BD.setCard(new Uint8Array(await f.arrayBuffer()), f.name); notes.push(t('gCardLoaded', f.name)); to = to || 'boards'; }
+        else if (k === 'card') { BD.setCard(Board.cardFrom(new Uint8Array(await f.arrayBuffer())), f.name); notes.push(t('gCardLoaded', f.name)); to = to || 'boards'; }
         else if (k === 'raw') { BD.load({ ...(await readBoard(f, k)), file: null }); notes.push(t('gBoardLoaded', f.name)); to = to || 'boards'; }
         else if (k === 'image') {
           const b = await readBoard(f, k);

@@ -1385,3 +1385,44 @@ remplacer l'édition du jeu d'origine par l'outil du site ; choix A : une planch
   et SPECIAL ALPINE, en course (White Resort) ; tableau sans ligne ORIGINAL. Site : grille, modèles de l'éditeur,
   patch EU et US (secteurs vérifiés avant l'assemblage), cb2slot écrit et relu. Non vérifié : les faces 4 bpp en jeu
   (on ne sait pas encore où le jeu s'en sert), le mode 2 joueurs.
+
+v109 : **écran BOARD retouché**
+(mod `boardlist`, même bit 22). Retours du propriétaire sur la v108 : « je préfère les mettre debout », « quand on
+choisit une board, toutes nos perso devraient apparaître, et celle du mode board perso aussi », « type 1 2 3 Max c'est
+pas la bonne police […] c'est laid l'harmonie », « en MAX […] on s'en fout des 3 colonnes ; ça devrait être le choix en
+bas au milieu où c'est marqué Max ».
+- Étiquettes des lignes en police 1 (func_8005E784), comme les en-têtes FREESTYLE / ALL AROUND / ALPINE, au lieu des
+  images orange du jeu (func_8007021C) : « TYPE 1 », « TYPE 2 », « TYPE 3 », « SPECIAL », x 14, centrées sur la ligne
+  (haut des lettres à y - 8 en coordonnées de TILE : y = centre + 3). Couleur de la police : 1 (blanc 127) pour la ligne
+  et la colonne du curseur, 0 (gris 76) sinon (le paramètre « surligné » est en fait la couleur : 0 gris, 1 blanc,
+  2 sombre, 3..8 teintes, voir main_sel_draw_text). Pas de tiret : dans cette police « - » est un trait en haut, et
+  « _ » (trait du milieu) n'a pas de recette hd2d dans le portage, qui le recompose après le chiffre. L'étiquette du
+  jeu reste en haut à droite, à côté de la bannière. Lignes à 19 px (21 avant).
+- Ligne MAX : une seule case, au milieu du tableau (x de la colonne du milieu, ou de la seule colonne en Half-pipe),
+  marquée « MAX » (police 1), cadre gris (TILE 0x606060) quand le curseur n'y est pas, jaune quand il y est. Le style de
+  la planche MAX est celui de la colonne d'où l'on vient (bannière) ; Gauche / Droite le changent. Plus d'étiquette MAX
+  à gauche.
+- Design : la mosaïque propose les 21 places de BOARD.DAT à toutes les cases (TYPE 1..3, SPECIAL, MAX) : une planche
+  perso posée (site ou portage, cb2slot) se choisit donc avec n'importe quel style et type. Planches **debout** (image
+  tournée d'un quart de tour, spatule en haut) : 3 lignes (styles) × 7 colonnes (designs 1..6, puis la SPECIAL du
+  style, 8 px plus loin), 14 × 54 px, et la planche du curseur en grand à droite (44 × 176) ; elles tournent sur leur
+  longueur (largeur × cos). Haut / Bas changent de ligne, Gauche / Droite de colonne, en boucle (routine `rc` :
+  place -> ligne, colonne). X écrit le motif choisi quel que soit le genre.
+- Secret de Bear in the Forest (jeu d'origine, Free Style : frôler 5 sapins précis joue un son et met 0xFFFF dans
+  0x80057438 / 0x8005743A ; FREE les recopie au départ dans 0x8005744E / 0x80057450, qui ouvrent Rond + R2 (noms des
+  figures) et Rond + L2 (panneau des points TOTAL…LENGTH)) : il écrasait les 32 interrupteurs du Remix, et une carte du
+  Remix ouvrait ces panneaux sans le secret. Correctif `bear` (remix/bearsecret.py, appliqué avec n'importe quel mod,
+  comme `brand`) : le secret pose le bit 11 de 0x80057440 et FREE recopie ce bit ; REAR_RT passe de 0x8005744E à
+  0x80057456 (non sauvegardé, libre) : les REAR VIEW de l'écran REMIX n'avaient plus d'effet en course depuis la v81.
+- Code : 1 130 mots (1 111 avant), données 112 octets (les 3 mises en page sont parties, 5 chaînes de plus).
+- La planche du mode board perso (BOARD EDIT, gardée sur la carte mémoire, motif 23 : le jeu en garde la palette et
+  l'image à 0x801F1E00 / 0x801F2000, là où le Remix copie le bloc des interrupteurs) passe par une des 21 places
+  (choix du propriétaire : « Oui, sur une place ») : le portage la pose au démarrage (planche_carte_place=, design 6
+  de son style par défaut) et l'éditeur de planches du site la lit sur une carte (.mcd .mcr .gme .vmp .mcs…, bouton
+  « Planche de ma carte mémoire », rien d'envoyé) pour l'exporter avec sa place (board.js Board.cardFrom).
+- `touches` : le compteur de rotation des courses (« %4d », demi-tours x 180 pendant une vrille) montrait le bout
+  du bouton START redessiné dans la case 0x7F (un demi-disque sombre après le nombre, vu par le propriétaire en Free
+  Style) : le 0x7F devient une espace dans les 9 overlays de course (un mot chacun).
+- Vérifié dans le portage (cb2native, tous les mods sauf unlock, Free Style) : tableau (HD 16:9 et 1x), MAX au milieu
+  (cadre gris puis jaune), mosaïque debout, retour par Triangle, validation ALL AROUND MAX motif 19 (hub « ALL SP »,
+  planche SPECIAL ALL AROUND) et ALPINE TYPE 2 motif 14 (hub « ALP t-2 »). Non vérifié : Half-pipe, 2 joueurs, Beetle.

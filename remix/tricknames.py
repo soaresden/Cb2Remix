@@ -14,10 +14,12 @@
 # -(debug halfword 0x8005744E != 0):
 #   FREE 0x80063150: bne s7, zero, demo / ... / lui v0, 0x800A / lw v0, 0x3FE0(v0) (= 0x8005744E) / nop / lh v0, 0(v0) /
 #                    nop / sltu v0, zero, v0 / j next / subu fp, zero, v0 ; demo: li fp, -1 ; next: (fp -> NAMES)
-# and a debug key flips it in the race (func_8005C1C8: when 0x8005744E is not 0, R2 pressed -> NAMES = ~NAMES != 0).
-# 0x8005744E is never set by the game outside its debug build; the Remix's REAR VIEW keeps the mode's switch there
-# (options.REAR_RT, 1 = rear view off), so without this mod a mode whose REAR VIEW is off shows the names, and R2 flips
-# them.
+# and a debug key flips it in the race (func_8005C1C8: Circle held, when 0x8005744E is not 0, R2 pressed -> NAMES =
+# ~NAMES != 0). 0x8005744E is flag A of the Bear in the Forest secret (remix/bearsecret.py): FREE copies it at each
+# start from the save (0x8005743A in the game; bit 11 of 0x80057440 with the fix `bear`), the other race overlays clear
+# it, so without this mod the names come only in Free Style, after the secret. (v81..v108 the Remix's REAR VIEW was
+# there too, options.REAR_RT, now 0x80057456; and FREE copied the Remix switches' high half into it: with UNLOCK
+# EVERYTHING done or the R-E-M-I-X letters taken, the names showed in Free Style without this mod.)
 # The mod (per overlay, words only, no code cave):
 #   INIT: the debug test becomes the REMIX switch: lui v0, 0x8005 / lhu v0, 0x7440(v0) / nop / andi v0, v0, 0x1000 /
 #         nop / sltiu v0, v0, 1 (then the game's j next / subu R, zero, v0): NAMES = -1 when bit 12 of 0x80057440 is 0.
