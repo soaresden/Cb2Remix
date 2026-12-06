@@ -272,7 +272,6 @@
     btn('★ ' + t('stExample'), mine ? t('stExampleSub', mine, r.name) : ex.length ? t('stExampleNone', r.name, ex.length) : t('stExampleDisc', all.filter((x) => x.rider === r.id).length, r.name), () => { C.all = null; cGo('pick'); }, !ex.length);
     if (S.cur && copyable(r).length) btn('⧉ ' + t('stCopy'), t('stCopySub', r.name), () => cGo('copy'));
     btn('◻ ' + t('stBlank'), t('stBlankSub'), () => App.blankSlot());
-    if (r.crew != null) A.append(mk('p', 'mut crewnote', t('crewNote')));   // Jicchi, Nick, Kelly: only with the mod crew
   }
   // the community gallery (galerie.js: galerie/index.json, creations checked by the owner), read once
   const COMM = { tenue: [], planche: [] };
