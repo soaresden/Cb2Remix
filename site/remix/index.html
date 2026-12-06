@@ -420,6 +420,10 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 .pcol{display:flex;flex-direction:column;gap:10px;padding:10px}
 .pblk{display:flex;flex-direction:column;gap:4px;min-width:0}.pblk[hidden]{display:none}
 .plab{font:400 1rem/1.1 var(--display);letter-spacing:.02em;color:var(--snow)}
+.cth{flex:none;width:28px;height:28px;border-radius:7px;overflow:hidden;background:rgba(143,211,255,.12);box-shadow:0 0 0 1px #0006}
+.cth canvas{width:100%;height:100%;display:block}
+.crow{min-height:32px;padding:2px 8px}.clist{flex:0 1 auto;min-height:0}
+#cpick{min-height:0;overflow:hidden}#cpick .pblk{flex:0 1 auto;min-height:0}#cpick .pblk:first-child,#cpick .pacts{flex:none}#pkT{min-height:70px}
 .lbox{width:100%;background:rgba(10,22,38,.55);color:var(--txt);border:1px solid var(--line2);border-radius:10px;padding:4px;font:600 .95rem var(--body);overflow:hidden}
 .lbox:focus{outline:none;border-color:var(--acc)}
 .lbox option{padding:6px 10px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

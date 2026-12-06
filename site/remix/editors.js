@@ -195,35 +195,47 @@
   // ---------- the lists left of the rider: Rider, Haut (or Tenue), Bas, and « Partir de… »; a click zooms on the part
   const PK = (() => {
     const col = mk('div', 'col pcol'); col.id = 'cpick';
-    const blk = (id) => { const d = mk('div', 'pblk'), h = mk('label', 'plab'), s = mk('select', 'lbox'); s.id = id; h.htmlFor = id; d.append(h, s); col.append(d); return { d, h, s }; };
+    // Haut / Bas: lists of buttons, each with a little picture of the outfit (top or bottom of its 3D picture)
+    const blk = (id) => { const d = mk('div', 'pblk'), h = mk('div', 'plab'), s = mk('div', 'blist clist'); s.id = id; s.setAttribute('role', 'listbox'); h.id = id + 'L'; s.setAttribute('aria-labelledby', h.id); d.append(h, s); col.append(d); return { d, h, s }; };
     const R = blk('pkR'), T = blk('pkT'), Bo = blk('pkB'), acts = mk('div', 'pacts'); col.append(acts);
-    R.s.remove(); R.icons = mk('div', 'ricons'); R.d.append(R.icons); R.h.removeAttribute('for');
+    R.s.remove(); R.icons = mk('div', 'ricons'); R.d.append(R.icons);
     $('#work').prepend(col);
     return { R, T, B: Bo, acts };
   })();
   const sameTop = (a, b) => !!(a && b && (a.j ? a.j === b.j : a.s === b.s));
   const topDot = (r, tp) => (tp.j ? r.slots.some((x) => isCombo(x) && x.lab[1] === tp.j && painted(x)) : painted(tp.s));
   const narrow = matchMedia('(max-width:900px)');
-  function sizes() { for (const k of ['T', 'B']) { const s = PK[k].s; s.size = narrow.matches ? 1 : Math.max(2, s.options.length); } }
-  narrow.addEventListener('change', sizes);
   async function pickGo(focus) { S.setFocus(focus); await App.selectSlot(C.r, slotOf()); fillPick(); cCrumbs(); }
   const pickRider = (r) => { if (r === C.r) return; C.r = r; C.top = tops(r)[0]; C.bot = 1; pickGo('all'); };
-  PK.T.s.onchange = () => { C.top = tops(C.r)[+PK.T.s.value]; pickGo(C.top.j ? 'top' : 'all'); };
-  PK.B.s.onchange = () => { C.bot = +PK.B.s.value; pickGo('bot'); };
-  PK.T.s.onfocus = () => S.setFocus(C.top && C.top.j ? 'top' : 'all'); PK.B.s.onfocus = () => S.setFocus('bot');
+  // a row: the picture (jacket: top half of the outfit with pants 1; pants: bottom half with the chosen jacket), the name
+  const row = (list, txt, on, s, part, go) => {
+    const b = mk('button', 'brow crow' + (on ? ' on' : '')); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', !!on); b.title = txt;
+    const ic = mk('span', 'cth ' + part); b.append(ic, mk('span', 'bnm', txt)); b.onclick = go; list.append(b);
+    const p = s && pic(C.r, s); if (p) p.then((u) => u && crop(u, part)).then((c) => c && ic.append(c));
+  };
+  // the part of the outfit's picture: the rider's box (opaque pixels), then its middle (jacket), its bottom (pants) or all
+  const crop = (u, part) => new Promise((ok) => { const im = new Image(); im.onload = () => {
+    const w = im.width, h = im.height, c0 = mk('canvas'); c0.width = w; c0.height = h; const x0 = c0.getContext('2d'); x0.drawImage(im, 0, 0);
+    const a = x0.getImageData(0, 0, w, h).data; let l = w, r = -1, tp = h, bt = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (a[(y * w + x) * 4 + 3] > 40) { if (x < l) l = x; if (x > r) r = x; if (y < tp) tp = y; if (y > bt) bt = y; }
+    if (r < 0) return ok(null);
+    const H = bt - tp + 1, [f0, f1] = part === 'up' ? [0.16, 0.52] : part === 'down' ? [0.5, 1] : [0, 1], y0 = tp + H * f0, sz = Math.max(H * (f1 - f0), (r - l + 1) * (part === 'all' ? 1 : 0.6));
+    const cx = (l + r) / 2, c = mk('canvas'); c.width = c.height = 60; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+    x.drawImage(im, cx - sz / 2, part === 'all' ? tp + H / 2 - sz / 2 : y0 + (H * (f1 - f0) - sz) / 2, sz, sz, 0, 0, 60, 60); ok(c); };
+    im.onerror = () => ok(null); im.src = u; });
   function fillPick() {
     const r = C.r; if (!r) return;
-    const opt = (s, v, txt, on) => { const o = mk('option', null, txt); o.value = v; o.selected = on; s.append(o); };
     PK.R.h.textContent = t('crRider') + ' · ' + r.name; PK.R.icons.innerHTML = '';
     RIDERS.forEach((x) => { const b = mk('button', 'ricon' + (x === r ? ' on' : '')); b.type = 'button'; b.title = x.name; b.setAttribute('aria-label', x.name); b.setAttribute('aria-pressed', x === r);
       b.style.setProperty('--rc', RCOL[x.id] || '#8fd3ff'); b.append(mk('span', 'rlet', x.name[0]));
       const F = faces(), k = RIDERS.indexOf(x); if (F) F.then((L) => { const src = L && L[k]; if (!src) return; const im = new Image(); im.alt = ''; im.src = src; b.querySelector('.rlet').replaceWith(im); });
       if (x.slots.some(painted)) b.append(mk('span', 'qdot')); b.onclick = () => pickRider(x); PK.R.icons.append(b); });
     const combo = r.slots.some(isCombo);
-    PK.T.h.textContent = t(combo ? 'crTop' : 'crOutfit'); PK.T.s.innerHTML = ''; tops(r).forEach((tp, i) => opt(PK.T.s, i, topLab(tp) + (topDot(r, tp) ? '  •' : ''), sameTop(tp, C.top)));
+    PK.T.h.textContent = t(combo ? 'crTop' : 'crOutfit'); PK.T.s.innerHTML = '';
+    tops(r).forEach((tp) => row(PK.T.s, topLab(tp) + (topDot(r, tp) ? '  •' : ''), sameTop(tp, C.top), slotOf(r, tp, tp.j ? (sameTop(tp, C.top) ? C.bot : 1) : 1), tp.j ? 'up' : 'all',
+      () => { C.top = tp; pickGo(tp.j ? 'top' : 'all'); }));
     PK.B.d.hidden = !(C.top && C.top.j); PK.B.h.textContent = t('crBot'); PK.B.s.innerHTML = '';
-    if (C.top && C.top.j) [1, 2, 3].forEach((p) => opt(PK.B.s, p, t('pantsN', p) + (painted(slotOf(r, C.top, p)) ? '  •' : ''), p === C.bot));
-    sizes();
+    if (C.top && C.top.j) [1, 2, 3].forEach((p) => row(PK.B.s, t('pantsN', p) + (painted(slotOf(r, C.top, p)) ? '  •' : ''), p === C.bot, slotOf(r, C.top, p), 'down', () => { C.bot = p; pickGo('bot'); }));
     const all = examples(), ex = all.filter((x) => !needsDisc(x)); probe(all, () => C.step === 'paint' && fillPick());
     const A = PK.acts; A.innerHTML = ''; A.append(mk('h4', null, t('pickFrom')));
     const btn = (txt, tip, f, off) => { const b = mk('button', null, txt); b.type = 'button'; b.title = tip; b.disabled = !!off; b.onclick = f; A.append(b); };
