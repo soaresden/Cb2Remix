@@ -94,30 +94,34 @@
 
   // ---------- 1. « Où est ton jeu ? » (asked once for both editors; in the installer the disc is already chosen)
   function gameQ(ed) {
-    const cards = [];
-    if (S.disc) cards.push({ svg: I.disc, title: t('eqUseDisc'), sub: S.file.name, rec: true, go: () => answered(ed, 'disc') });
-    // the folder (or the drop) had other discs, e.g. PAL and USA: one click to take another one (PAL is taken first)
-    if (S.disc && !Wz.W.busy) for (const r of Wz.usable().filter((x) => x !== S.info && x.item && x.item.main))
-      cards.push({ svg: I.disc, title: t('eqSwitch', t(r.region === 'us' ? 'wUS' : 'wPAL')), sub: r.item.main.name, go: async () => {
-        Wz.W.base = r; await App.useDisc(r); document.dispatchEvent(new CustomEvent('cb2:discs')); answered(ed, 'disc'); } });
+    const cards = [], many = several();
+    // several discs in the folder (or the drop), e.g. PAL and USA: the question becomes « which one? », one card each
+    // (the advised one: PAL first, see wizard.js regroup; it is already loaded for the preview)
+    if (many) for (const r of discList()) cards.push({ svg: I.disc, rec: r === Wz.usable()[0], title: discTitle(r), sub: r.item.main.name, go: async () => {
+      if (r !== S.info) { Wz.W.base = r; await App.useDisc(r); } answered(ed, St.G ? 'folder' : 'disc'); } });
+    else if (S.disc) cards.push({ svg: I.disc, title: t('eqUseDisc'), sub: S.file.name, rec: true, go: () => answered(ed, 'disc') });
     if (St.saved && !St.G) cards.push({ cls: 'folder', svg: I.folder, title: t('eqReopen', St.saved.name), sub: t('eqReopenSub'), rec: !S.disc, go: async () => { wait = ed; if (!(await St.reopen())) wait = null; } });
     cards.push({ cls: 'folder', svg: I.folder, title: t('eqFolder'), sub: t('eqFolderSub'), go: () => { wait = ed; St.pickFolder(); } });
     cards.push({ svg: I.disc, title: t('eqDisc'), sub: t('eqDiscSub'), go: () => pickFiles(ed) });
     cards.push({ svg: I.none, title: t('eqNone'), sub: t(ed === 'c' ? 'eqNoneSubC' : 'eqNoneSubB'), go: () => answered(ed, 'none') });
     const st = mk('p', 'gstat'); st.setAttribute('aria-live', 'polite');
-    q(ed, { h: t('qGame'), p: t('qGameP'), kind: 'big', cards, foot: [st, mk('p', 'privacy', t('wPrivacy'))] });
+    q(ed, { h: t(many ? 'qWhichDisc' : 'qGame'), p: many ? t('qWhichDiscP', discList().length) : t('qGameP'), kind: 'big', cards, foot: [st, mk('p', 'privacy', t('wPrivacy'))] });
   }
+  const discList = () => (Wz.W.busy ? [] : Wz.usable().filter((r) => r.item && r.item.main));
+  const several = () => discList().length > 1;
+  const discTitle = (r) => t(r.region === 'us' ? 'wUS' : 'wPAL') + (/remix/.test(r.state) ? ' · Remix' : '');
   function pickFiles(ed) {
     const inp = mk('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.chd,.cue,.bin,.img,.iso,.mcd,.srm,.mcr,.mc,.json,.cb2skin,.png,.jpg,.jpeg,.webp,.gif,.ini';
-    inp.onchange = async () => { const fs = [...inp.files]; if (!fs.length) return; wait = ed; await St.take(fs); if (S.disc && wait === ed) answered(ed, 'disc'); };
+    inp.onchange = async () => { const fs = [...inp.files]; if (!fs.length) return; wait = ed; await St.take(fs); if (S.disc && wait === ed && !several()) answered(ed, 'disc'); else if (wait === ed) { wait = null; rerender(); } };
     inp.click();
   }
   function answered(ed, how) {
     wait = null; E.game = how;
     if (ed === 'c') cGo('rider'); else bGo('board');
   }
-  document.addEventListener('cb2:folder', () => { if (wait) answered(wait, 'folder'); else rerender(); });
-  document.addEventListener('cb2:discs', () => { if (wait && S.disc) answered(wait, 'disc'); else rerender(); });
+  // a folder or discs just chosen: straight on, unless there are several discs (then the question asks which one)
+  document.addEventListener('cb2:folder', () => { if (wait && !several()) answered(wait, 'folder'); else { wait = null; rerender(); } });
+  document.addEventListener('cb2:discs', () => { if (wait && S.disc && !several()) answered(wait, 'disc'); else { if (several()) wait = null; rerender(); } });
   document.addEventListener('cb2:folderlists', () => rerender());
 
   // ---------- Costume Editor
