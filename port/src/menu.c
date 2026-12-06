@@ -4,6 +4,7 @@
  * KNOCK RIDERS DOWN et WIDESCREEN 16:9 sont réécrits tout de suite ; les autres mods suivent à la scène suivante
  * (`tap` du Remix à chaque chargement d'overlay). */
 #include "menu.h"
+#include "journal.h"
 #include "ciel.h"
 #include "costumes.h"
 #include "large.h"
@@ -134,6 +135,7 @@ int menu_lines(MenuLine *out) {
         snprintf(out[n].label, 64, "Écrans 2D en 16:9 (menus, résultats)"); snprintf(out[n++].value, 40, "%s", large_on ? "recomposés" : "bandes noires");
         snprintf(out[n].label, 64, "Tissus HD des costumes (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.tissus ? "oui (mailles, fils visibles)" : "non (aplats d'origine)");
         snprintf(out[n].label, 64, "Sous-titres du commentateur"); snprintf(out[n++].value, 40, "%s", cfg.soustitres ? "oui (en anglais)" : "non");
+        snprintf(out[n].label, 64, "Compteur d'images (FPS)"); snprintf(out[n++].value, 40, "%s", cfg.fps ? "affiché (F3)" : "caché (F3)");
     } else if (menu_tab == NREMIX + 1) {
         snprintf(out[n].label, 64, "Volume"); snprintf(out[n++].value, 40, "%d %%", cfg.volume * 10);
         if (cb2_version != CB2_AUTRE) { snprintf(out[n].label, 64, "Musiques"); snprintf(out[n++].value, 40, "%s", version_music_label()); }
@@ -190,6 +192,7 @@ int menu_input(int k) {           /* renvoie 1 si un réglage d'affichage a chan
             case 15: large_on ^= 1; break;
             case 16: cfg.tissus ^= 1; break;
             case 17: cfg.soustitres ^= 1; break;
+            case 18: cfg.fps ^= 1; break;
             }
             changed = 1;
         } else if (menu_tab == NREMIX + 1) {
@@ -250,6 +253,8 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "ecrans_2d_16_9")) large_on = !!v;
         else if (!strcmp(k, "tissus_hd")) cfg.tissus = !!v;
         else if (!strcmp(k, "sous_titres_commentateur")) cfg.soustitres = !!v;
+        else if (!strcmp(k, "compteur_fps")) cfg.fps = !!v;
+        else if (!strcmp(k, "journal")) journal_off = !v;
     }
     fclose(f);
 }
@@ -267,6 +272,7 @@ void settings_save(void) {
     fprintf(f, "sensation_vitesse=%d\n", cfg.speed);
     fprintf(f, "tissus_hd=%d\n", cfg.tissus);
     fprintf(f, "sous_titres_commentateur=%d\n", cfg.soustitres);
+    fprintf(f, "compteur_fps=%d\njournal=%d\n", cfg.fps, !journal_off);
     regions_ini_save(f);
     custom_ini_save(f);
     manettes_ini_save(f);

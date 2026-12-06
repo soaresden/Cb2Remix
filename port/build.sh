@@ -32,4 +32,6 @@ LISTE=${OUT%.exe}_liste.c
     for t in $T; do echo "extern const GameFn $t[];"; done
     printf 'const GameFn *const game_tables[] = {'; for t in $T; do printf ' %s,' "$t"; done; echo ' 0 };'
 } > "$LISTE"
-"$CC" -O2 -Wall -Wno-unused-function -Wno-misleading-indentation -Isrc -o "$OUT" src/*.c $GAMEF "$LISTE" $GEN -lgdi32 -luser32 -lwinmm "$@"
+# commit du build, noté au journal (cb2native.log)
+COMMIT=$(git rev-parse --short HEAD 2>/dev/null)$(git diff --quiet HEAD -- src 2>/dev/null || echo "+modifs")
+"$CC" -O2 -Wall -Wno-unused-function -Wno-misleading-indentation -Isrc -DCB2_COMMIT="\"${COMMIT:-?}\"" -o "$OUT" src/*.c $GAMEF "$LISTE" $GEN -lgdi32 -luser32 -lwinmm "$@"
