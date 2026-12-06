@@ -6,12 +6,13 @@
   const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], t = I18N.t, App = window.CB2App, Id = CB2Id;
   const KIT = 'https://github.com/soaresden/Cb2Remix/releases/latest/download/CoolBoarders2_PC.zip';   // the PC kit, link that never changes
   const W = { entries: [], infos: [], problems: [], gen: 0, busy: false, step: 'want', want: null, target: null, bato: null, base: null, made: null, seen: new Set(['want']),
-    mode: 'wizard', pos: { about: 'decompilation', studio: 'costumes' } };
+    mode: 'wizard', pos: { about: 'decompilation', studio: 'costumes', tools: 'music' } };
   // three sequences of screens on the same ◀ ▶ bar: the installer (its path depends on the answers), "About" (the old
   // home page's panes) and the Remix tab (the costume and board editors, outside the installer)
-  const ABOUT = ['decompilation', 'portage', 'remix', 'touches', 'chantier', 'jouer'], STUDIO = ['costumes', 'boards'];
+  // (and the old « Tools »: the game's music as MP3, the progress read from a memory card, from the About menu)
+  const ABOUT = ['decompilation', 'portage', 'remix', 'touches', 'chantier', 'jouer'], STUDIO = ['costumes', 'boards'], TOOLS = ['music', 'progress'];
   const NAME = { want: 'sWant', target: 'sTarget', bato: 'sBato', discs: 'sDiscs', mods: 'sMods', costumes: 'sCostumes', boards: 'sBoards', result: 'sResult',
-    decompilation: 'home_n1', portage: 'home_n2', remix: 'home_n3', touches: 'home_n4', chantier: 'home_n5', jouer: 'home_n6', home: 'sInstall' };
+    music: 'tabMusic', progress: 'tabProg', decompilation: 'home_n1', portage: 'home_n2', remix: 'home_n3', touches: 'home_n4', chantier: 'home_n5', jouer: 'home_n6', home: 'sInstall' };
   const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const size = (n) => n >= 1e9 ? (n / 1073741824).toFixed(2).replace('.', t('wDec')) + ' ' + t('wGB') : Math.round(n / 1048576) + ' ' + t('wMB');
   const isOrig = (r) => !!r && Id.ORIGINAL.includes(r.state);
@@ -35,7 +36,7 @@
     f.push('boards', 'result');
     return f;
   }
-  const seq = () => (W.mode === 'about' ? ABOUT : W.mode === 'studio' ? STUDIO : flow());
+  const seq = () => (W.mode === 'about' ? ABOUT : W.mode === 'studio' ? STUDIO : W.mode === 'tools' ? TOOLS : flow());
   const cur = () => (W.mode === 'wizard' ? W.step : W.pos[W.mode]);
   const can = (s) => W.mode !== 'wizard' || ({ want: !!W.want, target: !!W.target, bato: !!W.bato, discs: !!W.base && !W.busy }[s] ?? true);   // may leave step s forward
   function nav() {
@@ -51,7 +52,8 @@
     $$('.hb[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === W.mode));
     $('#aboutBtn').classList.toggle('on', W.mode === 'about');
     $$('#aboutMenu [data-go]').forEach((b) => b.classList.toggle('on', W.mode === 'about' && b.dataset.go === c));
-    $$('#aboutMenu [data-studio]').forEach((b) => b.classList.toggle('on', W.mode === 'studio' && b.dataset.studio === c));
+    $$('.ebtn[data-studio]').forEach((b) => b.classList.toggle('on', W.mode === 'studio' && b.dataset.studio === c));
+    $$('#aboutMenu [data-tool]').forEach((b) => b.classList.toggle('on', W.mode === 'tools' && b.dataset.tool === c));
   }
   async function go(step, mode = W.mode) {
     const f0 = seq(), c0 = cur(); W.mode = mode;
@@ -59,12 +61,12 @@
     if (mode === 'wizard') { W.step = step; W.seen.add(step); } else W.pos[mode] = step;
     App.S.target = mode === 'studio' ? 'all' : W.target;
     if (mode === 'wizard' && ['mods', 'costumes', 'boards', 'result'].includes(step) && W.base && !onBato()) await prepare();
-    if (mode === 'studio' && W.base && App.S.info !== W.base) await App.useDisc(W.base);
+    if ((mode === 'studio' || mode === 'tools') && W.base && App.S.info !== W.base) await App.useDisc(W.base);
     if (mode === 'studio' && !App.S.disc) await App.noDisc();   // no disc: mannequin and blank board
     for (const p of $$('.pane')) { const on = p.dataset.step === step; p.hidden = !on; p.classList.remove('in-r', 'in-l'); if (on) { void p.offsetWidth; p.classList.add(dir); } }
     render(); nav();
     if (mode === 'wizard') history.replaceState(null, '', location.pathname + location.search + (step === 'want' ? '' : '#' + Seed.encode(App.S.cfg)));
-    else history.replaceState(null, '', '#' + (mode === 'studio' ? (step === 'boards' ? 'planches' : 'costumes') : step));
+    else history.replaceState(null, '', '#' + (mode === 'studio' ? (step === 'boards' ? 'planches' : 'costumes') : mode === 'tools' ? (step === 'music' ? 'musiques' : 'progression') : step));
     document.dispatchEvent(new CustomEvent('cb2:screen', { detail: { mode, step } }));
   }
   const next = () => { const f = seq(), c = cur(), i = f.indexOf(c); if (i >= 0 && i + 1 < f.length && can(c)) go(f[i + 1]); };
@@ -78,17 +80,19 @@
       if (Math.abs(dx) > 70 && Math.abs(dy) < 60) (dx < 0 ? next : back)(); }, { passive: true }); }
 
   // ---------- header: Installer, Remix (editors), About menu; old home page anchors (#portage, #remix…) and #costumes / #planches
-  $$('.hb[data-mode]').forEach((b) => (b.onclick = () => (b.dataset.mode === 'studio' ? go(W.pos.studio, 'studio') : go(W.step, 'wizard'))));
+  $$('.hb[data-mode]').forEach((b) => (b.onclick = () => go(W.step, 'wizard')));
+  $$('.ebtn[data-studio]').forEach((b) => (b.onclick = () => go(b.dataset.studio, 'studio')));   // the two big buttons of the header
   const menu = $('#aboutMenu'), mbtn = $('#aboutBtn');
   const menuShow = (on) => { menu.hidden = !on; mbtn.setAttribute('aria-expanded', on); };
   mbtn.onclick = (e) => { e.stopPropagation(); menuShow(menu.hidden); };
   document.addEventListener('click', (e) => { if (!menu.hidden && !e.target.closest('.menu')) menuShow(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { menuShow(false); mbtn.focus(); } });
-  menu.addEventListener('click', (e) => { const b = e.target.closest('[data-go], [data-open], [data-studio], a'); if (!b) return; menuShow(false); if (b.dataset.go) go(b.dataset.go, 'about'); if (b.dataset.studio) go(b.dataset.studio, 'studio'); });
+  menu.addEventListener('click', (e) => { const b = e.target.closest('[data-go], [data-open], [data-tool], a'); if (!b) return; menuShow(false); if (b.dataset.go) go(b.dataset.go, 'about'); if (b.dataset.tool) go(b.dataset.tool, 'tools'); });
   function route(h) {   // -> true if the anchor names a screen
     h = (h || '').replace(/^#/, '');
     if (ABOUT.includes(h)) { go(h, 'about'); return true; }
     if (h === 'costumes' || h === 'planches' || h === 'studio') { go(h === 'planches' ? 'boards' : 'costumes', 'studio'); return true; }
+    if (h === 'musiques' || h === 'progression' || h === 'outils') { go(h === 'progression' ? 'progress' : 'music', 'tools'); return true; }
     if (h === 'accueil' || h === 'assistant' || h === 'installer') { go(h === 'accueil' ? 'want' : W.step, 'wizard'); return true; }
     return false;
   }
@@ -267,12 +271,7 @@
   }
 
   // ---------- 5, 6: costume and board editors (app.js); PC: files for customcostumes/ and customboards/
-  function renderEditors() {
-    const pc = W.target === 'pc', all = W.mode === 'studio';
-    $('#cosText').textContent = all ? t(App.S.disc ? 'cosTextAll' : 'cosTextNoDisc') : pc ? t('cosTextPC') : t('cosTextPSX');
-    $('#brdText').textContent = all ? t(App.S.disc ? 'brdTextAll' : 'brdTextNoDisc') : pc ? t('brdTextPC') : t('brdTextPSX');
-    $('#btnBuild').hidden = !all;   // installer: the edited costumes go into the disc of the last step; Remix tab: the workshop's own build
-  }
+  function renderEditors(s) { if (window.CB2Editors) CB2Editors.enter(s); }   // the editors' own questions (editors.js)
 
   // ---------- last: create / where to put it / the PC kit
   const sumRow = (k, v) => { const li = mk('li'); li.append(mk('b', null, k), mk('span', null, v)); return li; };
@@ -378,14 +377,14 @@
     $$('#p-bato .choice').forEach((b) => b.classList.toggle('sel', b.dataset.bato === W.bato));
     if (s === 'discs') { $('#w1Text').textContent = W.want === 'orig' ? t('w1TextOrig') : t('w1TextRemix'); renderDiscs(); }
     if (s === 'mods') renderMods();
-    if (s === 'costumes' || s === 'boards') renderEditors();
+    if (s === 'costumes' || s === 'boards') renderEditors(s);
     if (s === 'result') renderResult();
   }
 
-  // ---------- news and tools: a sheet over the installer
+  // ---------- news: a sheet over the installer
   const sheet = (id) => { $('#extra').hidden = false; document.body.classList.add('sheet'); const el = id && document.getElementById(id); $('#extra').scrollTop = el ? el.offsetTop - 10 : 0; };
   const unsheet = () => { $('#extra').hidden = true; document.body.classList.remove('sheet'); };
-  $$('[data-open]').forEach((b) => (b.onclick = () => sheet(b.dataset.open === 'news' ? 'news' : 'more')));
+  $$('[data-open]').forEach((b) => (b.onclick = () => sheet('news')));
   $('#xclose').onclick = unsheet;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#extra').hidden && ![...$$('.modal')].some((m) => m.style.display === 'flex')) unsheet(); });
   $$('#extra a[href="#assistant"]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); unsheet(); if (!W.want) { W.want = 'remix'; go('target'); } }));
@@ -394,5 +393,5 @@
   I18N.onChange(() => { if (W.made && App.S.patchedName === W.made) $('#patchStatus').textContent = t('patchDone', W.made) + (W.code ? '\n' + t('cfgCode') + ' : ' + W.code : '');   // app.js writes it once
     render(); nav(); });
   if (!route(location.hash)) go('want');
-  window.CB2Wizard = { W, addFiles, setDiscs, go, flow, render };   // for tests (tools/dev, the page's console)
+  window.CB2Wizard = { W, addFiles, setDiscs, go, flow, render, pager, next, onBato };   // for tests (tools/dev, the page's console)
 })();

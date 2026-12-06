@@ -41,7 +41,8 @@ import toggles
 SCR_DATA = toggles.SCREEN[0]           # the screen's data: start of MODE_SEL's 84th sector
 X0, X1, Y0, DY = -150, 70, -64, 13
 # v81: line / bit 0 = BIG AIR MASTER JUMP AT MAX (remix/bamjump.py; before, the working copy of the REAR VIEW)
-LINES = ['BIG AIR MASTER JUMP AT MAX', 'LIVE HALF-PIPE MARKS', 'NOTICE WITH UNLOCK SCREEN', 'AIR CONTROL', 'KNOCK RIDERS DOWN', 'WIDESCREEN 16:9',
+LINES = ['BIG AIR MASTER JUMP AT MAX', 'LIVE HALF PIPE MARKS',   # v98: no '-' (the menu font's dash is drawn at the top)
+         'NOTICE WITH UNLOCK SCREEN', 'AIR CONTROL', 'KNOCK RIDERS DOWN', 'WIDESCREEN 16:9',
          'RACE RADAR LINE', 'RACE RANKING',
          # the other mods (remix/toggles.py: bits 8..16, in the order of toggles.BITS)
          'SPECIAL BOARDS ALWAYS', 'NEW HARD+MIRROR CUP', 'BOSS GRAY SNOWMAN IN COMP', 'HIDDEN OUTFITS FOR GIRLS', 'CAN MAX RIDERS AND BOARD',
@@ -69,6 +70,12 @@ VIS = 10                               # lines shown at a time: the list scrolls
 WARN = ['X AGAIN UNLOCKS ALL RIDERS,', 'COURSES, BOARDS, MIRROR, HARD,', 'TROPHIES. SAVED. NO UNDO!']     # <= 30 letters (box)
 WIDE_LINE = 5
 WIDE = ['SET YOUR EMULATOR TO 16:9', 'FOR THIS GAME. ON A REAL TV,', 'SET THE TV TO 16:9 (WIDE).']   # v81: shown when 16:9 is switched on
+# v98: the two notes in a framed black panel over the lines 6..9 of the GAME tab (v81..v97: no background, under a
+# list that has grown to 11 lines: they were written over its last lines). The cursor's line stays visible (16:9 is
+# line 5 of the tab, UNLOCK EVERYTHING line 10). Linked before the list: drawn over it.
+NOTE_BOX = (-142, 27, 284, 56)          # x, y, w, h (screen centred: the lines at y 14 i - 56, ON / OFF up to x 136)
+NOTE_Y0, NOTE_DY = 41, 12               # the notes' three lines
+NOTE_RIM = 0x601E96C8                   # TILE, 200 150 30: the titles' gold, darker
 # the progress block as a 100 % game (remix/progress.py): courses, riders (Boss, Gray, Snowman), SPECIAL boards,
 # Mirror, Hard, the 30 Free Style trophies; the save keeps it
 UNLOCK = [(0x743C, 10, 'h'), (0x743E, 10, 'h'), (0x7440, 0x7F, 'o'), (0x7442, 7, 'o'), (0x7444, 1, 'h'), (0x7446, 1, 'h'),
@@ -110,6 +117,8 @@ SIGN_LINE, SIGN_WORD, SIGN_BIT = 32, 0x80057440, 0x8000
 MPH_SHOWN = 0x2000                       # v86: SPEED IN MPH (line 34, bit 13): bit set = mph = shown ON
 SIGN_SLOTS = 0x801FFFA4
 SIGN_BK, SIGN_MAGIC, SIGN_MAGIC_V = 0x801E4000, 0x801E7FE0, 0x53494742   # free menu RAM (after wearprev's copies)
+SIGN_BOX = (64, 226, 192, 16)            # v98: x, y, w, h in the title picture: the signature (229..237, x ~93..227) with room
+assert 2 * SIGN_BOX[2] * SIGN_BOX[3] <= SIGN_MAGIC - SIGN_BK
 REAR_RT = 0x8005744E                     # v81: the REAR VIEW of the mode under the cursor (unsaved byte; read by remix/rear.py)
 PMT = [(22, 3), (24, 28), (25, 29), (23, 27), (26, 30), (23, 27), (23, 27), (23, 27)]
 TAB_X0, TAB_X1 = -132, 136               # the tabs' names (menu font, 8 pixels a letter): v67 from the lines' left edge to
@@ -305,7 +314,7 @@ def routines(D):
           'or t3, t3, t4', 'sw t3, 0(a0)', 'and t1, t1, t5', 'and t4, a0, t2', 'or t1, t1, t4', 'jr ra', 'sw t1, 0(s5)']
     # drs: the screen
     S += ['drs:', f'addiu t4, zero, {LOGO_TITLE_XY[0]}', f'addiu t5, zero, {LOGO_TITLE_XY[1]}', 'lui t7, 0x80', 'ori t7, t7, 0x8080', 'jal dlogo', 'nop',
-          'move s7, zero',
+          'jal dwn', 'nop', 'move s7, zero',
           'dt1:', 'sw s7, 0x30(sp)', 'sll t0, s7, 2', *la('t1', D['ttab']), 'addu t1, t1, t0', 'lw t6, 0(t1)',
           'sll t0, s7, 1', *la('t4', D['tabx']), 'addu t4, t4, t0', 'lh t4, 0(t4)', 'addiu t5, zero, -80',
           *la('t7', D['rgbh']), *lw('t0', 'tab'), 'bne t0, s7, dt2', 'nop', *la('t7', D['rgbt']),
@@ -325,11 +334,20 @@ def routines(D):
           *la('t6', D['off']), *la('t7', D['rgboff']),
           'di3:', 'addiu t4, zero, 112', 'lw t5, 0x28(sp)', 'jal drw', 'nop',
           'lw s7, 0x30(sp)', 'nop', 'addiu s7, s7, 1', 'j di1', 'nop']
-    wl = lambda i: ['addiu t4, zero, -132', f'addiu t5, zero, {64 + 12 * i}', *la('t6', D['w%d' % i]), *la('t7', D['rgbt']), 'jal drw', 'nop']
-    vl = lambda i: ['addiu t4, zero, -132', f'addiu t5, zero, {64 + 12 * i}', *la('t6', D['v%d' % i]), *la('t7', D['rgbt']), 'jal drw', 'nop']
-    S += ['dh:', *lw('t0', 'conf'), 'beqz t0, dh1', 'addiu t1, zero, 2', 'beq t0, t1, dhv', 'nop'] + [x for i in range(len(WARN)) for x in wl(i)] + \
-         ['j dh1', 'nop', 'dhv:'] + [x for i in range(len(WIDE)) for x in vl(i)] + \
-         ['dh1:', 'addiu t4, zero, -132', 'addiu t5, zero, 102', *la('t6', D['help']), *la('t7', D['rgbh']), 'jal drw', 'nop',
+    wl = lambda i: ['addiu t4, zero, -132', f'addiu t5, zero, {NOTE_Y0 + NOTE_DY * i}', *la('t6', D['w%d' % i]), *la('t7', D['rgbt']), 'jal drw', 'nop']
+    vl = lambda i: ['addiu t4, zero, -132', f'addiu t5, zero, {NOTE_Y0 + NOTE_DY * i}', *la('t6', D['v%d' % i]), *la('t7', D['rgbt']), 'jal drw', 'nop']
+    xy = lambda x, y: [f'lui t0, {y & 0xffff:#x}', f'ori t0, t0, {x & 0xffff:#x}', 'sw t0, 8(s6)']
+    def tile(x, y, w, h, c):           # a TILE linked into s5
+        return ['lui t0, 0x300', 'sw t0, 0(s6)', f'lui t0, {c >> 16:#x}', f'ori t0, t0, {c & 0xffff:#x}', 'sw t0, 4(s6)', *xy(x, y),
+                f'lui t0, {h:#x}', f'ori t0, t0, {w:#x}', 'sw t0, 12(s6)', 'move a0, s6', 'jal dlnk', 'addiu s6, s6, 16']
+    bx, by, bw, bh = NOTE_BOX
+    # dwn (v98): the note of UNLOCK EVERYTHING (conf 1) or of 16:9 (conf 2): its text, then its panel (black, a gold
+    # rim), linked before the list's lines: drawn over them
+    S += ['dwn:', 'sw ra, 0x38(sp)', *lw('t0', 'conf'), 'beqz t0, dw9', 'addiu t1, zero, 2', 'beq t0, t1, dwv', 'nop'] + \
+         [x for i in range(len(WARN)) for x in wl(i)] + ['j dw2', 'nop', 'dwv:'] + [x for i in range(len(WIDE)) for x in vl(i)] + \
+         ['dw2:', *tile(bx + 2, by + 2, bw - 4, bh - 4, 0x60000000), *tile(bx, by, bw, bh, NOTE_RIM),
+          'dw9:', 'lw ra, 0x38(sp)', 'nop', 'jr ra', 'nop']
+    S += ['dh:', 'addiu t4, zero, -132', 'addiu t5, zero, 102', *la('t6', D['help']), *la('t7', D['rgbh']), 'jal drw', 'nop',
           'jal dtri', 'nop', 'j box', 'nop']
     # dtri: the Triangle button (outline in the PlayStation's green: a black POLY_F3 inside a green one; table tri)
     S += ['dtri:', 'move t9, ra', *la('t8', D['tri']), 'addiu t7, t8, 128',
@@ -354,20 +372,29 @@ def routines(D):
           'srlv t6, t5, t3', 'andi t6, t6, 1', 'srlv t7, t5, t4', 'andi t7, t7, 1',
           f'sb t6, {L(REAR_RT)}(t0)', 'andi t8, t5, 0xf7', 'sll t7, t7, 3', 'or t8, t8, t7', *sw('t8', 'fx'), 'jr ra', 'nop']
     import title
-    sm = title.sign_mask(); SH, SW = sm.shape; SX = (title.W - SW) // 2
-    assert sm[0, 0] >= 40                       # the probe: the first pixel of the signature is ink
-    OFF = title.HDR + title.SIGN_Y * title.W + SX
+    # v98: a box around the signature, not one probe pixel (v84..v97: the probe at x 93 came from the font as rendered
+    # where options was built; the pixels of the package's signature, rendered elsewhere, start at x 96: `sgn` saw no
+    # signature and never took it out). In the box (black in the game's picture) any pixel unlike its row's left
+    # neighbour = signed.
+    SX, SY, SW, SH = SIGN_BOX
+    OFF = title.HDR + SY * title.W + SX
     S += ['sgn:', 'lui t0, 0x8005', f'lhu t7, {SIGN_WORD & 0xffff:#x}(t0)', *la('t5', SIGN_BK), *la('t8', SIGN_SLOTS), 'addiu t6, zero, 2',
           f'andi t7, t7, {SIGN_BIT}',
           'sg1:', 'lw v0, 0(t8)', 'nop', 'srl t1, v0, 24', 'addiu t1, t1, -0x80', 'bnez t1, sg8', 'nop',
           'lw t1, 0(v0)', 'lui t2, 1', 'ori t2, t2, 0x4246', 'bne t1, t2, sg8', f'lui t1, {OFF >> 16}', f'ori t1, t1, {OFF & 0xffff}',
-          'addu v0, v0, t1', 'lbu t1, 0(v0)', 'lbu t2, -2(v0)', 'move t0, t5', f'addiu v1, zero, {SH}', 'beqz t7, sgon', 'nop',
-          'beq t1, t2, sg8', 'nop',
-          'sgr:', 'lbu t3, -2(v0)', 'move t4, zero',
+          'addu v0, v0, t1',
+          # t9 = ink in the box (any pixel unlike the pixel left of its row)
+          'move a0, v0', f'addiu v1, zero, {SH}', 'move t9, zero',
+          'sgk:', 'lbu t3, -1(a0)', 'move t4, zero',
+          'sgj:', 'addu t1, a0, t4', 'lbu t2, 0(t1)', 'addiu t4, t4, 1', 'xor t2, t2, t3', 'or t9, t9, t2',
+          f'slti at, t4, {SW}', 'bnez at, sgj', 'nop', 'addiu v1, v1, -1', 'bnez v1, sgk', f'addiu a0, a0, {title.W}',
+          'move t0, t5', f'addiu v1, zero, {SH}', 'beqz t7, sgon', 'nop',
+          'beqz t9, sg8', 'nop',
+          'sgr:', 'lbu t3, -1(v0)', 'move t4, zero',
           'sgc:', 'addu t1, v0, t4', 'lbu t2, 0(t1)', 'addu at, t0, t4', 'sb t2, 0(at)', 'sb t3, 0(t1)', 'addiu t4, t4, 1',
           f'slti at, t4, {SW}', 'bnez at, sgc', 'nop', f'addiu v0, v0, {title.W}', 'addiu v1, v1, -1', 'bnez v1, sgr', f'addiu t0, t0, {SW}',
           f'lui at, {H(SIGN_MAGIC)}', f'lui t1, {SIGN_MAGIC_V >> 16:#x}', f'ori t1, t1, {SIGN_MAGIC_V & 0xffff:#x}', 'j sg8', f'sw t1, {L(SIGN_MAGIC)}(at)',
-          'sgon:', 'bne t1, t2, sg8', f'lui at, {H(SIGN_MAGIC)}', f'lw t1, {L(SIGN_MAGIC)}(at)', f'lui t2, {SIGN_MAGIC_V >> 16:#x}',
+          'sgon:', 'bnez t9, sg8', f'lui at, {H(SIGN_MAGIC)}', f'lw t1, {L(SIGN_MAGIC)}(at)', f'lui t2, {SIGN_MAGIC_V >> 16:#x}',
           f'ori t2, t2, {SIGN_MAGIC_V & 0xffff:#x}', 'bne t1, t2, sg8', 'nop',
           'sgs:', 'move t4, zero',
           'sgd:', 'addu at, t0, t4', 'lbu t2, 0(at)', 'addu t1, v0, t4', 'sb t2, 0(t1)', 'addiu t4, t4, 1',
@@ -382,7 +409,7 @@ def routines(D):
     return S
 
 
-TOP = {'pw', 'ounl', 'opt', 'pmd', 'sgn', 'pga', 'dpg', 'drs', 'di1', 'di4', 'dh', 'drw', 'box', 'out', 'oap', 'tins', 'dlogo', 'dlnk', 'dtri'}
+TOP = {'pw', 'ounl', 'opt', 'pmd', 'sgn', 'pga', 'dpg', 'drs', 'di1', 'di4', 'dh', 'dwn', 'drw', 'box', 'out', 'oap', 'tins', 'dlogo', 'dlnk', 'dtri'}
 
 
 def place(S, tables, extra=()):
@@ -455,12 +482,29 @@ def build():
     return words, lab, d
 
 
+def check_sign_box(disc, sign_ops):
+    """v98: the signature of the package ('bs' ops of the mod sign) inside SIGN_BOX, the box of the unsigned picture
+    of one colour per row (as its left neighbour, `sgn`'s test)"""
+    import title
+    for p in title.FILES:
+        a = bytearray(title.draw(disc.read_file(p))); b = bytearray(a); o = disc.read_file(p)
+        for op in sign_ops:
+            if op[1] != p: continue
+            x = b''.join(o[s[2]:s[2] + s[1]] if s[0] == 0 else bytes.fromhex(s[1]) for s in op[3]); b[op[2]:op[2] + len(x)] = x
+        X, Y, Wb, Hb = SIGN_BOX; HD, WW = title.HDR, title.W
+        diff = [i - HD for i in range(HD, HD + WW * title.H) if a[i] != b[i]]
+        assert diff and all(X <= i % WW < X + Wb and Y <= i // WW < Y + Hb for i in diff), ('signature hors de la boîte', p)
+        for y in range(Y, Y + Hb):
+            r = a[HD + y * WW + X - 1:HD + y * WW + X + Wb]; assert len(set(r)) == 1, ('boîte de la signature non unie', p, y)
+
+
 def ops(disc, pkg=None):
     """pkg: the other mods' operations (their switches, remix/toggles.py)"""
     ms = disc.read_file('/MODE_SEL.BIN'); ex = disc.read_file('/SCES_009.92')
     where = lambda a: ('/MODE_SEL.BIN', ms, OVL) if a >= OVL else ('/SCES_009.92', ex, 0x8000F800)
     assert struct.unpack_from('<I', ms, HOOK - OVL)[0] == J(3, HOOK_FN)
     assert struct.unpack_from('<I', ms, PAD_CALL - OVL)[0] == J(3, PAD_FN)
+    if pkg is not None and pkg['ops'].get('sign'): check_sign_box(disc, pkg['ops']['sign'])
     c, l, d = build()
     d = d + bytes((-len(d)) % 4)
     P = [(a, x) for a, x in c] + [(SCR_DATA + i, struct.unpack_from('<I', d, i)[0]) for i in range(0, len(d), 4)] + \

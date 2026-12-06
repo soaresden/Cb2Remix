@@ -18,7 +18,10 @@ Chaque manche du Tour Competition = « 1st STAGE » (épreuve de figures de qual
 Le Boarder Cross part **en handicap** : chaque rider s'élance avec son écart. SBC1 écrit les écarts d'après le
 classement de la qualification (manche 1 : 0, 4,00, 7,91, 11,53, 13,73, 15,79, 18,22, 22,22 s). Mettre l'écart du
 joueur à 10 s le fait partir 4e (vérifié dans l'émulateur). Le « START RANK » de l'écran de la manche ne vient pas
-de ces écarts (non trouvé).
+de ces écarts : c'est `0x80057460` (place du joueur à la qualification, 0 = 1er ; 7 au début d'une Compétition), écrit
+par le jeu à la fin d'une qualification jouée et recopié par l'exe (0x8001CC1C : `lw 8(s4)`, s4 = 0x80057458) dans le
+bloc de l'écran de chargement 0x800583D0 (+0 manche, +4 épreuve, +0x10 START RANK, +0x14 CLEAR RANK, -1 = absent),
+lu par `func_80014450` (v98 ; vérifié dans Beetle PSX : qualification jouée avec 999 points → 0 → « 1st »).
 
 ## Fin d'une épreuve dans SBC1
 
@@ -33,7 +36,8 @@ sont dans la file du contexte (`sp+0x10` de `main`, lue par `func_80012448` en t
 Au choix sur l'écran « 1st STAGE » : START = qualifications jouées ; SELECT maintenu + START = passées.
 À 0x8005B058, en mode 0 et SELECT tenu (manette 0x8004FBF0, bit 0x100) seulement : écarts écrits directement (joueur 4e = 11,50 s ; les 7 autres écarts aux riders
 de l'ordinateur, décalés à chaque manche), essais à 0, `0x8005745C` + 1, `0x8005741C` = piste de la manche, puis
-« retour » du code 3 : la fin d'épreuve normale de SBC1 enchaîne sur le Boarder Cross. L'écran « 1st STAGE » reste
+« retour » du code 3 : la fin d'épreuve normale de SBC1 enchaîne sur le Boarder Cross. v98 : `0x80057460` = 3 aussi
+(START RANK 4th, comme la place de départ ; avant : 8th, la valeur du début de Compétition). L'écran « 1st STAGE » reste
 affiché (c'est là que se fait le choix ; le retirer bloque le chargement de l'épreuve). Code dans `func_800291CC` (fonction morte de l'exe), voir remix/skipq.py.
 Échecs instructifs : forcer l'overlay depuis la boucle principale charge les fichiers de la mauvaise épreuve (la file
 est lue avant le chargement de la scène) ou bloque le chargement.

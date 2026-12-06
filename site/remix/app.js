@@ -15,14 +15,14 @@
       const d = info.disc, f = info.file;
       // what was painted before (on the mannequin, or on another disc) goes onto this disc's own outfits
       const keep = Object.values(S.slots).filter((x) => x.dirty).map((x) => [x.r, x.s, x.over, x.meta]), was = S.cur ? [S.cur.r, S.cur.s] : [RIDERS[0], RIDERS[0].slots[0]];
-      S.disc = d; S.file = f; S.info = info; if (window.CB2Music) CB2Music.setDisc(d, f.name); S.slots = {}; S.models = {}; S.cur = null; S.hist = []; S.patchedName = null;
+      S.disc = d; S.file = f; S.info = info; S.discGen = (S.discGen || 0) + 1; if (window.CB2Music) CB2Music.setDisc(d, f.name); S.slots = {}; S.models = {}; S.cur = null; S.hist = []; S.patchedName = null;
       S.state = info.state || 'other'; S.cfgOnDisc = info.cfg || null; S.loc = info.loc || null;
       try { S.chr = await d.readFile('/TITLE/CHR.DAT'); S.menu = MenuSkin.scan(S.chr); } catch (e) { S.chr = null; }
       S.menuMaps = {};
       $('#discname').textContent = f.name; discState();
       $('#discline').style.display = 'flex';
-      BD.init(); showTab();
-      buildList(); initGL();
+      BD.init(); patchState();
+      initGL();
       for (const [r, s, over, meta] of keep) { const sl = await getSlot(r, s); sl.over.set(over); sl.meta = meta; sl.dirty = true; }
       await selectSlot(...was);
     } catch (e) { log(t('error', e.message)); console.error(e); }
@@ -30,7 +30,7 @@
   // no disc: the Costume Editor paints on our mannequin (blank texture of the outfit format) for the rider picked in the list
   async function noDisc() {
     if (S.disc || S.cur) return;
-    buildList(); initGL(); await selectSlot(RIDERS[0], RIDERS[0].slots[0]);
+    initGL(); await selectSlot(RIDERS[0], RIDERS[0].slots[0]);
   }
   // the USA disc whose music goes on the European one (a .chd with its CD audio, base disc in .chd too), or null
   function setUS(info) { S.us = info ? info.disc : null; S.usFile = info ? info.file : null; patchState(); }
@@ -52,22 +52,8 @@
   const say = (msg) => dialog('Cool Boarders 2 Remix', msg, [[t('ok'), true, true]]);
   S.dialog = dialog;
 
-  // ---------- rider / slot list
-  function buildList() {
-    const el = $('#riders'); [...el.children].forEach((x) => x.id !== 'gCos' && x.remove());   // #gCos: the game folder's outfits (studio.js)
-    for (const r of RIDERS) {
-      const h = document.createElement('h3'); h.textContent = r.name; el.appendChild(h);
-      for (const s of r.slots) {
-        const d = document.createElement('div'); d.className = 'slot'; d.dataset.id = s.id;
-        d.innerHTML = '<span class="dot"></span><span></span>'; d.lastChild.textContent = slotLabel(s);
-        d.onclick = () => selectSlot(r, s); el.appendChild(d);
-      }
-    }
-  }
-  function markList() {
-    document.querySelectorAll('.slot').forEach((d) => { d.classList.toggle('on', S.cur && d.dataset.id === S.cur.s.id); d.classList.toggle('mod', !!(S.slots[d.dataset.id] && S.slots[d.dataset.id].dirty)); });
-    $('#btnBuild').disabled = !S.disc || !Object.values(S.slots).some((x) => x.dirty);
-  }
+  // ---------- the outfit being edited (editors.js asks which one: rider, top, bottom)
+  function markList() { $('#btnBuild').disabled = !S.disc || !Object.values(S.slots).some((x) => x.dirty); }
   // ---------- the mannequin (no disc): our own figure (no game data), its UVs laid out in named areas of the 128 x 256
   // outfit texture. The .cb2skin.json keeps the painted texels as they are: on the game's model they land where the
   // game's own texture puts them (the 3D view shows it as soon as a disc is there).
@@ -116,6 +102,7 @@
     S.cur = await getSlot(r, s); S.hist = [];
     $('#title').textContent = slotTitle();
     setModel(S.cur.m); redraw(); markList();
+    document.dispatchEvent(new CustomEvent('cb2:slot'));
   }
   const slotTitle = (sl = S.cur) => sl.r.name + ' — ' + slotLabel(sl.s) + (sl.blank ? ' · ' + t('manTitle') : '');
 
@@ -123,9 +110,9 @@
   const ZOOM = 3, tex = $('#tex'); tex.width = TW * ZOOM; tex.height = TH * ZOOM;
   const tctx = tex.getContext('2d');
   const small = document.createElement('canvas'); small.width = TW; small.height = TH; const sctx = small.getContext('2d');
-  function composite(sl = S.cur) {
+  function composite(sl = S.cur, over = sl.over) {
     const out = new Uint8ClampedArray(sl.orig);
-    for (let i = 0; i < TW * TH; i++) if (sl.over[i * 4 + 3] && sl.m.pm[i] >= 0) { out[i * 4] = sl.over[i * 4]; out[i * 4 + 1] = sl.over[i * 4 + 1]; out[i * 4 + 2] = sl.over[i * 4 + 2]; out[i * 4 + 3] = 255; }
+    for (let i = 0; i < TW * TH; i++) if (over[i * 4 + 3] && sl.m.pm[i] >= 0) { out[i * 4] = over[i * 4]; out[i * 4 + 1] = over[i * 4 + 1]; out[i * 4 + 2] = over[i * 4 + 2]; out[i * 4 + 3] = 255; }
     return out;
   }
   const RIDX = (r) => RIDERS.indexOf(r);
@@ -183,10 +170,27 @@
       sl.over[i * 4] = Math.min(255, r * L); sl.over[i * 4 + 1] = Math.min(255, g * L); sl.over[i * 4 + 2] = Math.min(255, b * L); sl.over[i * 4 + 3] = 255;
       const X = i % TW, Y = (i / TW) | 0; if (X > 0) st.push(i - 1); if (X < TW - 1) st.push(i + 1); if (Y > 0) st.push(i - TW); if (Y < TH - 1) st.push(i + TW); }
   }
-  let drawing = false;
-  const texel = (e) => { const r = tex.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * TW), Math.floor((e.clientY - r.top) / r.height * TH)]; };
+  let drawing = false, pan = null;
+  const texel = (e) => { const r = tex.getBoundingClientRect(); return [Math.max(0, Math.min(TW - 1, Math.floor((e.clientX - r.left) / r.width * TW))), Math.max(0, Math.min(TH - 1, Math.floor((e.clientY - r.top) / r.height * TH)))]; };
+  // the pattern (the flat texture) always fits its box, whole-pixel scale when there is room; wheel = zoom, right or
+  // middle button drag = move (never a scroll bar)
+  const TZ = { z: 1, x: 0, y: 0, s: 1 };
+  function fitTex() {
+    const box = $('#texwrap'), W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
+    let s = Math.min((W - 4) / TW, (H - 4) / TH); if (s >= 1) s = Math.floor(s); TZ.s = s;
+    const w = TW * s * TZ.z, h = TH * s * TZ.z, cl = (v, room) => (room >= 0 ? 0 : Math.max(room / 2, Math.min(-room / 2, v)));
+    TZ.x = cl(TZ.x, W - w); TZ.y = cl(TZ.y, H - h);
+    Object.assign(tex.style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + TZ.x + 'px', top: (H - h) / 2 + TZ.y + 'px' });
+  }
+  new ResizeObserver(fitTex).observe($('#texwrap'));
+  tex.onwheel = (e) => { e.preventDefault(); const box = $('#texwrap').getBoundingClientRect(), r = tex.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    const z = Math.max(1, Math.min(8, TZ.z * (e.deltaY < 0 ? 1.25 : 0.8))); TZ.z = z; const w = TW * TZ.s * z, h = TH * TZ.s * z;
+    TZ.x = e.clientX - box.left - fx * w - (box.width - w) / 2; TZ.y = e.clientY - box.top - fy * h - (box.height - h) / 2; fitTex(); };
+  tex.oncontextmenu = (e) => e.preventDefault();
   tex.onpointerdown = (e) => {
-    if (!S.cur) return; const [x, y] = texel(e);
+    if (!S.cur) return;
+    if (e.button === 1 || e.button === 2) { e.preventDefault(); pan = [e.clientX, e.clientY]; tex.setPointerCapture(e.pointerId); return; }
+    S.hold(); const [x, y] = texel(e);
     if (S.tool === 'pick') { const c = composite(); const i = (y * TW + x) * 4; $('#color').value = '#' + [c[i], c[i + 1], c[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''); return; }
     pushHist();
     if (S.tool === 'fill') { fillAt(x, y); changed(); return; }
@@ -194,15 +198,24 @@
   };
   let last = null;
   const strokeTo = (x, y) => { if (last) { const n = Math.max(Math.abs(x - last[0]), Math.abs(y - last[1])); for (let k = 1; k <= n; k++) paintAt(Math.round(last[0] + (x - last[0]) * k / n), Math.round(last[1] + (y - last[1]) * k / n)); } else paintAt(x, y); last = [x, y]; };
-  tex.onpointermove = (e) => { if (drawing) { const [x, y] = texel(e); strokeTo(x, y); changed(); } };
-  tex.onpointerup = () => { drawing = false; last = null; };
+  tex.onpointermove = (e) => { if (pan) { TZ.x += e.clientX - pan[0]; TZ.y += e.clientY - pan[1]; pan = [e.clientX, e.clientY]; fitTex(); return; } if (drawing) { const [x, y] = texel(e); strokeTo(x, y); changed(); } };
+  tex.onpointerup = () => { drawing = false; last = null; pan = null; S.release(); };
   S.paintUV = (x, y, down) => { // painting from the 3D view
     if (S.tool === 'pick') { const c = composite(); const i = (y * TW + x) * 4; $('#color').value = '#' + [c[i], c[i + 1], c[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''); return; }
     if (down) { pushHist(); last = null; if (S.tool === 'fill') { fillAt(x, y); changed(); return; } }
     if (S.tool !== 'fill') { if (last && Math.abs(last[0] - x) + Math.abs(last[1] - y) > 12) last = null; strokeTo(x, y); changed(); }
   };
   S.endUV = () => { last = null; };
-  function changed() { S.cur.dirty = S.cur.over.some((v, i) => (i & 3) === 3 && v); redraw(); markList(); }
+  function changed() { S.cur.dirty = S.cur.over.some((v, i) => (i & 3) === 3 && v); S.cur.ver = (S.cur.ver || 0) + 1; redraw(); markList(); }
+  // starting points (editors.js): another outfit of the same rider copied here, or a blank outfit
+  async function copyFrom(r, s) {
+    const src = await getSlot(r, s), c = composite(src), o = S.cur.orig, ov = S.cur.over, pm = S.cur.m.pm; pushHist(); ov.fill(0);
+    for (let i = 0; i < TW * TH; i++) { const a = i * 4; if (pm[i] < 0 || Math.abs(c[a] - o[a]) + Math.abs(c[a + 1] - o[a + 1]) + Math.abs(c[a + 2] - o[a + 2]) < 3) continue;
+      ov[a] = c[a]; ov[a + 1] = c[a + 1]; ov[a + 2] = c[a + 2]; ov[a + 3] = 255; }
+    changed();
+  }
+  function applyOver(over) { pushHist(); S.cur.over.set(over); changed(); }   // a paint layer (the community gallery's calques)
+  function blankSlot() { pushHist(); const ov = S.cur.over, pm = S.cur.m.pm; for (let i = 0; i < TW * TH; i++) if (pm[i] >= 0) ov.set([236, 240, 245, 255], i * 4); changed(); }
   $('#undo').onclick = () => { if (S.hist.length) { S.cur.over = S.hist.pop(); changed(); } };
   $('#reset').onclick = async () => { if (await dialog(t('resetTitle'), t('confirmReset'), [[t('cancel'), false], [t('reset'), true, true]])) { pushHist(); S.cur.over.fill(0); changed(); } };
   // template export / PNG import (same size as the texture, or any multiple)
@@ -224,8 +237,7 @@
   // ---------- skin files: only the painted texels are stored (never the game's own pixels)
   // where a finished file goes: downloaded here; studio.js writes it into the PC game's folder when it has one
   S.out = async (blob, name) => { dl(blob, name); return { how: 'dl', name }; };
-  $('#skinPC').onclick = () => saveSkin(true);   // the PC port reads the same .cb2skin.json (customcostumes/)
-  $('#saveSkin').onclick = () => saveSkin(false);
+  // saveSkin(true): for the PC port (same .cb2skin.json, customcostumes/), saveSkin(false): the file, downloaded
   async function saveSkin(pc) {
     if (!S.cur) return;
     if (!S.cur.dirty) return say(t('noEdit'));
@@ -245,6 +257,7 @@
     const r = pc ? await S.out(blob, file, 'customcostumes') : (dl(blob, file), { how: 'dl', name: file });
     if (r.how !== 'cancel') S.cur.meta = { name, author, file };
     if (pc) $('#skinWhere').textContent = r.how === 'game' ? t('gSaved', file, 'customcostumes') : r.how === 'dl' ? t('pcSkinWhere') + (r.err ? ' (' + r.err + ')' : '') : $('#skinWhere').textContent;
+    return r;
   }
   async function applySkin(j, meta) {
     if (j.format !== 'cb2skin') throw new Error(t('unknownSkin'));
@@ -283,61 +296,62 @@
     }
   }
   $('#loadSkin').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await applySkin(JSON.parse(await f.text())); } catch (err) { say(err.message); } };
-  $('#gallery').onclick = async () => {
-    try {
-      const idx = await (await fetch('skins/index.json', { cache: 'no-store' })).json();
-      const box = document.createElement('div'); box.className = 'gal'; let pick = null;
-      idx.forEach((k) => { const r = RIDERS.find((x) => x.id === k.rider), s = r && r.slots.find((x) => x.id === k.slot);
-        const b = document.createElement('button'); b.innerHTML = '<b></b><span></span>'; b.firstChild.textContent = ((I18N.lang === 'en' && k.name_en) || k.name) + (k.author ? t('by', k.author) : '');
-        b.lastChild.textContent = t('replacesLbl') + ' : ' + (s ? r.name + ' — ' + slotLabel(s) : (I18N.lang === 'en' && k.replaces_en) || k.replaces); b.onclick = () => { pick = k; $('#dlgActs').firstChild.click(); }; box.appendChild(b); });
-      await dialog(t('galleryTitle'), box, [[t('close'), null]]);
-      if (!pick) return;
-      const j = await (await fetch('skins/' + pick.file)).json();
-      try { await applySkin(j); } catch (e) { say(e.message); }
-    } catch (e) { say(t('galleryNA', e.message)); }
-  };
+  // a .cb2skin.json's paint layer on outfit s of rider r, without changing anything (previews of the examples)
+  async function skinOver(j, r, s) {
+    const sl = await getSlot(r, s), over = new Uint8ClampedArray(TW * TH * 4);
+    if (j.recipe) { if (!S.disc) return null; recolor(sl.orig, over, j.recipe); return over; }
+    const img = await loadImg(j.png), c = document.createElement('canvas'); c.width = TW; c.height = TH; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    over.set(x.getImageData(0, 0, TW, TH).data); return over;
+  }
 
-  // ---------- 3D view (three.js)
-  let renderer, scene, camera, mesh, glTex, glCanvasCtx, yaw = 0.5, pitch = 0.15, dist = 4200, spinOn = false;
+  // ---------- 3D view (three.js): the rider fills the view's height and turns slowly on himself, like on the game's
+  // rider screen; he stops while the pointer is on him (to paint or turn him by hand) and starts again a moment after
+  const FOV = 30;
+  let renderer, scene, camera, mesh, group, glTex, glCanvasCtx, ground, yaw = -Math.PI / 2 + 0.6, pitch = 0.1, zoom = 1, spinOn = true, hold = 0, radius = 400;
+  S.hold = () => (hold = Infinity); S.release = () => (hold = performance.now() + 1500);
+  const camAt = (cam, yw, R, z = 1) => {   // far enough to see the whole height (1966) and width (2 R) of the model
+    const tf = Math.tan(FOV * Math.PI / 360), d = (Math.max(1060 / tf, R * 1.15 / (tf * cam.aspect)) + R * 0.6) * z;
+    cam.position.set(Math.sin(yw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yw) * Math.cos(pitch) * d); cam.lookAt(0, 0, 0);
+  };
   function initGL() {
     if (renderer) return;
     const cv = $('#gl'); renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true }); renderer.setPixelRatio(devicePixelRatio);
-    scene = new THREE.Scene(); scene.background = new THREE.Color(0x1d2633);
-    camera = new THREE.PerspectiveCamera(35, 1, 10, 20000);
+    scene = new THREE.Scene(); scene.background = new THREE.Color(0x16243a);
+    camera = new THREE.PerspectiveCamera(FOV, 1, 10, 40000);
     const gc = document.createElement('canvas'); gc.width = TW; gc.height = TH; glCanvasCtx = gc.getContext('2d');
     glTex = new THREE.CanvasTexture(gc); glTex.magFilter = THREE.NearestFilter; glTex.minFilter = THREE.NearestFilter; glTex.flipY = false;
-    const g = new THREE.Mesh(new THREE.CircleGeometry(900, 48), new THREE.MeshBasicMaterial({ color: 0xdfe8f2 })); g.rotation.x = -Math.PI / 2; g.position.y = -1000; scene.add(g);
-    let drag = null, painting = false; const ray = new THREE.Raycaster();
+    ground = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: 0x2a4062, transparent: true, opacity: 0.6 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -990; scene.add(ground);
+    let drag = null, painting = false, over = false; const ray = new THREE.Raycaster();
     const pick = (e) => { if (S.view === 'menu') return null; const r = cv.getBoundingClientRect(); ray.setFromCamera({ x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 }, camera);
       const h = mesh && ray.intersectObject(mesh)[0]; if (!h || !h.uv) return null; return [Math.min(TW - 1, Math.floor(h.uv.x * TW)), Math.min(TH - 1, Math.floor(h.uv.y * TH))]; };
     cv.oncontextmenu = (e) => e.preventDefault();
-    cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId);
+    cv.onpointerenter = () => { over = true; S.hold(); };
+    cv.onpointerleave = () => { over = false; if (!drag && !painting) S.release(); };
+    cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); S.hold();
       if (e.button === 0 && $('#paint3d').checked) { const t = pick(e); if (t) { painting = true; S.paintUV(t[0], t[1], true); return; } }
       drag = [e.clientX, e.clientY]; };
     cv.onpointermove = (e) => { if (painting) { const t = pick(e); if (t) S.paintUV(t[0], t[1], false); else S.endUV(); return; }
-      if (!drag) return; yaw -= (e.clientX - drag[0]) * 0.01; pitch = Math.max(-0.6, Math.min(1.2, pitch + (e.clientY - drag[1]) * 0.01)); drag = [e.clientX, e.clientY]; };
-    cv.onpointerup = () => { drag = null; painting = false; S.endUV(); };
-    cv.onwheel = (e) => { e.preventDefault(); dist = Math.max(900, Math.min(6000, dist * (e.deltaY > 0 ? 1.1 : 0.9))); };
-    $('#rotL').onclick = () => (yaw += Math.PI / 4); $('#rotR').onclick = () => (yaw -= Math.PI / 4);
-    $('#rotF').onclick = () => (yaw = S.view === 'menu' && menuSlot(S.cur) ? 0 : -Math.PI / 2); $('#rotB').onclick = () => (yaw = S.view === 'menu' && menuSlot(S.cur) ? Math.PI : Math.PI / 2);
-    $('#spin').onchange = (e) => (spinOn = e.target.checked);
+      if (!drag) return; yaw -= (e.clientX - drag[0]) * 0.01; pitch = Math.max(-0.5, Math.min(0.9, pitch + (e.clientY - drag[1]) * 0.01)); drag = [e.clientX, e.clientY]; };
+    cv.onpointerup = cv.onpointercancel = (e) => { drag = null; painting = false; S.endUV(); if (!over || e.pointerType === 'touch') S.release(); };
+    cv.onwheel = (e) => { e.preventDefault(); zoom = Math.max(0.35, Math.min(2.2, zoom * (e.deltaY > 0 ? 1.1 : 0.9))); };
+    const turn = (f) => () => { f(); hold = performance.now() + 4000; };
+    $('#rotL').onclick = turn(() => (yaw += Math.PI / 4)); $('#rotR').onclick = turn(() => (yaw -= Math.PI / 4));
+    $('#rotF').onclick = turn(() => (yaw = S.view === 'menu' && menuSlot(S.cur) ? 0 : -Math.PI / 2)); $('#rotB').onclick = turn(() => (yaw = S.view === 'menu' && menuSlot(S.cur) ? Math.PI : Math.PI / 2));
+    $('#spin').onclick = () => { spinOn = !spinOn; $('#spin').classList.toggle('on', spinOn); };
     const loop = () => {
-      const w = cv.clientWidth, h = cv.clientHeight; if (cv.width !== Math.floor(w * devicePixelRatio)) { renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); }
-      if (spinOn) yaw += 0.01;
-      camera.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, 60 + Math.sin(pitch) * dist, Math.cos(yaw) * Math.cos(pitch) * dist); camera.lookAt(0, 60, 0);
-      renderer.render(scene, camera); requestAnimationFrame(loop);
+      const w = cv.clientWidth, h = cv.clientHeight;
+      if (w && h && (cv.width !== Math.floor(w * devicePixelRatio) || cv.height !== Math.floor(h * devicePixelRatio))) { renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); }
+      if (spinOn && performance.now() > hold) yaw += 0.006;
+      camAt(camera, yaw, radius, zoom);
+      if (w && h) renderer.render(scene, camera); requestAnimationFrame(loop);
     };
     loop();
   }
-  let extra = null;
-  function setModel(m) {
-    if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); }
-    if (extra) { scene.remove(extra); extra.geometry.dispose(); extra = null; }
-    const ms = S.view === 'menu' && menuSlot(S.cur);
-    if (S.view === 'menu' && !ms) $('#title').textContent = slotTitle() + ' · ' + t('menuNA');
-    if (ms) return setMenuModel(ms.r);
+  // the race model in a group: height 1966, feet at -983, centred (the riders' models are not all at the same size and
+  // height: Snowman sank below the ground); radius = its half-width, for the camera
+  function raceGroup(m, map) {
     let pos = [], uv = [], col = [];
-    if (m.mannequin) { const g = mannequinGeo(); pos = g.pos; uv = g.uv; col = g.col; }
+    if (m.mannequin) { const g = mannequinGeo(); pos = g.pos.slice(); uv = g.uv.slice(); col = g.col.slice(); }
     const push = (p, k, textured) => { const v = p.v[k]; pos.push(v[0], -v[1], v[2]); if (textured) uv.push((p.uv[k][0] + 0.5) / TW, (p.uv[k][1] + 0.5) / TH); else uv.push(0, 0); const c = textured ? 1 : 0.55; col.push(c, c, c); };
     const gpos = [];
     for (const p of m.prims) {
@@ -346,36 +360,61 @@
       for (const k of [0, 1, 2]) push(p, k, t);
       if (p.nv === 4) for (const k of [1, 3, 2]) push(p, k, t);
     }
-    if (gpos.length) { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gpos, 3)); extra = new THREE.Mesh(gg, new THREE.MeshBasicMaterial({ color: 0x5b6b80, side: THREE.DoubleSide })); scene.add(extra); }
+    const grp = new THREE.Group();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const mat = new THREE.MeshBasicMaterial({ map: glTex, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5, transparent: false });
-    mesh = new THREE.Mesh(g, mat); scene.add(mesh);
-    // Fit the model to the stage like the menu view does (height 1966, feet on the snow, centred): the riders'
-    // race models are not all at the same size and height (Snowman sank below the ground disc).
+    const ms = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5 })); grp.add(ms);
+    if (gpos.length) { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gpos, 3)); grp.add(new THREE.Mesh(gg, new THREE.MeshBasicMaterial({ color: 0x5b6b80, side: THREE.DoubleSide }))); }
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
-    for (const a of [pos, gpos]) for (let i = 0; i < a.length; i += 3) {
-      x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); z0 = Math.min(z0, a[i + 2]); z1 = Math.max(z1, a[i + 2]);
-    }
+    for (const a of [pos, gpos]) for (let i = 0; i < a.length; i += 3) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); z0 = Math.min(z0, a[i + 2]); z1 = Math.max(z1, a[i + 2]); }
+    let R = 400;
     if (y1 > y0) {
-      const sc = 1966 / (y1 - y0);
-      for (const o of [mesh, extra]) if (o) { o.scale.setScalar(sc); o.position.set(-(x0 + x1) / 2 * sc, -983 - y0 * sc, -(z0 + z1) / 2 * sc); }
+      const sc = 1966 / (y1 - y0), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; grp.scale.setScalar(sc); grp.position.set(-cx * sc, -983 - y0 * sc, -cz * sc);
+      R = 0; for (const a of [pos, gpos]) for (let i = 0; i < a.length; i += 3) R = Math.max(R, Math.hypot(a[i] - cx, a[i + 2] - cz)); R *= sc;
     }
+    return { grp, mesh: ms, R };
   }
-
+  function show(res) {
+    if (group) { scene.remove(group); group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
+    group = res.grp; mesh = res.mesh; radius = Math.max(250, res.R); scene.add(group); ground.scale.setScalar(Math.min(radius * 1.15, 700));
+  }
+  function setModel(m) {
+    const ms = S.view === 'menu' && menuSlot(S.cur);
+    if (S.view === 'menu' && !ms) $('#title').textContent = slotTitle() + ' · ' + t('menuNA');
+    if (ms) return setMenuModel(ms.r);
+    show(raceGroup(m, glTex));
+  }
   function setMenuModel(r) {
     const M = menuMap(r), pos = [], uv = [], col = [];
     let ylo = 1e9, yhi = -1e9; M.V.flat().forEach((v) => { ylo = Math.min(ylo, v[1]); yhi = Math.max(yhi, v[1]); });
-    const sc = 1966 / (yhi - ylo);
+    const sc = 1966 / (yhi - ylo); let R = 0;
     M.objs.forEach((o, k) => o.prims.forEach((pr) => {
       const tpx = (pr.tp & 0xf) * 64, tpy = ((pr.tp >> 4) & 1) * 256, x0 = M.R.x0;
-      const push = (i) => { const v = M.V[k][pr.idx[i]]; if (!v) return; pos.push(v[0] * sc, -(v[1] - yhi) * sc - 983, v[2] * sc);
+      const push = (i) => { const v = M.V[k][pr.idx[i]]; if (!v) return; pos.push(v[0] * sc, -(v[1] - yhi) * sc - 983, v[2] * sc); R = Math.max(R, Math.hypot(v[0], v[2]) * sc);
         uv.push(((tpx - x0) * 2 + pr.uv[i][0] + 0.5) / 128, (tpy + pr.uv[i][1] + 0.5) / 256); col.push(1, 1, 1); };
       for (const i of [0, 1, 2]) push(i); if (pr.idx.length === 4) for (const i of [1, 3, 2]) push(i);
     }));
-    const g = new THREE.BufferGeometry();
+    const g = new THREE.BufferGeometry(), grp = new THREE.Group();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: glTex, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5 })); scene.add(mesh);
+    const ms = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: glTex, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5 })); grp.add(ms);
+    show({ grp, mesh: ms, R });
+  }
+  // a 3/4 view of rider r in outfit s (its own paint, or `over`), as an image URL (null without a disc): the cards of
+  // the Costume Editor's questions. One small renderer, one picture at a time.
+  let TQ = null, tq = Promise.resolve();
+  function thumb(r, s, over) {
+    const job = tq.then(async () => {
+      if (!S.disc) return null;
+      const sl = await getSlot(r, s), rgba = composite(sl, over || sl.over);
+      if (!TQ) { const cv = document.createElement('canvas'); cv.width = 210; cv.height = 280; TQ = { cv, rr: new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true }), sc: new THREE.Scene(), cam: new THREE.PerspectiveCamera(FOV, 210 / 280, 10, 40000) }; }
+      const c = document.createElement('canvas'); c.width = TW; c.height = TH; c.getContext('2d').putImageData(new ImageData(rgba, TW, TH), 0, 0);
+      const tx = new THREE.CanvasTexture(c); tx.magFilter = THREE.NearestFilter; tx.minFilter = THREE.NearestFilter; tx.flipY = false;
+      const res = raceGroup(sl.m, tx); TQ.sc.add(res.grp); camAt(TQ.cam, -Math.PI / 2 + 0.55, Math.max(250, res.R));
+      TQ.rr.render(TQ.sc, TQ.cam); const url = TQ.cv.toDataURL('image/png');
+      TQ.sc.remove(res.grp); res.grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); tx.dispose();
+      return url;
+    });
+    tq = job.catch(() => null); return job;
   }
   S.view = 'race';
   const setView = (v) => { S.view = v; $('#vRace').classList.toggle('on', v === 'race'); $('#vMenu').classList.toggle('on', v === 'menu'); if (S.cur) { $('#title').textContent = slotTitle(); setModel(S.cur.m); redraw(); } };
@@ -409,7 +448,7 @@
     // the card's board image is 128x64: rows 0-31 = top face, rows 32-63 = bottom face (nose on the left).
     // Each face has its own canvas, stretched to the board's proportions (PX = width of a texel in display units).
     const W = Board.W, H = Board.H, FH = 32, PX = (540 / 78) / (W / FH), FW = W * PX;
-    const faces = [...document.querySelectorAll('#boards .face')].map((el) => { const cv = el.querySelector('canvas'); return { el, wrap: el.querySelector('.fwrap'), cv, cx: cv.getContext('2d'), k: +el.dataset.face }; });
+    const faces = [...document.querySelectorAll('#faces .face')].map((el) => { const cv = el.querySelector('canvas'); return { el, wrap: el.querySelector('.fwrap'), cv, cx: cv.getContext('2d'), k: +el.dataset.face }; });
     let region = 'eu', img = new Uint8ClampedArray(W * H * 4), card = null, cardName = 'carte.srm', tool = 'brush', hist = [], header = null, cardHeader = null, src = null, ready = false;
     let P = null; // image being placed: {face, im, ux, uy, s0, z, a, flip}  (ux, uy, scale in display units)
     const fillAll = (c) => { for (let i = 0; i < W * H; i++) img.set([...c, 255], i * 4); };
@@ -426,7 +465,28 @@
     }
     function draw() {
       for (const f of faces) { f.cx.clearRect(0, 0, W, FH); f.cx.drawImage(composite(f), 0, 0); f.wrap.classList.toggle('placing', !!P && P.face === f.k); }
+      palSoon(); ver++;
     }
+    let ver = 0;
+    // the board's own colours: it is saved in 32 colours (15 bits), so these are the 32 the game will really get
+    let palT = 0;
+    const palSoon = () => { clearTimeout(palT); palT = setTimeout(palette, 250); };
+    function palette() {
+      const px = [], seen = new Map();
+      for (let i = 0; i < W * H; i++) { const r = img[i * 4] & 0xf8, g = img[i * 4 + 1] & 0xf8, b = img[i * 4 + 2] & 0xf8; px.push([r, g, b]); const k = (r << 16) | (g << 8) | b; seen.set(k, (seen.get(k) || 0) + 1); }
+      const cols = seen.size <= 32 ? [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => [k >> 16, (k >> 8) & 255, k & 255]) : Board.quant(px, 32);
+      const box = $('#bPal'); box.innerHTML = '';
+      for (const c of cols) { const i = document.createElement('i'), h = '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''); i.style.background = h; i.title = h; i.onclick = () => ($('#bColor').value = h); box.appendChild(i); }
+      $('.palh').textContent = t('bPalTitle') + ' · ' + t('bPalN', seen.size);
+    }
+    // the two faces as large as the centre column allows (no scroll bar)
+    function fitFaces() {
+      const c = $('.bcenter'), W2 = c.clientWidth - 24, H2 = c.clientHeight - 24; if (W2 <= 0 || H2 <= 0) return;
+      const fw = Math.max(200, Math.min(W2, (H2 - 2 * 30 - 12 * 2 - 22) / 2 * 540 / 78, 1100)); $('#faces').style.setProperty('--fw', fw + 'px');
+    }
+    new ResizeObserver(fitFaces).observe($('.bcenter'));
+    const BSW = ['#000000', '#ffffff', '#3a3a3a', '#8a8a8a', '#c8102e', '#ff8a3d', '#f2c14e', '#4fd18b', '#2e86de', '#1b3a6b', '#8e44ad', '#f4a6c0', '#0a1626', '#ff7a1a', '#8fd3ff', '#2f7a5a', '#6b3b1a', '#e8f4ff'];
+    BSW.forEach((c) => { const i = document.createElement('i'); i.style.background = c; i.title = c; i.onclick = () => ($('#bColor').value = c); $('#bSw').appendChild(i); });
     function init() {   // called for every opened disc: the save name and header follow its version
       ready = true;
       header = null; regUI();
@@ -434,26 +494,9 @@
       S.disc.readFile('/DATA/CHR/BOARD.DAT').then((dat) => { origs = Board.originals(dat); showOrig(); }).catch(() => { origs = []; showOrig(); });
       draw();
     }
-    // the game's own designs (from the player's disc), grouped by style, SPECIAL last
+    // the game's own designs (from the player's disc): editors.js shows them as cards
     let origs = [];
-    function showOrig() {
-      const box = $('#bOrigList'); box.innerHTML = ''; $('#bOrig').hidden = !origs.length;
-      const groups = [...Board.STYLES.map((st, k) => [st, origs.filter((o) => !o.special && o.style === k)]), [t('bOrigSp'), origs.filter((o) => o.special)]];
-      for (const [title, list] of groups) {
-        if (!list.length) continue;
-        const h = document.createElement('h4'); h.textContent = title; box.appendChild(h);
-        const g = document.createElement('div'); g.className = 'ogrid'; box.appendChild(g);
-        for (const o of list) {
-          const label = o.special ? Board.STYLES[o.style] : t('bOrigN', o.n + 1);
-          const b = document.createElement('button'); b.type = 'button'; b.title = b.ariaLabel = (o.special ? t('bOrigSp') : title) + ' – ' + label;
-          const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(new ImageData(o.rgba.slice(), W, H), 0, 0);
-          const sp = document.createElement('span'); sp.textContent = label; b.append(c, sp); g.appendChild(b);
-          b.onclick = () => { endPlace(false); hist.push(img.slice()); if (hist.length > 40) hist.shift(); img = o.rgba.slice(); $('#bStyle').value = o.style; draw();
-            $('#mcInfo').textContent = t('bOrigLoaded', b.title);
-            faces[0].el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
-        }
-      }
-    }
+    function showOrig() { document.dispatchEvent(new CustomEvent('cb2:boards')); }
     // the version decides the save's name: the disc's, or without a disc the one chosen here (or the card's own board)
     function regUI() { $('#bRegRow').hidden = !!S.disc; $('#bReg').value = region; }
     $('#bReg').onchange = (e) => { region = e.target.value; if (card) setCard(card, cardName, true); };
@@ -468,22 +511,30 @@
       draw();
     }
     // a board from a file: { rgba 128x64, style, type, name, file } (game folder's customboards/, .cb2board.png, card, raw save)
-    function load(b) {
-      endPlace(false); hist.push(img.slice()); if (hist.length > 40) hist.shift();
+    let baseIdx = null;   // index in origs of the game's board started from (the gallery's « base »), or null
+    function load(b, copy) {   // copy: a new board from this one (its file is not replaced when saving)
+      endPlace(false); hist.push(img.slice()); if (hist.length > 40) hist.shift(); baseIdx = b.origIdx != null ? b.origIdx : null;
       img = new Uint8ClampedArray(b.rgba); $('#bStyle').value = b.style || 0; $('#bType').value = b.type || 0;
-      if (b.name != null) $('#bName').value = b.name; src = b.file ? { file: b.file, name: b.name || '' } : null; draw();
+      if (b.name != null) $('#bName').value = copy && b.file ? t('bCopyOf', b.name) : b.name; src = b.file && !copy ? { file: b.file, name: b.name || '' } : null; draw();
       $('#mcInfo').textContent = t('gBoardLoaded', b.file || b.name || '');
+      document.dispatchEvent(new CustomEvent('cb2:board'));
     }
+    function blank() { endPlace(false); hist.push(img.slice()); baseIdx = null; fillAll([245, 245, 245]); $('#bName').value = ''; src = null; draw(); }
     $('#mcFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const c = new Uint8Array(await f.arrayBuffer()); if (!Board.cardOK(c)) return S.dialog('Cool Boarders 2 Remix', t('notCard'), [[t('ok'), true, true]]); setCard(c, f.name); };
     $('#mcNew').onclick = () => setCard(Board.newCard(), 'carte' + $('#bFmt').value, true);
     document.querySelectorAll('#btools .bt').forEach((b) => (b.onclick = () => { document.querySelectorAll('#btools .bt').forEach((x) => x.classList.remove('on')); b.classList.add('on'); tool = b.dataset.tool; }));
-    const col = () => hex2($('#bColor').value);
+    const col = () => hex2($('#bColor').value), BASE = [245, 245, 245];
     // ---- painting (brush / fill / picker), on either face
-    function dot(x, y, f) { const s = +$('#bSize').value, h = Math.floor((s - 1) / 2), c = col(); for (let yy = y - h; yy < y - h + s; yy++) for (let xx = x - h; xx < x - h + s; xx++) if (xx >= 0 && yy >= 0 && xx < W && yy < FH) img.set([...c, 255], ((yy + f.k * FH) * W + xx) * 4); }
+    // tint: the chosen colour at the pixel's own brightness (the drawing stays readable); erase: back to the white base
+    const tintOf = (i, c) => { const L = (0.3 * img[i] + 0.59 * img[i + 1] + 0.11 * img[i + 2]) / 160; return c.map((v) => Math.min(255, v * L)); };
+    function dot(x, y, f) { const s = +$('#bSize').value, h = Math.floor((s - 1) / 2), c = col();
+      for (let yy = y - h; yy < y - h + s; yy++) for (let xx = x - h; xx < x - h + s; xx++) if (xx >= 0 && yy >= 0 && xx < W && yy < FH) {
+        const i = ((yy + f.k * FH) * W + xx) * 4; img.set([...(tool === 'erase' ? BASE : tool === 'tint' ? tintOf(i, c) : c), 255], i); } }
     let last = null;
     function line(x, y, f) { if (last) { const n = Math.max(Math.abs(x - last[0]), Math.abs(y - last[1])); for (let k = 1; k <= n; k++) dot(Math.round(last[0] + (x - last[0]) * k / n), Math.round(last[1] + (y - last[1]) * k / n), f); } else dot(x, y, f); last = [x, y]; }
-    function fill(x, y, f) { const c = col(), o = f.k * FH * W, k = (i) => img[i * 4] * 65536 + img[i * 4 + 1] * 256 + img[i * 4 + 2], k0 = k(o + y * W + x), seen = new Uint8Array(W * FH), st = [y * W + x];
-      while (st.length) { const i = st.pop(); if (seen[i]) continue; seen[i] = 1; if (k(o + i) !== k0) continue; img.set([...c, 255], (o + i) * 4); const X = i % W, Y = (i / W) | 0;
+    function fill(x, y, f) { const c = col(), o = f.k * FH * W, tol = +$('#bTol').value, src = img.slice(), i0 = (o + y * W + x) * 4, seen = new Uint8Array(W * FH), st = [y * W + x];
+      const near = (i) => { const a = (o + i) * 4; return Math.abs(src[a] - src[i0]) + Math.abs(src[a + 1] - src[i0 + 1]) + Math.abs(src[a + 2] - src[i0 + 2]) <= tol; };
+      while (st.length) { const i = st.pop(); if (seen[i]) continue; seen[i] = 1; if (!near(i)) continue; img.set([...(tool === 'tint' ? tintOf((o + i) * 4, c) : c), 255], (o + i) * 4); const X = i % W, Y = (i / W) | 0;
         if (X > 0) st.push(i - 1); if (X < W - 1) st.push(i + 1); if (Y > 0) st.push(i - W); if (Y < FH - 1) st.push(i + W); } }
     // ---- placing an imported image: drag = move, wheel or two fingers = zoom / rotate
     const ptrs = new Map(); let gest = null, painting = null;
@@ -497,7 +548,7 @@
         const [x, y] = texel(e, f);
         if (tool === 'pick') { const i = ((y + f.k * FH) * W + x) * 4; $('#bColor').value = '#' + [img[i], img[i + 1], img[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''); return; }
         hist.push(img.slice()); if (hist.length > 40) hist.shift();
-        if (tool === 'fill') { fill(x, y, f); draw(); return; }
+        if (tool === 'fill' || (tool === 'tint' && e.shiftKey)) { fill(x, y, f); draw(); return; }
         painting = f; last = null; f.cv.setPointerCapture(e.pointerId); line(x, y, f); draw();
       };
       f.cv.onpointermove = (e) => {
@@ -524,7 +575,7 @@
       if (!file || !/^image\//.test(file.type)) return;
       const im = await loadImg(URL.createObjectURL(file));
       P = { face: k, im, ux: FW / 2, uy: FH / 2, s0: 1, z: 0, a: 0, flip: false }; fit(true);
-      $('#bPlace').hidden = false; faces[k].el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      $('#bPlace').hidden = false;
     }
     function endPlace(keep) {
       if (!P) return;
@@ -566,7 +617,8 @@
         x.fillStyle = '#ff7a1a'; x.fillRect(0, 32, W, 32); x.fillStyle = '#0a1626'; x.font = 'bold 15px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('CB2 REMIX', 64, 48);
       },
     };
-    $('#bEx').onchange = (e) => { const k = e.target.value; e.target.value = ''; if (!EX[k]) return; endPlace(false); const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); EX[k](x); hist.push(img.slice()); img = new Uint8ClampedArray(x.getImageData(0, 0, W, H).data); draw(); };
+    // ready-made examples, drawn on the spot -> RGBA 128 x 64
+    const exRGBA = (k) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); EX[k](x); return new Uint8ClampedArray(x.getImageData(0, 0, W, H).data); };
     // board for the PC port (customboards/ next to cb2native.exe): 128 x 64 PNG as drawn, name and style in tEXt chunks
     function pngText(png, kv) {
       const crc = (u8) => { let c = ~0; for (const x of u8) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
@@ -577,7 +629,7 @@
       out.set(png.subarray(0, at)); let o = at; for (const c of chunks) { out.set(c, o); o += c.length; } out.set(png.subarray(at), o);
       return out;
     }
-    $('#bPC').onclick = async () => {
+    async function savePC() {
       endPlace(true);
       const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(new ImageData(img.slice(), W, H), 0, 0);
       const name = $('#bName').value.trim() || t('bNameDef'), style = Board.STYLES[+$('#bStyle').value] || Board.STYLES[0], type = 'Type-' + (+$('#bType').value + 1);
@@ -587,7 +639,8 @@
       if (r.how === 'cancel') return;
       src = { file, name };
       $('#bPCInfo').textContent = r.how === 'game' ? t('gSaved', file, 'customboards') : t('pcBoardSaved', file) + (r.err ? ' (' + r.err + ')' : '');
-    };
+      return r;
+    }
     $('#bExport').onclick = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(new ImageData(img, W, H), 0, 0); c.toBlob((b) => dl(b, 'planche.png')); };
     // PlayStation: the board written into a memory card (the one opened, or a blank one), downloaded; never into the game's folder
     $('#bSave').onclick = () => {
@@ -600,7 +653,8 @@
     };
     $('#bFmt').onchange = (e) => { if (card && /^cb2_|^carte\./.test(cardName)) cardName = cardName.replace(/\.(srm|mcd)$/i, e.target.value); };
     regUI(); draw();
-    return { init, redraw: draw, lang: showOrig, setCard, load, importImage, png: pngText };
+    return { init, redraw: draw, lang: () => { showOrig(); palette(); }, setCard, load, blank, importImage, png: pngText, savePC, exRGBA, EX: Object.keys(EX), fitFaces,
+      get origs() { return origs; }, get baseIdx() { return baseIdx; }, get card() { return card; }, get cardName() { return cardName; }, get rgba() { return img; }, get ver() { return ver; } };
   })();
 
   // ---------- patch panel (Remix)
@@ -745,20 +799,10 @@
     renderMods(); discState(); patchState();
     BD.redraw(); BD.lang();
     if (!S.cur) return;
-    document.querySelectorAll('.slot').forEach((d) => { const r = RIDERS.find((x) => x.slots.some((y) => y.id === d.dataset.id)); const sl = r.slots.find((y) => y.id === d.dataset.id); d.lastChild.textContent = slotLabel(sl); });
     $('#title').textContent = slotTitle(); redraw();
   });
   I18N.apply();
 
-  // ---------- tools (skins, boards, music, progress) under the assistant: none open until picked
-  S.tab = null;
-  function showTab() {
-    document.querySelectorAll('.tabs .tab').forEach((x) => { x.classList.toggle('on', x.dataset.tab === S.tab); x.setAttribute('aria-selected', x.dataset.tab === S.tab); });
-    for (const id of ['music', 'prog']) $('#' + id).classList.toggle('show', (!!S.disc || id === 'prog') && id === S.tab);
-    $('#needdisc').style.display = S.tab && !S.disc && S.tab !== 'prog' ? 'block' : 'none';
-    patchState();
-  }
-  document.querySelectorAll('.tabs .tab').forEach((b) => (b.onclick = () => { S.tab = S.tab === b.dataset.tab ? null : b.dataset.tab; showTab(); }));
-  showTab();
-  window.CB2App = { S, useDisc, setUS, renderMods, patchState, discState, cfgChanged, MODS, BD, applySkin, importTex, noDisc, dl, configuredSectors };
+  window.CB2App = { S, useDisc, setUS, renderMods, patchState, discState, cfgChanged, MODS, BD, applySkin, importTex, noDisc, dl, configuredSectors,
+    selectSlot, getSlot, thumb, skinOver, copyFrom, blankSlot, applyOver, composite: () => composite(), saveSkin, slotLabel, openBuild: () => $('#btnBuild').onclick(), say };
 })();

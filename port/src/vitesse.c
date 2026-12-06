@@ -409,9 +409,14 @@ static void step(const Cam *c) {
     {
         float gs = fminf(1, st.gsa / 5000.0f);           /* ~5000 pixels d'origine : grosse gerbe */
         st.gs += (gs - st.gs) * fminf(1, dt / (gs > st.gs ? 0.08f : 0.25f));
-        if (st.gsa > 0) { for (int a = 0; a < 3; a++) st.gc[a] += (st.gcn[a] - st.gc[a]) * (st.gc[0] ? 0.5f : 1); st.gct = 0; }
+        if (st.gsa > 0) {                                /* (le poids est fixé avant la boucle : gc[0] y change ; sinon la
+                                                          * première teinte sortait rose, 1 / 0,5 / 0,5) */
+            float w = st.gc[0] ? 0.5f : 1;
+            for (int a = 0; a < 3; a++) st.gc[a] += (st.gcn[a] - st.gc[a]) * w;
+            st.gct = 0;
+        }
         else st.gct += dt;
-        if (!st.gc[0] || st.gct > 3) { const float w[3] = { 0.965f, 0.98f, 1.0f }; for (int a = 0; a < 3; a++) st.gc[a] += (w[a] - st.gc[a]) * (st.gc[0] ? fminf(1, dt) : 1); }
+        if (!st.gc[0] || st.gct > 3) { const float w[3] = { 0.965f, 0.98f, 1.0f }; float k = st.gc[0] ? fminf(1, dt) : 1; for (int a = 0; a < 3; a++) st.gc[a] += (w[a] - st.gc[a]) * k; }   /* (même chose : sinon rouge vif, 0,97 / 0,03 / 0,03) */
         st.gsa = 0;
     }
     /* poudreuse : émission à la planche */

@@ -20,6 +20,11 @@ SK = 0x800291CC; SK_END = 0x8002934C
 HOOK = 0x8005B058; HOOK_OLD = 0x0C018A01          # SBC1: jal func_80062804 (the stage), exit code in v0
 GAPS = [0, 400, 790, 1150, 1370, 1580, 1820, 2220]  # 1/100 s, as the game's own gaps for ranks 1..8
 PLAYER_SLOT = 3                                      # 4th
+# v98: the player's place after the qualifying (0 = 1st), written by the game when a played qualifying ends and shown
+# as START RANK by the "2nd STAGE" screen (exe 0x8001CC1C: lw 8(s4), s4 = 0x80057458, into the screen's block
+# 0x800583E0); a new Competition sets 7. Skipped qualifying: the player's slot (v25..v97: 7 stayed, "START RANK 8th"
+# for a 4th place start)
+START_RANK = 0x80057460
 CPU_SLOTS = [s for s in range(8) if s != PLAYER_SLOT]
 JL = lambda t: (3 << 26) | ((t >> 2) & 0x3ffffff)
 
@@ -38,6 +43,7 @@ def code():
          'sh t9, 0x8e(t5)', 'sll t8, t9, 2', 'addu t8, t8, t9', 'sll t8, t8, 1', 'sw t8, 0x90(t5)', 'sh zero, 2(t5)', 'sh zero, 4(t5)',
          'addiu t6, t6, 1', 'slti t9, t6, 8', 'bnez t9, lp', 'addiu t5, t5, 0xa8',
          'lw t0, 0x745c(t1)', 'sh t4, 0x741c(t1)', 'addiu t0, t0, 1', 'sw t0, 0x745c(t1)',
+         f'addiu t0, zero, {PLAYER_SLOT}', f'sw t0, {START_RANK & 0xffff:#x}(t1)',     # v98: START RANK of the 2nd STAGE screen
          'jr ra', 'addiu v0, zero, 3',
          'run:', 'j 0x80062804', 'nop']
     c, l = asm(L, SK)
@@ -54,6 +60,11 @@ def patches(exe, sbc1):
     old = lambda a: struct.unpack_from('<I', exe, a - 0x8000f800)[0]
     assert struct.unpack_from('<I', sbc1, HOOK - 0x8005AEA8)[0] == HOOK_OLD
     return [('/SCES_009.92', a, old(a), w) for a, w in c] + [('/SBC1.BIN', HOOK, HOOK_OLD, JL(l['skq']))]
+
+
+def skip_ops(exe, sbc1):
+    """v98: the operations of code() and its hook (before: from the v25 package only)"""
+    return [['w', f, a - (0x8000F800 if f == '/SCES_009.92' else 0x8005AEA8), old, new] for f, a, old, new in patches(exe, sbc1)]
 
 
 # The "1st STAGE" screen is the game's loading screen (exe func_80014450, run by the main loop before the overlay
