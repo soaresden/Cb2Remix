@@ -234,22 +234,31 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   moitié écrit) ; il porte les tailles des structures de l'exe et une empreinte du disque : celui d'un autre disque ou
   d'un autre exe est refusé, et un fichier abîmé ne change rien (l'état d'avant est remis). Pas dedans : la carte
   mémoire (recharger un état ne remet pas une ancienne carte à la place de celle du joueur), le BIOS et le disque, les
-  caches d'affichage (refaits). L'état se prend entre deux images, quand aucune fonction lisible n'est en cours (rien
-  sur la pile du C) : en course, dans l'image même ; si une fonction lisible tient plusieurs images (fin d'image des
-  menus), les fonctions lisibles sont mises de côté au bout de 2 images (le code d'origine traduit fait le même calcul)
-  jusqu'à ce que l'état soit pris ; pendant un chargement, à la fin de celui-ci (jusqu'à 2 s). Un bandeau confirme
-  pendant 2 s. Vérifié : un état pris pendant le film d'ouverture, dans les menus, en sélection du rider ou en course
+  caches d'affichage (images enregistrées, image agrandie ; seules les positions précises du GTE encore valables
+  suivent, en fin de fichier, partie facultative). L'état se prend au premier moment où aucune fonction lisible n'est
+  en cours (rien sur la pile du C), entre deux blocs, même au milieu d'une image : en course, le VBlank tombe toujours
+  dans une fonction lisible (attente de la fin d'image), l'état est donc pris dès la fin de celle-ci ; si une fonction
+  lisible tient plusieurs images (fin d'image des menus), les fonctions lisibles sont mises de côté au bout de 2 images
+  (le code d'origine traduit fait le même calcul) jusqu'à ce que l'état soit pris ; pendant un chargement, à la fin de
+  celui-ci (jusqu'à 2 s). Au chargement, la machine tourne à part jusqu'à la 2e image du jeu (essai sans son ni
+  travail d'une image), puis l'état est rechargé en gardant l'image enregistrée pendant l'essai : la première image
+  montrée a déjà ses graphismes redessinés et sa neige (une image du jeu d'avance, tenue jusqu'à ce que le jeu la
+  redessine), au lieu de 3 à 4 VBlank en graphismes d'origine ; l'émulation repart exactement de l'état du fichier.
+  Un bandeau confirme pendant 2 s. Vérifié : un état pris pendant le film d'ouverture, dans les menus, en sélection du rider ou en course
   puis rechargé redonne au bit près la même partie (`--hash`, 700 à 4 000 images) que la partie continue, en code
   traduit comme avec `--exec blocs` ; prendre un état ne change pas la partie (même `--hash` que sans, sauf quand les
-  fonctions lisibles ont été mises de côté) ;
+  fonctions lisibles ont été mises de côté : écrans des menus seulement ; vérifié en course au Free Style, Half-pipe,
+  Board Park, Big Air Contest et Big Air Master, 6 décembre 2026) ;
 - **jauge de charge des figures** (onglet CONFORT, coupée par défaut, clé `jauge_figures`) : pendant l'élan d'un saut
   (rider accroupi, saut tenu), une petite croix en bas à gauche de l'image montre la rotation demandée : haut / bas =
   avant / arrière, droite / gauche = de côté ; graduation tous les 10 (un tour), branche pleine à 50 ; le centre est
   jaune pendant l'élan, la jauge reste 0,4 s après le départ du saut. Lue dans le bloc du rider du joueur (mêmes champs
-  dans SBC1, SBC2, FREE, BP et OMT, voir `air_jump_state` et `air_spin_keys` de `src/game/sbc1_g2.c`) : +26 état du
+  dans SBC1, SBC2, FREE, BP, OMT et TM, voir `air_jump_state` et `air_spin_keys` de `src/game/sbc1_g2.c`) : +26 état du
   saut (2 élan, 3 départ), +1860 rotation avant (+1 par image du jeu avec haut tenu, -1 avec bas, remise à 0 quand la
   direction est lâchée), +1864 rotation de côté (droite +, gauche -), +1876 images où le saut est tenu ; mêmes places
-  que dans la version US. Vérifié au Big Air (`--trace-jauge`). Dessinée par l'exe, rien n'est écrit dans le jeu ; pas
+  que dans la version US. L'épreuve est reconnue au premier secteur de son overlay (SBC2, BP, HP, OMT, TM et VS ont les
+  mêmes 32 premiers octets) ; riders de TM (Big Air Master) en 0x8009DD60. Vérifié au Big Air, au Board Park, au Big Air
+  Contest et au Big Air Master (`--trace-jauge`). Dessinée par l'exe, rien n'est écrit dans le jeu ; pas
   au Half Pipe (le jeu n'y a pas cette charge) ;
 - **passer l'intro** (onglet CONFORT, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
   l'écran titre, sans l'écran d'avertissement (carte mémoire, copie), la présentation (« presents », logo UEP) ni le

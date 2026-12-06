@@ -553,6 +553,18 @@ static int arb_find(const RState *s, int u0, int v0, int u1, int v1, int *ru0, i
                 if (arb_try(s, cx, cy, i, tu, tv)) { rec = i; ou = tu; ov = tv; }
             }
     }
+    /* morceaux plus petits d'un arbre tout proche (seizièmes et moins, aux coordonnées de texture arrondies par le
+     * découpage du jeu : 143..159 x 67..97 pour la case 144..159 x 64..95), vus avant tout arbre entier ou quart à cet
+     * emplacement : origines alignées sur 16 texels (celles des textures d'arbres dans leur page) qui contiennent le
+     * rectangle, au plus 4 x 8 essais par recette */
+    for (int i = 0; i < arbres_nrecettes && rec < 0; i++) {
+        const ArbreRecette *r = &arbres_recettes[i];
+        if (w > r->w || h > r->h) continue;
+        int a0 = u1 - r->w + 1, b0 = v1 - r->h + 1; if (a0 < 0) a0 = 0; if (b0 < 0) b0 = 0;
+        for (int tv = (b0 + 15) & ~15; tv <= v0 && rec < 0; tv += 16)
+            for (int tu = (a0 + 15) & ~15; tu <= u0 && rec < 0; tu += 16)
+                if (arb_try(s, cx, cy, i, tu, tv)) { rec = i; ou = tu; ov = tv; }
+    }
     e->key[0] = k0; e->key[1] = k1; e->key[2] = k2; e->rec = (short)rec; e->ru0 = (short)ou; e->rv0 = (short)ov;
     e->raw = rec >= 0 ? rep_raw(s->pg_x, s->pg_y, s->pg_depth, cx, cy, u0, v0, w, h) : 0;
     if (rec >= 0) {
@@ -1098,6 +1110,11 @@ typedef struct {
 static Rec recs[4];                   /* 4 : la dernière et la précédente peuvent être en cours de rendu (fz) pendant un changement d'image */
 static int r_busy;                    /* images lues par le rendu en cours (bits) */
 static int r_cur, r_last = -1, r_prev = -1;
+/* sauvegarde rapide rechargée après un essai (main.c, etat_chauffe) : gpu_rec_garde garde la 2e image enregistrée
+ * pendant l'essai (la 1re a été commencée avant la sauvegarde : primitives manquantes) comme image affichée ;
+ * rec_skip : de même, la première image du jeu après le rechargement n'est pas enregistrée. rec_cnt : images depuis le
+ * dernier chargement, rec_k2 : place de la 2e (intacte tant qu'il n'y en a pas eu plus de 3) */
+int gpu_rec_garde; static int rec_skip, rec_cnt, rec_k2 = -1;
 u16 *gpu_ivram; static int iv_scale;
 static Prim *ilist; static int icap, ilist_n;
 static int rr_mode; static u32 rr_tag, rr_n; static double ir_back;   /* aperçu du menu (gpu_rerender) ; glissement du dernier rendu */
@@ -1135,6 +1152,11 @@ static void pm_put(Rec *r, const Vtx *v) {
 static void rec_flip(int dx, int dy) {
     if (!REC_ON) return;
     Rec *r = &recs[r_cur];
+    if (rec_skip) {
+        rec_skip = 0; r->n = 0; r->ok = 1;
+        if (gpu_interp_display && gpu_hvram) { hv_stale = 1; nbatch = 0; } else gpu_flush();
+        return;
+    }
     r->dx = dx; r->dy = dy; r->shown = P->frames;
     if (!r->pm) r->pm = calloc(PM_SIZE, sizeof *r->pm);
     /* l'image redessinée plus tard doit voir la mémoire vidéo de ce moment-là : le jeu peut charger d'autres textures
@@ -1152,6 +1174,7 @@ static void rec_flip(int dx, int dy) {
      * (contenu exact du moment), puis les primitives en attente la raffinent. */
     if (gpu_interp_display && gpu_hvram) { hv_stale = 1; nbatch = 0; } else gpu_flush();
     r_prev = r_last; r_last = r_cur;
+    if (++rec_cnt == 2) rec_k2 = r_last;
     for (int pass = 0; pass < 2; pass++) {
         int i = 0; while (i < 4 && (i == r_last || i == r_prev || (r_busy >> i & 1))) i++;
         if (i < 4) { r_cur = i; break; }
@@ -1882,5 +1905,11 @@ void gpu_state(StIo io, int load) {
     if (ncmd < 0 || ncmd > 16) ncmd = need = 0;
     tex_src = vram_buf;
     if (gpu_hvram) { int s = gpu_scale; gpu_scale = 0; gpu_set_scale(s); }
-    r_last = r_prev = -1; for (int i = 0; i < 4; i++) recs[i].n = 0;
+    rec_skip = 0;
+    if (gpu_rec_garde && rec_k2 >= 0 && rec_cnt <= 3 && recs[rec_k2].n) {   /* 2e image de l'essai, montrée telle quelle */
+        r_last = rec_k2; recs[r_last].shown = P->frames; r_prev = -1; rec_skip = 1;
+        r_busy = 0; for (int i = 0; i < 4; i++) if (i != r_last) { r_cur = i; break; }
+        recs[r_cur].n = 0; recs[r_cur].ok = 1;
+    } else { r_last = r_prev = -1; for (int i = 0; i < 4; i++) recs[i].n = 0; }
+    rec_cnt = 0; rec_k2 = -1;
 }

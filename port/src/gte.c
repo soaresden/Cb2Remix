@@ -373,3 +373,21 @@ void gte_state(StIo io, int load) {
     io(&prec_seq, sizeof prec_seq);
     if (load) { memset(pc, 0, sizeof pc); memset(occ, 0, sizeof occ); }
 }
+/* partie facultative de la sauvegarde rapide (fin du fichier, etat.c) : les positions précises encore valables (moins de
+ * 4 VBlank) et les rangs des sommets de l'image en cours. Les premières primitives envoyées après le chargement ont été
+ * calculées avant la sauvegarde : sans elles, ni sous-pixel, ni perspective, ni neige sur la première image du jeu.
+ * Affichage seulement (le jeu ne les voit pas) ; quelques milliers d'entrées. */
+#define PC_N ((u32)(1 << PC_BITS) * PC_WAYS)
+static int pc_live(const PrecV *e) { return e->seq && P->frames - e->frame <= 4; }
+void gte_cache_state(StIo io, int load) {
+    u32 n = 0, i;
+    if (!load) for (i = 0; i < PC_N; i++) n += pc_live(&pc[i]);
+    io(&n, 4);
+    if (load) for (u32 k = 0; k < n && k < PC_N; k++) { PrecV e = { 0 }; i = ~0u; io(&i, 4); io(&e, sizeof e); if (i < PC_N) pc[i] = e; }
+    else for (i = 0; i < PC_N; i++) if (pc_live(&pc[i])) { io(&i, 4); io(&pc[i], sizeof pc[i]); }
+    n = 0;
+    if (!load) for (i = 0; i < 1u << 15; i++) n += occ[i].k && occ[i].epoch == gpu_flips;
+    io(&n, 4);
+    if (load) for (u32 k = 0; k < n && k < 1u << 15; k++) { Occ o = { 0 }; i = ~0u; io(&i, 4); io(&o, sizeof o); if (i < 1u << 15) { o.epoch = gpu_flips; occ[i] = o; } }
+    else for (i = 0; i < 1u << 15; i++) if (occ[i].k && occ[i].epoch == gpu_flips) { io(&i, 4); io(&occ[i], sizeof occ[i]); }
+}
