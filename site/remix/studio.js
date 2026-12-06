@@ -196,7 +196,7 @@
         add(t('gCounts', G.costumes.length, G.boards.length) + (G.card ? ' · ' + G.card : ''));
       } else if (p.closest('.wfold')) { /* the installer lists the discs itself */ }
       else if (d) add(d, null, t('gDisc'));
-      else if (!note) add(t('gNothing'));
+      else if (!note) add(t(p.closest('#p-music') ? 'gNothingMusic' : 'gNothing'));
       if (note) add(note, 'nt');
     };
     $$('.gstat').forEach(line);

@@ -217,7 +217,7 @@
       mtMods: 'Mods', mtMusic: 'Musiques', mtSkins: 'Tenues toutes prêtes', wMoreTip: 'Touche un texte pour le lire en entier.',
       cosTitle: 'Costume Editor', brdTitle: 'Board Editor',
       // the editors as questions (editors.js)
-      cosShort: 'Costume', brdShort: 'Board', mnMusic: 'Musiques du jeu (MP3)', mnProg: 'Ma progression (carte mémoire)', xPickDisc: '💿 Choisir mon disque',
+      cosShort: 'Costume', brdShort: 'Board', mnMusic: 'Musiques du jeu (MP3)', gNothingMusic: 'Les pistes sont lues sur ton disque : choisis-le pour les écouter.', mnProg: 'Ma progression (carte mémoire)', xPickDisc: '💿 Choisir mon disque',
       eqRec: 'Conseillé', eqPainted: 'Déjà peinte', crNone: 'sans jeu', goBack: 'Retour', backPaint: 'Continuer à peindre',
       crGame: 'Jeu', crRider: 'Rider', crTop: 'Haut', crOutfit: 'Tenue', crBot: 'Bas', crStart: 'Départ', crPaint: 'Peinture', crDone: 'Et maintenant ?', crBoard: 'Planche',
       qGame: 'Où est ton jeu ?', qGameP: 'Pour peindre sur les vrais riders et les vraies planches. Sans jeu, tu peux quand même commencer.',
@@ -666,7 +666,7 @@
       mtMods: 'Mods', mtMusic: 'Music', mtSkins: 'Ready-made outfits', wMoreTip: 'Tap a text to read all of it.',
       cosTitle: 'Costume Editor', brdTitle: 'Board Editor',
       // the editors as questions (editors.js)
-      cosShort: 'Costume', brdShort: 'Board', mnMusic: 'The game’s music (MP3)', mnProg: 'My progress (memory card)', xPickDisc: '💿 Pick my disc',
+      cosShort: 'Costume', brdShort: 'Board', mnMusic: 'The game’s music (MP3)', gNothingMusic: 'The tracks are read from your disc: pick it to listen to them.', mnProg: 'My progress (memory card)', xPickDisc: '💿 Pick my disc',
       eqRec: 'Suggested', eqPainted: 'Already painted', crNone: 'no game', goBack: 'Back', backPaint: 'Keep painting',
       crGame: 'Game', crRider: 'Rider', crTop: 'Top', crOutfit: 'Outfit', crBot: 'Bottom', crStart: 'Start', crPaint: 'Paint', crDone: 'And now?', crBoard: 'Board',
       qGame: 'Where is your game?', qGameP: 'To paint the real riders and the real boards. Without the game, you can still start.',
