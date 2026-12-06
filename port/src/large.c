@@ -1072,7 +1072,14 @@ int large_grab(u32 *fb, int *fbw, int *fbh, size_t fb_max) {
             bg_hash = 0; bg_rows = 0; prims = 0; gpu_hv_refresh(); src = garde ? garde : gpu_hvram ? gpu_hvram : gpu_vram;
         }
     }
-    else wide_pixels(src, Ssrc, ox, oy, w, h, M, S);
+    else {
+        /* image sans primitives (écran de chargement posé en mémoire vidéo) : en mode fluide, l'image agrandie n'est plus
+         * dessinée à chaque image du jeu (gpu.c, rec_flip : périmée) ; elle est refaite d'abord depuis la mémoire vidéo
+         * d'origine, comme grab le fait en 4:3. Sinon le « Now Loading » de la démo lancée depuis l'écran titre restait
+         * noir en 16:9 x2..x4 (la musique partait, l'image non). */
+        gpu_hv_refresh(); src = garde ? garde : gpu_hvram ? gpu_hvram : gpu_vram;
+        wide_pixels(src, Ssrc, ox, oy, w, h, M, S);
+    }
     /* conversion (sur tous les cœurs) ; un pixel du centre jamais dessiné (trou) prend celui de la vraie image */
     double t1 = now_ms();
     cv_fb = fb; cv_src = src; cv_Ssrc = Ssrc; cv_ox = ox; cv_oy = oy; cv_w = w; cv_h = h; cv_M = M; cv_S = S;
