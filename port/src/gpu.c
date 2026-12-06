@@ -865,17 +865,27 @@ static void threads_start(void) {
 static void threads_start(void) {}
 #endif
 
-/* fait job sur tous les cœurs */
+/* fait job sur tous les cœurs. Un seul fil à la fois : deux appels croisés (l'aperçu du menu calculé par le présentateur
+ * pendant un grab du fil principal) se volaient les signaux des aides (événements à réarmement automatique) et
+ * attendaient chacun pour toujours (gel du 6 décembre 2026) ; le verrou fait attendre le second. */
+#ifdef _WIN32
+static CRITICAL_SECTION run_cs; static INIT_ONCE run_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK run_cs_init(PINIT_ONCE o, PVOID p, PVOID *c) { (void)o; (void)p; (void)c; InitializeCriticalSection(&run_cs); return TRUE; }
+#endif
 static void run_job(void (*f)(int, int)) {
-    job = f;
 #ifdef _WIN32
     if (nthreads > 1) {
+        InitOnceExecuteOnce(&run_once, run_cs_init, 0, 0);
+        EnterCriticalSection(&run_cs);
+        job = f;
         for (int i = 1; i < nthreads; i++) SetEvent(wk_go[i]);
         f(0, nthreads);
         WaitForMultipleObjects(nthreads - 1, wk_done + 1, TRUE, INFINITE);
+        LeaveCriticalSection(&run_cs);
         return;
     }
 #endif
+    job = f;
     f(0, 1);
 }
 
