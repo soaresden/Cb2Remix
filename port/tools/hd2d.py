@@ -57,8 +57,9 @@ POLICES = {'petite': 'passion', 'bandeau12': 'knewave', 'bandeau16': 'knewave', 
            'splash': 'knewave', 'type': 'luckiest', 'pilule': 'knewave', 'pilule/suffixe': 'noto', 'chargement/touche': 'noto', 'chargement/fleche': 'liberation'}
 # Familles dessinées « pleines » : la planche des juges est rayée une ligne sur deux (une ligne claire, une sombre) et
 # READY est chromé en dégradé : tout l'opaque est du remplissage, le contour n'est pas mesuré.
-POLICES.update({'resultat': 'knewave', 'vs': 'luckiest', 'classement': 'luckiest'})
+POLICES.update({'resultat': 'knewave', 'vs': 'luckiest', 'classement': 'luckiest', 'chronorank': 'changa', 'graffiti': 'knewave'})
 FAMILLES['unite'] = ['marker', 'liberation']
+FAMILLES['wearlogo'] = ['knewave', 'marker', 'bangers']
 FAMILLES['note'] = ['luckiest', 'bangers']        # UNCOOL! est plus serré que GOOD! (Bangers)
 FAMILLES['bust'] = ['knewave', 'marker']; FAMILLES['fin'] = ['knewave', 'marker']   # pinceaux voisins, chacun le mieux ajusté
 PLEIN = {'juges', 'juges/gros', 'ready', 'cool/25'}
@@ -211,6 +212,26 @@ CATALOGUE += [([',', "'"], 'changa', (384, 256, 0, 864, 461, 160, 88, 8, 12), AT
               ([',,', '"'], 'changa', (384, 256, 0, 864, 461, 168, 88, 8, 12), ATLAS, 'chrono12')]
 CATALOGUE += [('mph', 'changa', (320, 256, 0, 784, 460, 168, 144, 24, 16), None, None)]
 
+# ---- écran RANKING des records : chiffres italiques des temps (8 x 16, ' et " compris ; palettes blanche, grise et
+# jaune), places 1st 2nd 3rd et « pts » ; police graffiti 16 x 16 du jeu (nom du joueur, ON / OFF des OPTIONS ; chiffres,
+# puis A..O à partir de la 2e case, puis P..Z ! ? &) : aucune police libre ne la dessine, Knewave (pinceau gras) en est
+# la plus proche ; les pictogrammes (étoile, note, visages, soucoupe) restent tels quels
+for cy in (463, 465):
+    CATALOGUE += [(str(k), 'changa', (768, 256, 0, 928, cy, 8 * k, 176, 8, 16), ATLAS, 'chronorank') for k in range(10)]
+    CATALOGUE += [([',', "'"], 'changa', (768, 256, 0, 928, cy, 80, 176, 8, 16), ATLAS, 'chronorank'),
+                  ([',,', '"'], 'changa', (768, 256, 0, 928, cy, 88, 176, 8, 16), ATLAS, 'chronorank')]
+CATALOGUE += [(t, 'caveat', (896, 256, 0, 880, 465, u, v, 24, 16), None, 'rank/place') for t, u, v in [('1st', 192, 128), ('2nd', 216, 128), ('3rd', 192, 144)]]
+CATALOGUE += [(ch, 'marker', (896, 256, 0, 848, 466, u, 144, 8, 16), None, 'petite16') for ch, u in [('p', 216), ('t', 224), ('s', 232)]]
+GRAFFITI = [((512, 0, 0, 784, 463), 0), ((768, 256, 0, 832, 465), 128)]
+for pl, v0 in GRAFFITI:
+    CATALOGUE += [(str(k), 'knewave', pl + (16 * k, v0, 16, 16), ATLAS, 'graffiti') for k in range(10)]
+    CATALOGUE += [(ch, 'knewave', pl + (16 + 16 * k, v0 + 16, 16, 16), ATLAS, 'graffiti') for k, ch in enumerate('ABCDEFGHIJKLMNO')]
+    CATALOGUE += [(ch, 'knewave', pl + (16 * k, v0 + 32, 16, 16), ATLAS, 'graffiti') for k, ch in enumerate('PQRSTUVWXYZ!?&')]
+# pilule ALPINE de RANKING (texte jaune saturé, suffixe T-n blanc) ; logo WEAR (graffiti bleu et rose, contour violet)
+CATALOGUE += [dict(text='ALPINE', font='marker', r=(960, 256, 0, 912, 465, 0, 152, 96, 24), zone=(4, 2, 62, 20), texte='sat', tol=9, fam='pilule'),
+              dict(text=['T-1', 'T-2', 'T-3', 'SP'], font='marker', r=(960, 256, 0, 912, 465, 0, 152, 96, 24), zone=(64, 2, 32, 20), texte=[0x7fff, 0x779b, 0x7bde], tol=5, fam='pilule/suffixe')]
+CATALOGUE += [('WEAR', ['knewave', 'marker', 'bangers'], (576, 256, 0, 1008, 463, 80, 24, 80, 24), ATLAS, 'wearlogo')]
+
 # ---- Big Air : mots du juge (COOL / UNCOOL / STOOLIE), REPLAY ; half-pipe : panneau des juges (lettres étroites, Anton)
 CATALOGUE += [
     ('COOL', 'changa', (320, 0, 0, 768, 466, 0, 0, 40, 12), None, 'cool'),
@@ -269,7 +290,7 @@ CATALOGUE += [
     dict(text='COMMAND', font='comicrelief', r=LOAD_G, zone=(9, 168, 114, 21), texte=[0x7fff], tol=6, fam='chargement'),
     dict(text=['↑+', '↓+'], font='liberation', r=LOAD_G, zone=(46, 188, 40, 34), texte=[0x7fff], tol=6, fam='chargement/fleche'),
     dict(text=['R2', 'R1', 'L2', 'L1'], font='noto', r=LOAD_G, zone=(86, 188, 52, 34), fond=('lum', 6), fam='chargement/touche',
-         sauf=[0x1531ed63, 0x4cadbc36, 0x34c3e130]),
+         sauf=[0x1531ed63, 0x4cadbc36, 0x34c3e130, 0x4b8c79f6]),     # (4b8c79f6 : l'écran titre américain, sans touche à cette place)
     # touches placées autrement : L2 de METHOD (commence plus à gauche), R1 L1 de TWEAK (L1 à cheval sur les deux images)
     dict(text='L2', font='noto', r=LOAD_G, zone=(82, 188, 40, 34), fond=('lum', 6), fam='chargement/touche', want=0x1670966b),
     dict(text='R1', font='noto', r=LOAD_G, zone=(86, 188, 42, 34), fond=('lum', 6), fam='chargement/touche', want=0x17f454ec),
@@ -289,9 +310,9 @@ CATALOGUE += [
     dict(text='EXIT', font='archivo', r=(384, 256, 0, 880, 462, 64, 188, 56, 24), zone=(4, 4, 48, 16), texte='sat', tol=5, fam='boutons'),
     dict(text='SELECT', font='archivo', r=(448, 256, 0, 864, 462, 104, 224, 56, 24), zone=(0, 2, 56, 20), texte='sat', tol=5, fam='boutons'),
     # les mêmes, grisés (bouton non sélectionné) : le fond = les couleurs du bord de la zone, tout l'opaque est du texte
-    dict(text='RETRY', font='archivo', r=(320, 256, 0, 848, 462, 196, 232, 56, 24), zone=(4, 4, 48, 16), fond=None, tol=2, plein=True, fam='boutons/gris'),
-    dict(text='EXIT', font='archivo', r=(384, 256, 0, 880, 462, 64, 188, 56, 24), zone=(4, 4, 48, 16), fond=None, tol=2, plein=True, fam='boutons/gris'),
-    dict(text='SELECT', font='archivo', r=(448, 256, 0, 864, 462, 104, 224, 56, 24), zone=(0, 2, 56, 20), fond=None, tol=2, plein=True, fam='boutons/gris'),
+    dict(text='RETRY', font='archivo', r=(320, 256, 0, 848, 462, 196, 232, 56, 24), zone=(4, 4, 48, 16), fond=None, tol=2, plein=True, gris=True, fam='boutons/gris'),
+    dict(text='EXIT', font='archivo', r=(384, 256, 0, 880, 462, 64, 188, 56, 24), zone=(4, 4, 48, 16), fond=None, tol=2, plein=True, gris=True, fam='boutons/gris'),
+    dict(text='SELECT', font='archivo', r=(448, 256, 0, 864, 462, 104, 224, 56, 24), zone=(0, 2, 56, 20), fond=None, tol=2, plein=True, gris=True, fam='boutons/gris'),
 ]
 # fiche du parcours : étiquettes peintes dans les taches vertes (fond vert texturé : 0x200 et ses variantes) ; nom du rider
 VERTS = [0x200, 0x1c0, 0x1e0, 0x1a2, 0x120]
@@ -771,6 +792,15 @@ def harmonise(recs, polices, rapport):
             if dr > 2: d.append('remplissage ecart %d/31' % dr)
             if d: ecarts.append('%s %08x : %s' % (R['text'], R['sum'], ', '.join(d)))
             R.update(orad=orad, wg=wg, sdx=sdx, sdy=sdy, shadow=shadow, rows=R['rows_fam'])
+        # pente commune aux textes d'une même écriture (TECHNICAL MERIT ressortait en italique parmi les lignes droites
+        # du panneau des juges) : la pente de la majorité, si elle est nette (au moins 60 % des textes)
+        for sf in sorted(set(R['fam'] for R in G)):
+            T = [R for R in G if R['fam'] == sf and len(R['text']) > 1 and not R.get('segs') and R.get('box') is not None]
+            if len(T) < 3: continue
+            pm = _mode([(round(R['skew'], 2), 0) for R in T])[0]
+            if sum(abs(R['skew'] - pm) <= 0.05 for R in T) < 0.6 * len(T): continue
+            for R in T:
+                if abs(R['skew'] - pm) > 0.05: rapport.append('    pente %s %08x : %.2f>%.2f' % (R['text'], R['sum'], R['skew'], pm)); R['skew'] = pm
         aligne(G, polices, rapport)
         for R in G: R['contours'] = contain(R['C0'], R['w'], R['h'], orad + max(0, wg), sdx, sdy)
         rapport.append('famille %-10s %3d membres  police %-8s graisse %+.2f  contour %.1f  ombre (%d,%d) %s  %d groupes de couleurs  %d écarts corrigés' % (
@@ -790,7 +820,7 @@ def harmonise(recs, polices, rapport):
 # familles dessinées au gabarit commun (planches de caractères à chasse fixe) : chaque glyphe garde les proportions de sa
 # police (même facteur de largeur pour toute la planche), centré sur le centre commun des cases ; sinon chaque glyphe
 # était étiré dans la boîte d'encre du pixel du jeu (un « 1 » de 2 texels, un « b » décalé, des écarts irréguliers)
-NATUREL = {'petite', 'systeme', 'chrono', 'chrono12', 'gros', 'chiffres24', 'juges', 'bulle', 'chiffres16'}
+NATUREL = {'petite', 'systeme', 'chrono', 'chrono12', 'chronorank', 'gros', 'chiffres24', 'juges', 'bulle', 'chiffres16', 'graffiti'}
 ALIGNE = {('chrono', 16): (2, 15), ('systeme', 8): (1, 7), ('etiq8', 8): (1, 7), ('petite', 12): (1, 10)}   # (haut des capitales, ligne de base)
 # colonnes du HUD de course (correction d'affichage seule : l'exe décale les cases à l'écran, le jeu ne change pas) : les
 # valeurs des lignes SECT1-3 (cases 8 x 8 à partir de x + 28 de l'étiquette, pas 8) sont posées à x + 34, au même x que
@@ -932,6 +962,7 @@ def aligne(G, fonts, rapport):
             for ch in set(R['text'] for R in seuls):
                 mm = [R for R in seuls if R['text'] == ch]
                 xbox[ch] = xb(np.median([info[id(R)]['x0'] for R in mm]), np.median([info[id(R)]['x1'] for R in mm]))
+            kx = 1.0
             if fam in NATUREL:                                # gabarit commun : proportions de la police, centre commun
                 nat = {}
                 for R in seuls:
@@ -957,7 +988,16 @@ def aligne(G, fonts, rapport):
                 elif ch.islower():                            # minuscule : métriques de la police, jambages compris
                     (_, C, gi), (ka, kd) = pose_texte(font, ch, skew, 0, a, b, Yc, Yb, I['cap'], lo_y, hi_y)
                     s = (Yb - Yc) / I['cap']; C = aplanir(C, gi, [Yb, Yc, Yb - I['xh'] * s], _tol(Yc, Yb)); box = (a, Yc, b, Yb)
+                    if min(ka, kd) < 0.6:                     # jambage écrasé (le p de « pts » en 8 x 8 se lisait o) : la boîte
+                        y0, y1 = bornes(_arr(I['y0']), _arr(I['y1']))   # d'encre mesurée, la lettre entière
+                        if y1 - y0 >= 3: _, C, gi = pose_boite(font, ch, skew, 0, a, y0, b, y1); box = (a, y0, b, y1); ka = kd = 1.0
                     if min(ka, kd) < 0.999: notes.append('%s comprimé %.2f/%.2f' % (ch, ka, kd))
+                elif fam in NATUREL and ch in '.,':           # point, virgule d'une planche au gabarit commun : proportions de
+                    mx, my, Mx, My = etendue(font, ch, skew, 0)   # la police (un point rond, pas un trait bas), bas sur sa mesure
+                    s = (Yb - Yc) / _cap(font)[0]; w = (Mx - mx) * s * kx; hh = (My - my) * s
+                    y1 = min(Yb_max, _arr(I['y1'])) if ch == ',' else Yb; c0 = (I['x0'] + I['x1']) / 2
+                    a = max(lo_x, c0 - w / 2); b = min(hi_x, a + w)
+                    _, C, gi = pose_boite(font, ch, skew, 0, a, y1 - hh, b, y1); box = (a, y1 - hh, b, y1)
                 else:                                         # ponctuation : sa propre boîte, arrondie au texel
                     y0, y1 = bornes(_arr(I['y0']), _arr(I['y1']))
                     if y1 <= y0: y1 = y0 + 1
@@ -1101,6 +1141,9 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
         tz = canvas[zy:zy + zh, zx:zx + zw].copy(); hz = fnv(tz)
         if want is not None and hz != want: continue
         if hz in ent.get('sauf', ()): continue                   # zone d'un autre texte à cette place (écrit par une autre entrée)
+        if ent.get('gris'):                                      # bouton grisé seulement : le même bouton en couleur (SELECT violet
+            c = rgb(tz)[tz != 0]                                 # du TIME OVER) était mesuré tout entier comme texte, plaque comprise
+            if len(c) and (c.max(-1) - c.min(-1)).max() > 4: continue
         variants.setdefault(hz, (tz, dec))
     out = []
     nom = ent['text'] if isinstance(ent['text'], str) else '/'.join(ent['text'])
@@ -1295,7 +1338,7 @@ def main():
         for h, t in found.items():
             if (h, r[7], r[8]) in seen: continue
             R = mesure(fonts, text, fk, t, h, cache, fam in PLEIN)
-            if not R or R['score'] < SEUILS.get((fam, nom), 0.35 if fam == 'rank/place16' else SEUIL):   # places au pinceau : 0,38 à 0,41
+            if not R or R['score'] < SEUILS.get((fam, nom), 0.35 if fam == 'rank/place16' else 0.24 if fam == 'graffiti' else 0.30 if fam == 'wearlogo' else SEUIL):   # places au pinceau : 0,38 à 0,41
                 print('  rejeté %-14s %08x %s' % (nom, h, R and round(R['score'], 2))); continue
             seen.add((h, r[7], r[8]))
             for L in R.get('layers', [R]): L.update(text=R['text'], font=R['font'], w=r[7], h=r[8], sum=h, fam=fam, cx=r[3], cy=r[4], calque='layers' in R)
@@ -1324,11 +1367,12 @@ def lire_c(path, nouveaux, remplace):
     import re
     src = open(path, encoding='utf-8').read()
     arr = {(m.group(1), int(m.group(2))): m.group(3) for m in re.finditer(r'static const (?:unsigned )?short ([pnr])(\d+)\[\] = \{ (.*?) \};', src)}
-    out = []
+    out = []; retire = set(int(v, 16) for v in os.environ.get('HD2D_RETIRE', '').split(',') if v)
     for m in re.finditer(r'    \{ 0x([0-9a-f]{8})u, (-?\d+), (-?\d+), p(\d+), n\d+, (\d+), r\d+, (.*?) \},   /\* (.*) \*/', src):
         sm, w, h, i = int(m.group(1), 16), int(m.group(2)), int(m.group(3)), int(m.group(4))
         com = m.group(7); fm = re.search(r' \(([^()]*)\)$', com); fam = fm.group(1) if fm else ''
         if (sm, w, h) in nouveaux: continue
+        if sm in retire: continue                       # HD2D_RETIRE=empreinte,... : recettes fausses à enlever
         if fam and any(fam == f or fam.startswith(f + '/') for f in remplace): continue
         out.append(dict(sum=sm, w=w, h=h, ncont=int(m.group(5)), reste=m.group(6), com=com, p=arr[('p', i)], n=arr[('n', i)], r=arr[('r', i)]))
     cols = re.findall(r'    \{ 0x([0-9a-f]{8})u, (.*?) \},   /\* (.*) \*/', src.split('hd2d_colonnes[] = {')[1]) if 'hd2d_colonnes[] = {' in src else []
