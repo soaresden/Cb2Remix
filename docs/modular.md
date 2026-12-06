@@ -1244,8 +1244,8 @@ v104 : **La barre de boost baisse quand on chute** (`radar` / `boost`, demande d
 faudrait que la barre de boost tombe un peu »). Une chute du rider se lit dans sa structure : d'abord le vacillement
 (+0x740 compte de -30 environ jusqu'à 0, une image de jeu à la fois), puis la chute elle-même (+0x738 = 1, environ
 40 images de jeu, ~1,5 s, le rider glisse au sol), puis +0x738 revient à 0 quand il est relevé. `bmain` retire `DRAIN`
-(3) à la jauge à chaque image où +0x738 n'est pas nul : une chute coûte ~105 sur 480 (un peu plus d'un quart de barre
-au plus), la barre descend à l'écran pendant la chute ; une chute plus longue coûte un peu plus. Place : l'image SBC2
+(3) à la jauge à chaque image où +0x738 n'est pas nul : une chute coûte ~105 sur 480 (environ un cinquième de la barre
+), la barre descend à l'écran pendant la chute ; une chute plus longue coûte un peu plus. Place : l'image SBC2
 était pleine (4 mots de trop) ; la baisse tient en 7 instructions et 3 créneaux de retard du début de `bmain` sont
 remplis (instruction suivante, sans effet quand le saut va à `bout`). Paquet : seules les ops `w` des images de
 `boost` (SBC1, SBC2, FREE, VS) changent. Vérifié dans le portage (Free Style) : chute forcée (+0x740 = 2), jauge 480 →
