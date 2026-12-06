@@ -1426,3 +1426,40 @@ bas au milieu où c'est marqué Max ».
 - Vérifié dans le portage (cb2native, tous les mods sauf unlock, Free Style) : tableau (HD 16:9 et 1x), MAX au milieu
   (cadre gris puis jaune), mosaïque debout, retour par Triangle, validation ALL AROUND MAX motif 19 (hub « ALL SP »,
   planche SPECIAL ALL AROUND) et ALPINE TYPE 2 motif 14 (hub « ALP t-2 »). Non vérifié : Half-pipe, 2 joueurs, Beetle.
+
+v110 : **son du boost, sapins du secret en bleu, gommette CUSTOM, peau des costumes**
+- `radar` (boost) : le propriétaire, « trouve un autre son pour le boost, on dirait qu'on saute » (le son 3 est le
+  « pop » de la planche au départ d'un saut). Page d'écoute des sons de la banque 0 jouables en course, choix à
+  l'oreille : le son 18 (la montée « power-up » des menus du Free Style) « en l'accélérant », x2. La file de sons
+  (cmdq_add, 0x800168EC) joue toujours la banque 0 à 1486 (16 kHz) ; une entrée de genre 1 joue sur la voix 15 à la
+  hauteur de son +6, et rien d'autre dans le jeu n'utilise ce genre ni cette voix. `bfix` (exe, 13 mots à 0x80028124,
+  fin de la grotte de `rear`, résidente dans toutes les scènes) est appelée juste après cmdq_add : si le son est entré
+  (v0 = 0), l'entrée qui vient d'être ajoutée passe au genre 1, hauteur 2 x 1486. L'image du boost gagne un appel
+  (a1 chargé dans le délai du jal, cmdq_add ne le lit que plus loin) ; un nop de délai de chargement rempli dans
+  `bhist` pour tenir dans les grottes de SBC1 (au mot près).
+- `bear` (sapins) : le propriétaire ne trouvait pas les 5 sapins du secret de Bear in the Forest (« les dessiner
+  spécifiquement en BLEU ? »). Les sapins sont dans le décor des segments du parcours (12 polygones texturés sans
+  lumière par sapin, deux plans croisés) ; les 5 qui portent les lignes d'attribut 55 (255, 256, 257, 258, 351) sont
+  teintés bleu (mot couleur 0x808080 -> 0xFF5030, GsSortObject4J les dessine modulés) à chaque image, juste avant le
+  tri du décor (crochet du jal draw_scenery de FREE, 0x8005DB9C ; code dans la fonction morte FREE 0x80074F70), sur la
+  piste 2 hors démo, tant que le secret n'est pas débloqué (bit 11 de 0x80057440) et que la ligne n'est pas dans la
+  liste du rider pour cette descente : chaque sapin redevient normal dès qu'il est passé. Type et couleur des polygones
+  vérifiés avant chaque écriture. Le sapin de la ligne 255 est à l'autre bout de la ligne (le sommet 11 est le rocher
+  au panneau « ours ») : passer entre le panneau et le sapin.
+- `boardlist` (gommette) : le propriétaire, « une petite gommette jaune avec écrit Custom en style NEW, tu sais, les
+  prix ». Une planche posée (site : board.js repaint ; portage : custom.c repaint, planche de la carte comprise) garde
+  253 couleurs ; les couleurs 254 et 255 de sa palette portent la signature « CUST » (0x5543, 0x5453 ; aucune des 21
+  palettes d'origine ne l'a : leur couleur 255 vaut 0x0421, PAL, US et Remix). À l'entrée de la mosaïque, blist relit
+  ces deux mots dans la mémoire vidéo (StoreImage 1022..1023 x 491..511, DrawSync) et dessine une étoile jaune
+  « CUSTOM » (dessinée par le code : lettres 3x5 et 5x7, étoile suréchantillonnée ; 36x16 et 56x26 en 4 bits, chargées
+  en 640,448, zone gardée et rendue à la sortie) en bas de chaque place perso (-6°) et de la grande planche du curseur
+  (-8°). Code 1 295 mots (1 130 avant). Les disques déjà patchés avec des planches posées sans signature n'ont pas de
+  gommette : les refaire depuis le site.
+- Site (éditeur de costumes) : avec keepSkin, la tête du modèle de course (visage, cheveux, cou, casque : la partie au
+  sommet le plus haut) n'est plus recolorée, et la peau claire est gardée même très saturée (règle s <= 0,8 ou l >= 0,8) : le Camouflage d'Irin
+  lui faisait un visage et des cheveux verts (cb2.js headMap, app.js recolor ; même règle dans le portage).
+- Vérifié : JS = Python (jsmods / pymd5) ; boost dans le portage et Beetle PSX (Boarder Cross et Free Style : entrée de
+  genre 1, son 18, hauteur 2972 dans la file ; son 18 x2 retrouvé dans l'audio, corrélation 0,96 à 0,998) ; premier
+  sapin bleu dans Beetle, les 5 dans le portage ; gommette
+  dans le portage (cb2slot, planche de la carte, x4 16:9 et 4:3) et Beetle PSX, sans planche perso écran inchangé.
+  Non vérifié : Remix US (ni `bear` ni `boardlist` n'y sont portés), 2 joueurs.

@@ -58,7 +58,13 @@ MAX, COST, BONUS, LAND, TRAILF = 480, 4, 25, 10, 10
 # (+10 flips, +12 spins), halved for each time the same trick (+28: its place k in the rider's trick table) is among the
 # last 4 tricks landed (HISTW: 4 bytes, k + 1, newest in the low byte); nothing from the card after a fall.
 HISTW = 0x801F3FF4                          # free word (0x801F2000..0x801F3FFC: free in every scene), shared in VS
-CMDQ_ADD, SND_BOOST = 0x800168EC, 3         # v105: the game's sound queue; 3 = the board's pop of a jump (« un petit son de boost »)
+CMDQ_ADD, SND_BOOST = 0x800168EC, 18        # v105: the game's sound queue; v110: 18 (was 3, the board's pop of a jump; the owner:
+# « on dirait qu'on saute »), the rising power-up of the Free Style menus, played twice as fast (owner's choice by ear).
+# `bfix` (exe, end of rear's dead-function cave, resident in every scene), called right after cmdq_add: if the sound was
+# queued (v0 = 0), its entry becomes kind 1 (bank 0 sound on voice 15 at the entry's own pitch, +6; nothing else in the
+# game uses kind 1 / voice 15), pitch 2 x 1486 (16 kHz)
+CMDQ, CMDQ_TAIL, BOOST_PITCH = 0x80058F88, 0x8005AAEC, 2 * 1486
+BFIX, BFIX_END = 0x80028124, 0x8002815C          # after rear's code (rear.CAVE .. 0x80028120), before max's ovh
 DRAIN = 3                                  # v104: meter lost per frame on the ground after a fall (~ 1/4 of the bar)
 NH, ZMIN = 8, 60
 TRAIL_ENT, BAR_ENT = 12, 4
@@ -241,7 +247,8 @@ def main_code(tables, P=None):
           'bg3:', 'andi t5, t2, 2', 'beqz t5, bhist', 'nop', 'bnez t1, bhist', 'nop',
           f'lw t4, {V(METER)}', 'nop', 'blez t4, bhist', 'nop', f'addiu t4, t4, -{COST}', 'bgez t4, bb1', 'nop', 'move t4, zero',
           'bb1:', f'sw t4, {V(METER)}', f'lw t5, {V(BFR)}', 'nop', 'bnez t5, bb2', f'addiu a0, zero, {SND_BOOST}',
-          f'lbu a1, {HUMAN}(s0)', f'jal {CMDQ_ADD:#x}', 'nop',      # v105: a boost that starts (none in the last TRAILF frames)
+          f'jal {CMDQ_ADD:#x}', f'lbu a1, {HUMAN}(s0)',      # v105: a boost that starts (none in the last TRAILF frames); v110: a1 in the
+          f'jal {BFIX:#x}', 'nop',                           # delay slot (cmdq_add reads it late), then bfix (pitch)
           'bb2:', f'addiu t5, zero, {TRAILF + 1}', f'sw t5, {V(BFR)}',
           # speed of this frame ~ max(|d|) + (the two others) / 4; below CAP, the velocity (racer + VEL) grows by 1/8 (v70)
           'sra t5, s5, 31', 'xor t6, s5, t5', 'subu t6, t6, t5', 'sra t5, s6, 31', 'xor t7, s6, t5', 'subu t7, t7, t5',
@@ -255,8 +262,8 @@ def main_code(tables, P=None):
     S += ['bhist:', *la('t0', VARS + HIST + 12 * (NH - 1)), *la('t1', VARS + HIST),
           'bh1:', 'lw t2, -12(t0)', 'lw t3, -8(t0)', 'lw t4, -4(t0)', 'sw t2, 0(t0)', 'sw t3, 4(t0)', 'sw t4, 8(t0)',
           'addiu t0, t0, -12', 'bne t0, t1, bh1', 'nop',
-          'lw t2, 0x2c(s0)', 'lw t3, 0x30(s0)', 'lw t4, 0x34(s0)', f'sw t2, {V(HIST)}', f'sw t3, {V(HIST + 4)}', f'sw t4, {V(HIST + 8)}',
-          f'lw t2, {V(HN)}', 'nop', f'slti at, t2, {NH}', 'beqz at, bh2', 'nop', 'addiu t2, t2, 1', f'sw t2, {V(HN)}',
+          'lw t2, 0x2c(s0)', 'lw t3, 0x30(s0)', 'lw t4, 0x34(s0)', f'sw t2, {V(HIST)}', f'sw t3, {V(HIST + 4)}', f'lw t2, {V(HN)}',
+          f'sw t4, {V(HIST + 8)}', f'slti at, t2, {NH}', 'beqz at, bh2', 'nop', 'addiu t2, t2, 1', f'sw t2, {V(HN)}',    # v110: the store in the load's delay (a word for the boost's bfix call)
           'bh2:']
     for o in (BFR, FLASH):
         S += [f'lw t2, {V(o)}', 'nop', f'blez t2, bd{o}', 'nop', 'addiu t2, t2, -1', f'sw t2, {V(o)}', f'bd{o}:']
@@ -453,7 +460,26 @@ def ops(disc):
     c2 = c2 + [(SAVE_SITE, 0x10000004)]
     out += [['w', '/SBC2.BIN', a - OVL, w2(a), x] for a, x in c2 + [(SBC2_SITE, J(3, l2['btr'])),
                                                                       (EXIT_SITE, J(2, l2['rtr'])), (EXIT_SITE + 4, 0x00408021)]]
-    return out + free_ops(disc) + exit_ops(disc) + vs_ops(disc)
+    return out + free_ops(disc) + exit_ops(disc) + vs_ops(disc) + bfix_ops(disc)
+
+
+def bfix_code():
+    """v110: the entry cmdq_add just queued (v0 = 0) becomes kind 1 at BOOST_PITCH; leaf, t5..t7"""
+    assert H(CMDQ) == H(CMDQ_TAIL)
+    S = ['bfix:', 'bnez v0, bf9', f'lui t6, {H(CMDQ)}', f'lw t5, {L(CMDQ_TAIL)}(t6)', 'addiu t7, zero, 1', 'addiu t5, t5, -1',
+         'andi t5, t5, 15', 'sll t5, t5, 3', 'addu t5, t5, t6', f'sw t7, {L(CMDQ)}(t5)', f'addiu t7, zero, {BOOST_PITCH}',
+         f'sh t7, {L(CMDQ) + 6}(t5)', 'bf9:', 'jr ra', 'nop']
+    c, l = asm(S, BFIX)
+    import rear
+    rc, _ = rear.code()
+    assert max(a for a, _ in rc if a < rear.CAVE_END) < BFIX and c[-1][0] < BFIX_END == rear.CAVE_END
+    return c
+
+
+def bfix_ops(disc):
+    exe = disc.read_file('/SCES_009.92')
+    w = lambda a: struct.unpack_from('<I', exe, a - 0x8000F800)[0]
+    return [['w', '/SCES_009.92', a - 0x8000F800, w(a), x] for a, x in bfix_code()]
 
 
 def free_ops(disc):

@@ -91,6 +91,18 @@
     }
     return pm;
   }
+  // texel -> 1 if the model's head uses it (the part with the highest vertex, y pointing down: face, hair, neck, helmet);
+  // kept by a recipe's keepSkin (app.js recolor), like the PC port (custom.c)
+  function headMap(prims) {
+    const head = new Uint8Array(TW * TH); let obj = -1, top = 0;
+    for (const t of prims) { if (!t.tex || (t.tp & 0xf) !== 9) continue; for (let v = 0; v < t.nv; v++) if (obj < 0 || t.v[v][1] < top) { obj = t.obj; top = t.v[v][1]; } }
+    for (const t of prims) {
+      if (!t.tex || (t.tp & 0xf) !== 9 || t.obj !== obj) continue;
+      const tris = [[t.uv[0], t.uv[1], t.uv[2]]]; if (t.nv === 4) tris.push([t.uv[1], t.uv[3], t.uv[2]]);
+      for (const tr of tris) rasterUV(tr, (x, y) => { if (x >= 0 && x < TW && y >= 0 && y < TH) head[y * TW + x] = 1; });
+    }
+    return head;
+  }
   function rasterUV(tr, put) { // texel centres inside the triangle, or within 0.6 texel of an edge
     const xs = tr.map((p) => p[0]), ys = tr.map((p) => p[1]);
     const x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, y0 = Math.min(...ys) - 1, y1 = Math.max(...ys) + 1;
@@ -164,6 +176,6 @@
     for (let y = 0; y < 256; y++) e.set(fbdBytes.subarray(imgF + y * 64, imgF + (y + 1) * 64), imgE + y * 384);
     return e;
   }
-  const api = { RIDERS, TW, TH, readPMD, crewModel, readFBD, writeFBD, palMap, toRGBA, fromRGBA, patchEnemy, c2rgb };
+  const api = { RIDERS, TW, TH, readPMD, crewModel, readFBD, writeFBD, palMap, headMap, toRGBA, fromRGBA, patchEnemy, c2rgb };
   if (typeof module !== 'undefined') module.exports = api; else root.CB2 = api;
 })(this);

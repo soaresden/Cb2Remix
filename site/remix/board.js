@@ -153,8 +153,12 @@
   // second word = offset of the first TIM in words), then 42 TIMs: 3 small ones, the 21 designs (8 bpp 128 x 64, CLUT
   // 256), then 9 pairs of 4-bpp faces (128 x 32, CLUT 16: top then bottom) that copy designs 1-3 of each style
   // (pair = style * 3 + design). The board's outline is the original's own: its colour-0 texels (transparent) stay
-  // transparent, every other texel takes the new picture, in its exact colours when they fit (255, or 15 for a small
+  // transparent, every other texel takes the new picture, in its exact colours when they fit (253, or 15 for a small
   // face), else the nearest of a median-cut + k-means palette. Colour 0x0000 being transparent, black is written 0x0400.
+  // A design's 256-colour palette ends with the signature 'CUST' (colours 254-255: 0x5543, 0x5453, never used by a
+  // texel; no original palette has it, colour 255 is 0x0421 in all of them): it goes with the palette into the menus'
+  // video memory (placeMenu), where the BOARD screen (remix/boardlist.py, v110) reads it to stick its yellow CUSTOM
+  // sticker on the places that hold one of our boards. The PC port (port/src/custom.c, repaint) writes it too.
   function tims(dat) {
     const dv = new DataView(dat.buffer, dat.byteOffset, dat.length), out = [];
     let o = dv.getUint32(4, true) * 4;
@@ -166,6 +170,7 @@
     }
     return out;
   }
+  const SIG = 0x54535543;   // 'CUST' (little-endian), colours 254-255 of a laid design's palette (remix/boardlist.py SIG)
   const c15 = (r, g, b) => (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10) || 0x0400;
   // a palette of at most n colours for these pixels ([r, g, b]), then the index of each
   function indexed(px, n) {
@@ -179,11 +184,12 @@
   // one image of BOARD.DAT (t: from tims) repainted with rows y0.. of rgba, keeping its transparent texels
   function repaint(dat, t, rgba, y0) {
     const dv = new DataView(dat.buffer, dat.byteOffset, dat.length), at = (x, y) => t.bpp === 8 ? dat[t.at + y * t.w + x] : (dat[t.at + ((y * t.w + x) >> 1)] >> ((x & 1) * 4)) & 15;
-    const hole = (x, y) => dv.getUint16(t.clut.at + at(x, y) * 2, true) === 0, n = t.clut.n - 1;
+    const sig = t.clut.n === 256, n = t.clut.n - (sig ? 3 : 1), hole = (x, y) => dv.getUint16(t.clut.at + at(x, y) * 2, true) === 0;
     const where = [], px = [];
     for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) if (!hole(x, y)) { const i = ((y0 + y) * W + x) * 4; where.push([x, y]); px.push([rgba[i], rgba[i + 1], rgba[i + 2]]); }
     const { pal, idx } = indexed(px, n);   // index 0 = transparent, the colours from 1
     for (let k = 0; k <= n; k++) dv.setUint16(t.clut.at + k * 2, k === 0 ? 0 : pal[k - 1] || 0x0400, true);
+    if (sig) { dv.setUint16(t.clut.at + 254 * 2, SIG & 0xffff, true); dv.setUint16(t.clut.at + 255 * 2, SIG >>> 16, true); }   // 'CUST'
     if (t.bpp === 8) { for (let i = 0; i < t.w * t.h; i++) dat[t.at + i] = 0; where.forEach(([x, y], j) => (dat[t.at + y * t.w + x] = idx[j] + 1)); }
     else { for (let i = 0; i < t.w * t.h / 2; i++) dat[t.at + i] = 0; where.forEach(([x, y], j) => (dat[t.at + ((y * t.w + x) >> 1)] |= (idx[j] + 1) << ((x & 1) * 4))); }
   }
@@ -213,6 +219,6 @@
   }
   const SLOTS = 21;
   const slotName = (s) => (s < 18 ? STYLES[(s / 6) | 0] + ' ' + ((s % 6) + 1) : 'SPECIAL ' + STYLES[s - 18]);
-  const api = { originals, editorDesigns, placeBoards, placeMenu, SLOTS, slotName, W, H, NAME, NAMES, STYLES, newCard, cardOK, cardFrom, readFile, writeFile, decode, encode, header, ownHeader, checksum, quant };
+  const api = { originals, editorDesigns, placeBoards, placeMenu, SIG, SLOTS, slotName, W, H, NAME, NAMES, STYLES, newCard, cardOK, cardFrom, readFile, writeFile, decode, encode, header, ownHeader, checksum, quant };
   if (typeof module !== 'undefined') module.exports = api; else root.Board = api;
 })(this);

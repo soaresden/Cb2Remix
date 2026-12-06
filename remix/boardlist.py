@@ -33,6 +33,12 @@
 #    face du dessous, lignes 32..63 de l'image, retournée). Le curseur part du motif actuel ; la planche du curseur est
 #    plus grande et pleine lumière. Haut / Bas changent de ligne, Gauche / Droite de colonne (en boucle), X valide la
 #    planche et le motif, Triangle / Rond revient au tableau.
+#    Gommettes CUSTOM (v110) : chaque place qui porte une de nos planches (posée par le site ou par le portage) a une
+#    petite gommette jaune « CUSTOM » en étoile, comme une étiquette de prix « NEW », collée de biais (-6 degrés) sur le
+#    bas de la planche ; la planche du curseur en grand en a une plus grande (-8 degrés) si elle est perso. Les places
+#    perso sont reconnues à la signature « CUST » des couleurs 254-255 de leur palette (voir SIG plus bas), lue en
+#    mémoire vidéo à l'entrée ; les deux images (dessinées ici, aucune donnée du jeu ni police) sont posées en mémoire
+#    vidéo le temps de l'écran.
 # - Un son par mouvement : 1 Haut / Bas, 2 colonne, 3 design, 4 X (valider), 5 Triangle / Rond (retour), ceux du jeu.
 #
 # Verrous : SPECIAL seulement si le bit du style est mis dans 0x80057442 ou si le mod special est en place (son mot
@@ -56,8 +62,11 @@
 # reçoit le code, en évitant les mots qu'écrivent max et special (l'écran REMIX les remet à l'origine). Le code est
 # posé automatiquement dans les trous (un `j` relie deux morceaux, jamais entre un saut et son créneau).
 # Mémoire : rien hors du cadre de pile de blist (0xB0 octets) et des fonctions mortes ; aucune zone libre utilisée.
+# Gommettes (v110) : deux trous des fonctions mortes réservés (RESERVED : images, zone de mémoire vidéo gardée, signatures
+# lues) ; mémoire vidéo RTEX (vide dans MAIN_SEL.FBD) gardée à l'entrée et rendue à la sortie.
 # Primitives (TILE 16 octets, POLY_FT4 40) dans le tampon du jeu (0x80058E0C), entrée 10 de l'OT courante : au plus
-# 12 cases x 6 TILE + 8 (cadres) en tableau, 22 POLY_FT4 en mosaïque, moins que le modèle 3D du rider du hub.
+# 12 cases x 6 TILE + 8 (cadres) en tableau, 22 POLY_FT4 en mosaïque (+ 22 gommettes au plus), moins que le modèle 3D du
+# rider du hub.
 # Image : fond func_8005C2AC(ots, p, 12), titre func_8006ED18(ots, p, 16, 24, 10), badge 1P / 2P func_8005CEF8 en
 # 2 joueurs, textes func_8005E784 (police 1), fin d'image func_8005BFD0. Manette : 0x8007D186 appuis, 0x8007D182
 # répétition (Haut / Bas) ; en 2 joueurs l'écran du joueur 2 recopie sa manette sur celle du joueur 1 (comme le jeu).
@@ -122,15 +131,105 @@ LOT, LI, LY, LK, TT, SEL = 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C
 CUR, COL, PH, DI, DN, DB = 0x60, 0x64, 0x68, 0x6C, 0x70, 0x74   # K, DN, DB : plus utilisés depuis v109
 DG, RA2, CXS, PT = 0x78, 0x7C, 0x80, 0x84
 SAVE = 0x88                     # s0..s7, fp, ra
+CMK = DB                        # gommettes (v110) : masque des places perso (bit d = place d), puis v0 à la sortie
+# ---- gommettes CUSTOM (v110, demande du propriétaire : « une petite gommette jaune avec écrit Custom en style NEW,
+# tu sais, les prix »). Une planche perso posée sur une place (site : board.js placeBoards / placeMenu ; portage :
+# custom.c, PNG cb2slot et planche de la carte) n'a que 253 couleurs : ses couleurs 254 et 255 portent la signature
+# « CUST » (0x5543, 0x5453), copiée avec la palette dans MAIN_SEL.FBD, donc en mémoire vidéo en (768 + 254, 491 + d).
+# Aucune des 21 palettes d'origine ne l'a (couleur 255 = 0x0421 partout, PAL et US). À l'entrée de blist : StoreImage
+# des 21 paires (1022, 491, 2, 21) -> SIGBUF, bit d du masque CMK si le mot vaut SIG ; la zone de mémoire vidéo des
+# gommettes (RTEX, vide dans MAIN_SEL.FBD PAL / US / Remix et à l'écran BOARD) est gardée dans SAVEBUF, reçoit les
+# images (TEXBUF), et est rendue à la sortie (out). Les deux tampons sont dans des trous des fonctions mortes, réservés
+# (RESERVED : le code n'y est pas posé).
+SIG = 0x54535543                # couleurs 254 (« CU ») et 255 (« ST ») de la palette d'une planche posée
+RSIG = (1022, 491, 2, 21)       # mémoire vidéo : couleurs 254-255 des 21 palettes de la mosaïque
+RTEX = (640, 448, 16, 43)       # mémoire vidéo : gommettes (4 bits) : grande (56 x 26, lignes 0-25), petite (36 x 16,
+                                # lignes 26-41), palette de 16 couleurs (ligne 42)
+BIGW, BIGH, SMW, SMH = 56, 26, 36, 16
+SAVEBUF = 0x8006CAB0            # zone RTEX d'avant (16 x 43 mots de 16 bits = 1376 octets), puis SIGBUF
+SIGBUF = SAVEBUF + 2 * RTEX[2] * RTEX[3]   # 21 mots
+TEXBUF = 0x8006D61C             # images des gommettes (1376 octets)
+RESERVED = ((0x8006CAB0, 0x8006D38C), (0x8006D61C, 0x8006DBB8))
+TPAGE = RTEX[0] // 64 | (RTEX[1] // 256) << 4   # page 4 bits (640, 256)
+STCLUT = (RTEX[1] + 42) << 6 | RTEX[0] >> 4     # palette (640, 490)
+STV = RTEX[1] - 256             # v de la ligne 0 de RTEX dans la page
+TILT_S, TILT_B = -6, -8         # inclinaison des gommettes (degrés ; < 0 : le bout droit plus haut)
+SDX, SDY = 4, 17                # petite gommette : par rapport au centre de la planche de la mosaïque (bas de la planche)
+BDX, BDY = 8, 58                # grande : par rapport au centre de la planche du curseur en grand
+# couleurs (r, g, b) : 0 transparent, contour brun, (2 inutilisé), jaune, jaune clair (reflet), rouge, rouge sombre
+STPAL = [(0, 0, 0), (72, 36, 0), (232, 120, 0), (255, 214, 0), (255, 240, 120), (200, 16, 16), (104, 0, 0)]
+# lettres dessinées ici (pas de police) : 3 x 5 (M : 5 x 5) pour la petite, 5 x 7 grasses (T : 6, M : 7) pour la grande
+GL_S = {'C': ['###', '#..', '#..', '#..', '###'], 'U': ['#.#', '#.#', '#.#', '#.#', '###'],
+        'S': ['###', '#..', '###', '..#', '###'], 'T': ['###', '.#.', '.#.', '.#.', '.#.'],
+        'O': ['###', '#.#', '#.#', '#.#', '###'], 'M': ['#...#', '##.##', '#.#.#', '#...#', '#...#']}
+GL_B = {'C': ['.####', '##...', '##...', '##...', '##...', '##...', '.####'], 'U': ['##.##'] * 6 + ['.###.'],
+        'S': ['.####', '##...', '##...', '.###.', '...##', '...##', '####.'], 'T': ['######'] + ['..##..'] * 6,
+        'O': ['.###.'] + ['##.##'] * 5 + ['.###.'],
+        'M': ['##...##', '###.###', '##.#.##', '##.#.##', '##...##', '##...##', '##...##']}
 
 
 def H(a): return ((a + 0x8000) >> 16) & 0xffff
 def L(a): return a - (((a + 0x8000) >> 16) << 16)
 
 
+def starburst(w, h, n, depth):
+    """gommette : étoile à n pointes dans l'ellipse w x h (jaune 3), contour brun (1), reflet en haut (4) ; chaque
+    texel est plein si au moins 8 de ses 16 points (4 x 4) sont dedans (calcul entier en sortie : rien d'aléatoire)"""
+    px = [[0] * w for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            k = 0
+            for sy in range(4):
+                for sx in range(4):
+                    nx = (x + (sx + 0.5) / 4 - w / 2) / (w / 2); ny = (y + (sy + 0.5) / 4 - h / 2) / (h / 2)
+                    t = (math.atan2(ny * h / w, nx) * n / (2 * math.pi) + 0.5) % 1.0
+                    k += math.hypot(nx, ny) <= 1 - depth * (1 - abs(2 * t - 1))
+            px[y][x] = 3 if k >= 8 else 0
+    edge = [[px[y][x] == 3 and any(not (0 <= x + dx < w and 0 <= y + dy < h) or px[y + dy][x + dx] == 0
+                                   for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))) for x in range(w)] for y in range(h)]
+    for y in range(h):
+        for x in range(w):
+            if edge[y][x]: px[y][x] = 1
+    for y in range(1, int(h * 0.32) + 1):
+        for x in range(w):
+            if px[y][x] == 3 and px[y - 1][x] == 1: px[y][x] = 4
+    return px
+
+
+def letters(px, gl, y0, shadow=False):
+    """CUSTOM en rouge (5), centré, haut des lettres en y0 ; ombre rouge sombre (6) en bas à droite"""
+    wd = sum(len(gl[c][0]) for c in 'CUSTOM') + 5; x0 = (len(px[0]) - wd) // 2
+    for d, col in ((1, 6), (0, 5)) if shadow else ((0, 5),):
+        x = x0
+        for c in 'CUSTOM':
+            for gy, row in enumerate(gl[c]):
+                for gx, ch in enumerate(row):
+                    y1, x1 = y0 + gy + d, x + gx + d
+                    if ch == '#' and (d == 0 or px[y1][x1] in (3, 4)): px[y1][x1] = col
+            x += len(gl[c][0]) + 1
+    return px
+
+
+def stickers():
+    """image de la zone RTEX (16 x 43 mots, texels de 4 bits) : grande gommette (0, 0), petite (0, 26), palette (ligne 42)"""
+    big = letters(starburst(BIGW, BIGH, 16, 0.2), GL_B, 9, True)
+    small = letters(starburst(SMW, SMH, 14, 0.2), GL_S, 5)
+    W, H = RTEX[2] * 4, RTEX[3]
+    t = [[0] * W for _ in range(H)]
+    for y in range(BIGH): t[y][:BIGW] = big[y]
+    for y in range(SMH): t[BIGH + y][:SMW] = small[y]
+    out = bytearray()
+    for y in range(H - 1): out += bytes(t[y][x] | t[y][x + 1] << 4 for x in range(0, W, 2))
+    for r, g, b in STPAL + [(0, 0, 0)] * (16 - len(STPAL)): out += struct.pack('<H', r >> 3 | (g >> 3) << 5 | (b >> 3) << 10)
+    assert len(out) == 2 * RTEX[2] * RTEX[3] and STPAL[0] == (0, 0, 0) and all(STPAL[1:])
+    return bytes(out)
+
+
 def data():
-    """chaînes ASCII (0 final), table COS (33 octets : 64 cos(2 pi k / 128))"""
+    """chaînes ASCII (0 final), table COS (33 octets : 64 cos(2 pi k / 128)), rectangles des gommettes"""
     b = bytearray(); lab = {}
+    for k, r in (('rsig', RSIG), ('rtex', RTEX)):
+        lab[k] = DATA + len(b); b += struct.pack('<4h', *r)
     for k, s in STRS:
         lab[k] = DATA + len(b); b += s + b'\0'
         b += bytes(-len(b) % 4)
@@ -184,6 +283,21 @@ def statp(g):
             'addu t1, t1, t2', 'lui t5, 0x8008', 'addiu t5, t5, -12208', 'addu t5, t5, t1']
 
 
+def sticker(name, w, h, v0, deg):
+    """feuille : POLY_FT4 de la gommette w x h (lignes v0.. de la page TPAGE, u 0..w), centre (a1, a2), tournée de deg
+    degrés (sommets calculés ici, entiers) ; texels bruts (0x808080), palette STCLUT"""
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    S = [f'{name}:', 'lui t0, 0x2C80', 'ori t0, t0, 0x8080', 'sw t0, 4(s7)']
+    for k, (x, y) in enumerate(((-w / 2, -h / 2), (w / 2, -h / 2), (-w / 2, h / 2), (w / 2, h / 2))):
+        dx, dy = round(x * c - y * s), round(x * s + y * c)
+        S += [f'addiu t1, a2, {dy - 120}', 'sll t1, t1, 16', f'addiu t2, a1, {dx - 160}', 'andi t2, t2, 0xFFFF', 'or t1, t1, t2',
+              f'sw t1, {8 + 8 * k}(s7)']
+    assert v0 + h < 256 and w < 256
+    for k, wd in enumerate((v0 << 8 | STCLUT << 16, w | v0 << 8 | TPAGE << 16, (v0 + h) << 8, w | (v0 + h) << 8)):
+        S += [f'lui t1, {wd >> 16:#x}', f'ori t1, t1, {wd & 0xffff:#x}', f'sw t1, {12 + 8 * k}(s7)']
+    return S + ['j link', 'lui t8, 0x0900']
+
+
 _n = [0]
 
 
@@ -217,6 +331,18 @@ def source(lab):
           'e8:', 'lh t3, 0(s4)', 'addiu t1, zero, 23', 'andi a0, t3, 3', 'bne t8, t1, e9', 'addiu a0, a0, 1', 'move a0, zero',
           'e9:', f'lw t1, {FLB}(sp)', 'nop', 'beqz t1, e10', 'nop', 'lw t1, 0(t1)', 'nop', 'beqz t1, e10', 'nop', 'addiu a0, zero, 5',
           'e10:', 'jal mkrows', 'sw a0, 0x10(sp)', 'jal findk', 'lw a0, 0x10(sp)',
+          # gommettes (v110) : signatures des 21 palettes -> SIGBUF ; zone RTEX gardée dans SAVEBUF ; images posées
+          f'lui a0, {H(lab["rsig"])}', f'addiu a0, a0, {L(lab["rsig"])}', f'lui a1, {H(SIGBUF)}', 'jal 0x80029BE0',
+          f'addiu a1, a1, {L(SIGBUF)}',
+          f'lui a0, {H(lab["rtex"])}', f'addiu a0, a0, {L(lab["rtex"])}', f'lui a1, {H(SAVEBUF)}', 'jal 0x80029BE0',
+          f'addiu a1, a1, {L(SAVEBUF)}',
+          f'lui a0, {H(lab["rtex"])}', f'addiu a0, a0, {L(lab["rtex"])}', f'lui a1, {H(TEXBUF)}', 'jal 0x80029B7C',
+          f'addiu a1, a1, {L(TEXBUF)}',
+          'jal 0x800298B8', 'move a0, zero',                                    # DrawSync(0) : SIGBUF est lu
+          f'lui t0, {H(SIGBUF)}', f'addiu t0, t0, {L(SIGBUF)}', f'lui t2, {SIG >> 16:#x}', f'ori t2, t2, {SIG & 0xffff:#x}',
+          'move t3, zero', 'move t4, zero',
+          'cm1:', 'lw t1, 0(t0)', 'addiu t0, t0, 4', 'bne t1, t2, cm2', 'addiu t5, zero, 1', 'sllv t5, t5, t4', 'or t3, t3, t5',
+          'cm2:', 'addiu t4, t4, 1', 'slti t1, t4, 21', 'bnez t1, cm1', 'nop', f'sw t3, {CMK}(sp)',
           # étape 1 (tableau) ; RO = 1 sans planche perso (sa ligne n'est pas dessinée)
           f'sw zero, {PH}(sp)', f'lw t1, {CST}(sp)', 'nop', 'slti t1, t1, 0', 'j frame', f'sw t1, {RO}(sp)']
     # ---- genres permis dans la colonne s6 -> octets ROWS, s3 = nombre
@@ -261,6 +387,8 @@ def source(lab):
           'addiu t5, t4, 491', 'sll t5, t5, 6', 'ori t5, t5, 48', 'sh t5, 0xE(s7)',
           'andi t5, t4, 2', 'addiu t5, t5, 0x8C', 'slti t6, t4, 16', 'bnez t6, q4', 'nop', 'addiu t5, t5, 0x10',
           'q4:', 'sh t5, 0x16(s7)', 'j link', 'lui t8, 0x0900']
+    # gommettes (v110) : POLY_FT4 inclinée, centre (a1, a2) ; stks petite (mosaïque), stkb grande (planche du curseur)
+    S += sticker('stks', SMW, SMH, STV + BIGH, TILT_S) + sticker('stkb', BIGW, BIGH, STV, TILT_B)
     S += ['link:', f'lw t1, {LOT}(sp)', 'lui t6, 0xFF', 'ori t6, t6, 0xFFFF', 'lw t5, 0(t1)', 'nop', 'and t7, t5, t6', 'or t7, t7, t8',
           'sw t7, 0(s7)', 'lui t2, 0xFF00', 'and t5, t5, t2', 'and t7, s7, t6', 'or t5, t5, t7', 'sw t5, 0(t1)',
           'srl t2, t8, 22', 'addiu t2, t2, 4', 'jr ra', 'addu s7, s7, t2']
@@ -350,7 +478,18 @@ def source(lab):
           'j pad', 'nop']
     # ==== étape 2 : la mosaïque des 21 places (planches debout), ligne = style, colonne = design (7e : SPECIAL), puis la
     # planche du curseur (DI) en grand à droite
-    S += ['dsg:', f'sw zero, {LI}(sp)',
+    # gommettes CUSTOM d'abord (v110) : posées en tête de l'entrée 10 avant les planches, elles sont dessinées après
+    # elles, donc par-dessus ; la grande si la planche du curseur est perso, puis une petite par place perso
+    S += ['dsg:', f'lw t9, {DI}(sp)', f'lw t1, {CMK}(sp)', 'nop', 'srlv t1, t1, t9', 'andi t1, t1, 1', 'beqz t1, ds1', 'nop',
+          f'addiu a1, zero, {PVX + BDX}', 'jal stkb', f'addiu a2, zero, {PVY + BDY}',
+          'ds1:', f'sw zero, {LI}(sp)',
+          'ds2:', f'lw t9, {LI}(sp)', f'lw t1, {CMK}(sp)', 'slti t2, t9, 21', 'beqz t2, dsg0', 'srlv t1, t1, t9',
+          'andi t1, t1, 1', 'beqz t1, ds3', 'nop', 'jal rc', 'move a0, t9',
+          f'addiu t1, zero, {GXP}', 'mult t4, t1', 'mflo a1', f'addiu a1, a1, {GX0 + SDX}', 'slti t1, t4, 6', 'bnez t1, ds4',
+          f'addiu t1, zero, {GYP}', f'addiu a1, a1, {GAP}',
+          'ds4:', 'mult t3, t1', 'mflo a2', 'jal stks', f'addiu a2, a2, {GY0 + SDY}',
+          'ds3:', f'lw t9, {LI}(sp)', 'nop', 'addiu t9, t9, 1', 'j ds2', f'sw t9, {LI}(sp)']
+    S += ['dsg0:', f'sw zero, {LI}(sp)',
           'dgl:', f'lw t9, {LI}(sp)', 'nop', 'slti t1, t9, 21', 'beqz t1, dgp', 'nop',
           'jal rc', 'move a0, t9',
           f'addiu t1, zero, {GXP}', 'mult t4, t1', 'mflo a1', f'addiu a1, a1, {GX0}', 'slti t1, t4, 6', 'bnez t1, dg1', 'nop',
@@ -414,7 +553,10 @@ def source(lab):
           'pxw:', f'lw t2, {M}(sp)', 'sh t1, 0(s4)', 'sh t2, 0(s5)', f'lw t0, {FLB}(sp)', 'xori t1, t7, 5', 'beqz t0, px9', 'sltiu t1, t1, 1', 'sw t1, 0(t0)',
           'px9:'] + sound(4) + ['j out', 'addiu v0, zero, 1',
           # ra d'abord : `jr ra` juste après `lw ra` lirait l'ancien ra (délai de chargement du R3000)
-          'out:', f'lw ra, {SAVE + 36}(sp)'] + [f'lw {r}, {SAVE + 4 * i}(sp)' for i, r in enumerate('s0 s1 s2 s3 s4 s5 s6 s7 fp'.split())] + ['jr ra', f'addiu sp, sp, {FR}']
+          # zone RTEX rendue telle qu'elle était (v110 ; v0 gardé dans CMK le temps des appels)
+          'out:', f'sw v0, {CMK}(sp)', f'lui a0, {H(lab["rtex"])}', f'addiu a0, a0, {L(lab["rtex"])}', f'lui a1, {H(SAVEBUF)}',
+          'jal 0x80029B7C', f'addiu a1, a1, {L(SAVEBUF)}', 'jal 0x800298B8', 'move a0, zero', f'lw v0, {CMK}(sp)',
+          f'lw ra, {SAVE + 36}(sp)'] + [f'lw {r}, {SAVE + 4 * i}(sp)' for i, r in enumerate('s0 s1 s2 s3 s4 s5 s6 s7 fp'.split())] + ['jr ra', f'addiu sp, sp, {FR}']
     return S
 
 
@@ -422,12 +564,13 @@ BR = {'b', 'beq', 'bne', 'beqz', 'bnez', 'blez', 'bgtz', 'bltz', 'bgez', 'j', 'j
 
 
 def ranges():
-    """trous libres de [DEAD[0], DATA) : mots consécutifs hors PROTECT"""
+    """trous libres de [DEAD[0], DATA) : mots consécutifs hors PROTECT et hors RESERVED (tampons des gommettes, v110)"""
     out = []; a = DEAD[0]
+    res = lambda x: any(r0 <= x < r1 for r0, r1 in RESERVED)
     while a < DATA:
-        if a in PROTECT: a += 4; continue
+        if a in PROTECT or res(a): a += 4; continue
         b = a
-        while b < DATA and b not in PROTECT: b += 4
+        while b < DATA and b not in PROTECT and not res(b): b += 4
         out.append((a, b)); a = b
     return out
 
@@ -462,7 +605,7 @@ def code(lab):
     out = []
     for org, ch in chunks:
         c, _ = asm(ch, org, syms); out += c
-    for a, _ in out: assert a not in PROTECT and DEAD[0] <= a < DATA, hex(a)
+    for a, _ in out: assert a not in PROTECT and DEAD[0] <= a < DATA and not any(r0 <= a < r1 for r0, r1 in RESERVED), hex(a)
     return out, syms
 
 
@@ -523,6 +666,9 @@ def ops(disc):
     assert DATA + len(db) <= DATA_END
     out = [['w', MS, a - OVL, w(a), n] for a, n in c]
     out += [['w', MS, DATA + i - OVL, w(DATA + i), struct.unpack_from('<I', db, i)[0]] for i in range(0, len(db), 4)]
+    tx = stickers()       # images des gommettes (v110), dans leur trou réservé
+    assert TEXBUF + len(tx) <= RESERVED[1][1] and SIGBUF + 84 <= RESERVED[0][1]
+    out += [['w', MS, TEXBUF + i - OVL, w(TEXBUF + i), struct.unpack_from('<I', tx, i)[0]] for i in range(0, len(tx), 4)]
     out.append(['w', MS, CALL1 - OVL, CALL1_ORIG, (3 << 26) | ((l['blist'] >> 2) & 0x3ffffff)])
     out.append(['w', MS, CALL2 - OVL, CALL2_ORIG, 0x24020001])
     return out + options_ops(disc)

@@ -90,7 +90,7 @@
   async function getModel(path) {
     if (!S.models[path]) { const crew = /^crew:/.test(path), prims = crew ? await crewModel(+path.slice(5)) : CB2.readPMD(await S.disc.readFile(path));
       // Jicchi, Nick, Kelly: their own board is in their texture (its last 64 rows): left alone, the brush goes through it
-      S.models[path] = { prims, pm: CB2.palMap(prims), lock: crew ? new Uint8Array(TW * TH).fill(1, 192 * TW) : null }; }
+      S.models[path] = { prims, pm: CB2.palMap(prims), head: CB2.headMap(prims), lock: crew ? new Uint8Array(TW * TH).fill(1, 192 * TW) : null }; }
     return S.models[path];
   }
   const free = (m, i) => m.pm[i] >= 0 && !(m.lock && m.lock[i]);   // a texel that the brush may change
@@ -329,14 +329,15 @@
     if (j.recipe && !S.disc) throw new Error(t('recipeNeedDisc'));   // a recolouring of the game's own texture
     await selectSlot(r, s);
     S.cur.meta = { name: j.name || '', author: j.author || '', ...(meta || {}) };
-    if (j.recipe) { pushHist(); recolor(S.cur.orig, S.cur.over, j.recipe); changed(); return; }
+    if (j.recipe) { pushHist(); recolor(S.cur.orig, S.cur.over, j.recipe, S.cur.r.id !== 'snow' && S.cur.m.head); changed(); return; }
     const img = await loadImg(j.png); const c = document.createElement('canvas'); c.width = TW; c.height = TH; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
     pushHist(); S.cur.over.set(x.getImageData(0, 0, TW, TH).data); changed();
   }
   // ---- recipe outfits (version 2): a colour transformation applied to the player's own texture (no game pixels stored).
   // recipe = { op: 'hue' (deg, sat, light) | 'duo' (a, b: dark / light colours) | 'mono' (contrast) | 'tri' (a, b, c),
-  //            keepSkin (default true): skin-like colours are left alone }
-  function recolor(orig, over, R) {
+  //            keepSkin (default true): skin-like colours are left alone, and the head of the model (head: CB2.headMap,
+  //            not Snowman's: his head is snow, keepWhite) }
+  function recolor(orig, over, R, head) {
     const hx = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
     const hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; let h = 0, s = 0;
       if (mx !== mn) { const d = mx - mn; s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; } return [h, s, l]; };
@@ -344,9 +345,9 @@
     const mix = (p, q, t) => p.map((v, i) => Math.round(v + (q[i] - v) * t));
     const keep = R.keepSkin !== false;
     for (let i = 0; i < orig.length; i += 4) {
-      if (orig[i + 3] === 0) continue;
+      if (orig[i + 3] === 0 || (keep && head && head[i >> 2])) continue;
       const [r, g, b] = [orig[i], orig[i + 1], orig[i + 2]], [h, s, l] = hsl(r, g, b);
-      if (keep && h >= 5 && h <= 45 && s >= 0.18 && s <= 0.8 && l >= 0.3 && l <= 0.88) continue;   // skin
+      if (keep && h >= 5 && h <= 45 && s >= 0.18 && (s <= 0.8 || l >= 0.8) && l >= 0.3 && l <= 0.88) continue;   // skin (light skin: HSL saturation up to 1)
       if (R.keepWhite && s < 0.2 && l > 0.62) continue;                                                // snow (Snowman's body)
       let c;
       if (R.op === 'hue') c = rgb((h + (R.deg || 0) + 360) % 360, Math.min(1, s * (R.sat ?? 1)), Math.max(0, Math.min(1, l + (R.light || 0))));
@@ -362,7 +363,7 @@
   // a .cb2skin.json's paint layer on outfit s of rider r, without changing anything (previews of the examples)
   async function skinOver(j, r, s) {
     const sl = await getSlot(r, s), over = new Uint8ClampedArray(TW * TH * 4);
-    if (j.recipe) { if (!S.disc) return null; recolor(sl.orig, over, j.recipe); return over; }
+    if (j.recipe) { if (!S.disc) return null; recolor(sl.orig, over, j.recipe, r.id !== 'snow' && sl.m.head); return over; }
     const img = await loadImg(j.png), c = document.createElement('canvas'); c.width = TW; c.height = TH; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
     over.set(x.getImageData(0, 0, TW, TH).data); return over;
   }
