@@ -64,10 +64,11 @@ static struct { const char *n; float v; } T[] = {
     { "fmx", 0.35f },   /* brume : part maximale */
     { "emin", 80.0f }, /* sol : plus grand côté d'un triangle (unités de la caméra) */
     { "sco", 0.30f },   /* échelle modèle -> caméra au-dessous de laquelle c'est un objet (rider : ~0,17) */
+    { "wall", 0.50f },  /* paroi : composante verticale de la normale au-dessous de laquelle ce n'est plus un sol (60 degrés) */
     { "dbg", 0.0f },    /* 1 : neige repérée ; 2 : statistiques (à partir de l'image dbf) */
     { "dbf", 0.0f },
 };
-enum { GS, GA, H1, P1, H2, P2, H3, P3, H4, P4, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, FZ0, FZS, FMX, EMIN, SCO, DBG, DBF, NT };
+enum { GS, GA, H1, P1, H2, P2, H3, P3, H4, P4, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, FZ0, FZS, FMX, EMIN, SCO, WALL, DBG, DBF, NT };
 static int tuned;
 static void tune(void) {
     if (tuned) return; tuned = 1;
@@ -379,6 +380,9 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
         if (P_(DBG) == 2 && P->frames >= (u32)P_(DBF)) fprintf(stderr, "%u exclu : nv=(%.2f %.2f %.2f) emax=%.0f sc=%.3f z=%.0f %.0f %.0f\n", P->frames, nv[0], nv[1], nv[2], emax, sc, z[0], z[1], z[2]);
         return;
     }
+    /* paroi (plus raide que 60 degrés : la verticale du monde est l'axe y du modèle du décor) : roche grise prise pour de
+     * la neige à ses texels (canyons) ; ni relief ni paillettes, et pas la couleur de la neige */
+    if (fabs(f.nm[1]) < P_(WALL)) { t->info = FX_3D; return; }
     for (int c = 0; c < 3; c++) f.cs[c] = sc * nv[c];
     cross3(f.dV2, f.cs, f.c23); cross3(f.cs, f.dV1, f.c31); cross3(f.dV1, f.dV2, f.c12);
     f.det = dot3(f.dV1, f.c23);
