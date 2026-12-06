@@ -12,6 +12,7 @@
 #include "ciel.h"
 #include "fx.h"
 #include "costumes.h"
+#include "vitesse.h"
 
 static u16 vram_buf[1024 * 512];
 u16 *gpu_vram = vram_buf;
@@ -116,6 +117,14 @@ static inline void plot(const RState *s, u16 *d, u16 c, int semi) {
 }
 
 static const int dith[4][4] = { { -4, 0, -3, 1 }, { 2, -2, 3, -1 }, { -3, 1, -4, 0 }, { 3, -1, 2, -2 } };
+/* mélange de deux couleurs 15 bits (part q de b), tramé à la résolution de la cible : pas de marches dans les fondus */
+static inline u16 spray_mix(u16 a, u16 b, float q, int X, int Y) {
+    float d = (dith[Y & 3][X & 3] + 0.5f) * (1 / 8.0f) + 0.5f;
+    int ar = a & 31, ag = (a >> 5) & 31, ab = (a >> 10) & 31;
+    int r = ar + (int)(((b & 31) - ar) * q + d), g = ag + (int)((((b >> 5) & 31) - ag) * q + d), bl = ab + (int)((((b >> 10) & 31) - ab) * q + d);
+    r = r < 0 ? 0 : r > 31 ? 31 : r; g = g < 0 ? 0 : g > 31 ? 31 : g; bl = bl < 0 ? 0 : bl > 31 ? 31 : bl;
+    return (u16)(r | g << 5 | bl << 10 | (b & 0x8000));
+}
 
 /* texel (0 = transparent), lu dans la mémoire d'origine */
 static inline u16 texel(const RState *s, int u, int v) {
@@ -350,7 +359,7 @@ static u16 *hd_tile(const RState *s, int tu, int tv) {
 
 /* ---- éléments redessinés : reconnus à l'empreinte de leurs couleurs (cache par endroit de la mémoire vidéo) */
 int gpu_hd2d = 1;
-typedef struct { u32 key[3]; u32 used; u64 raw; int n, rec[4]; u16 *bg[4]; } RepE;
+typedef struct { u32 key[3]; u32 used; u64 raw; int n, rec[REP_MAX]; u16 *bg[REP_MAX]; } RepE;
 #define REP_N 2048
 static RepE rep_c[REP_N];
 static inline int rep_near(u16 a, u16 b) {
@@ -451,7 +460,7 @@ static RepE *rep_find(const RState *s, int u0, int v0, int w, int h) {
         if (r >= 0) { e->rec[0] = r; e->n = 1; }
         else {                                    /* recettes partielles : zones de cet élément (même taille) */
             const int *part; int np = hd2d_partiels(&part);
-            for (int q = 0; q < np && e->n < 4; q++) {
+            for (int q = 0; q < np && e->n < REP_MAX; q++) {
                 const Hd2dRecette *R = &hd2d_recettes[part[q]];
                 if (R->ew != w || R->eh != h) continue;
                 int x0 = R->ox < 0 ? 0 : R->ox, y0 = R->oy < 0 ? 0 : R->oy, x1 = R->ox + R->w > w ? w : R->ox + R->w, y1 = R->oy + R->h > h ? h : R->oy + R->h;
@@ -589,7 +598,10 @@ static void hd_prepass(Prim *list, int n) {
         }
         if (gpu_hd2d && hd2d_nrecettes) {
             RepE *e = rep_find(s, u0, v0, u1 - u0 + 1, v1 - v0 + 1);
-            for (int k = 0; e && k < e->n && p->nrep < 4; k++) {
+            /* quadrilatère (deux triangles) : ses coordonnées de texture vont jusqu'au bord de l'élément, un texel de plus
+             * que lui (BOO!, UNCOOL!, GOOD!... qui grossissent en apparaissant : 49 x 17 pour une case de 48 x 16) */
+            if (p->kind == 0 && (!e || !e->n) && u1 > u0 && v1 > v0) e = rep_find(s, u0, v0, u1 - u0, v1 - v0);
+            for (int k = 0; e && k < e->n && p->nrep < REP_MAX; k++) {
                 const Hd2dRecette *R = &hd2d_recettes[e->rec[k]]; const u16 *im = hd2d_image(e->rec[k], HF);
                 if (!im) continue;
                 int q = p->nrep++; p->rep[q] = im; p->rbg[q] = e->bg[k]; p->ru0[q] = (short)(u0 + R->ox); p->rv0[q] = (short)(v0 + R->oy); p->rw[q] = R->w; p->rh[q] = R->h; p->rf = HF;
@@ -652,6 +664,7 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
     int cx1 = s->cx1 * S, cy1 = s->cy1 * S, cx2 = s->cx2 * S + S - 1, cy2 = s->cy2 * S + S - 1;
     if (X1 < cx1) X1 = cx1; if (Y1 < cy1) Y1 = cy1; if (X2 > cx2) X2 = cx2; if (Y2 > cy2) Y2 = cy2;
     if (X1 > X2 || Y1 > Y2) return;
+    if (p->spray && S > 1 && fx_speed) return;          /* poudre du jeu remplacée par celle de vitesse.c */
     /* w0 = arête p1->p2, w1 = p2->p0, w2 = p0->p1 ; w(px,py) = (bx-ax)(py-ay) - (by-ay)(px-ax) */
     s64 A[3] = { -(y2 - y1) * 2 * FP, -(y0 - y2) * 2 * FP, -(y1 - y0) * 2 * FP };   /* par pixel en X */
     s64 B[3] = { (x2 - x1) * 2 * FP, (x0 - x2) * 2 * FP, (x1 - x0) * 2 * FP };      /* par pixel en Y */
@@ -739,7 +752,13 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
                     if (textured && !got) tx = texel(s, u, v);
                     u16 c; int sm;
                     if (shade_t(s, p->mat ? X : nx, p->mat ? Y : ny, r, g, b, tx, textured, raw, semi, dth, &c, &sm)) {
+                        u16 old = *d;
                         plot(s, d, c, sm);
+                        if (p->spray && S > 1) {                 /* poudre du jeu : nuage aux bords doux (ellipse, tramé) */
+                            float eu = (float)(val[ia_u] - 32) * (1 / 32.0f), ev = (float)(val[ia_u + 1] - 220) * (1 / 32.0f);
+                            float q = 1 - (eu * eu + ev * ev); q = q < 0 ? 0 : q * q;
+                            if (q < 1) { *d = spray_mix(old, *d, q, X, Y); }
+                        }
                         if (G) {
                             if (!fxi) { const float zz[3] = { p0->z, p1->z, p2->z }; const FxV *fe[3] = { &p0->fe, &p1->fe, &p2->fe }; fx_tri_begin(&ft, zz, fe, p->mat, w0, A, B, inv, S); fx_defer(&ft, t, X1, Y1, X2, Y2); fxi = 1; }
                             fx_px(G, &ft, (size_t)Y * stride + X, X - X1, Y - Y1, sm);
@@ -1321,6 +1340,30 @@ static int tri_setup(Prim *p) {
     return 1;
 }
 
+/* Poudre soulevée par la planche : le jeu pose à plat, sous la planche, un quadrilatère semi-transparent texturé de 64 x 64
+ * texels (page 384,256, texels 0..63 x 188..251), dont la texture va jusqu'aux bords : agrandi, c'est une boîte à bords
+ * nets, et le jeu ne la dessine qu'une image sur deux ou trois. En x2..x4, ses bords sont adoucis (tri_target) ; avec la
+ * sensation de vitesse, elle est cachée et sa teinte (neige blanche, terre brune) est donnée aux particules (vitesse.c).
+ * Rien ne change dans la mémoire vidéo d'origine. */
+static int spray_check(const Prim *p) {
+    if (!p->textured || !p->semi || p->st.pg_x != 384 || p->st.pg_y != 256) return 0;
+    int u0 = 255, u1 = 0, v0 = 255, v1 = 0;
+    for (int i = 0; i < 3; i++) { const Vtx *q = &p->v[i]; if (q->z > 0) return 0; if (q->u < u0) u0 = q->u; if (q->u > u1) u1 = q->u; if (q->v < v0) v0 = q->v; if (q->v > v1) v1 = q->v; }
+    if (u0 != 0 || u1 != 63 || v0 != 188 || v1 != 251) return 0;
+    if (fx_speed) {                                  /* teinte moyenne de la texture (texels opaques), vue à l'écran */
+        static int ck = -1; static float cr, cg, cb; int key = p->st.clut_x << 9 | p->st.clut_y;
+        if (key != ck) {
+            double r = 0, g = 0, b = 0; int n = 0;
+            for (int v = 188; v <= 251; v += 3) for (int u = 0; u < 64; u += 3) {
+                u16 t = texel(&p->st, u, v); if (!t) continue;
+                r += t & 31; g += (t >> 5) & 31; b += (t >> 10) & 31; n++;
+            }
+            if (n) { cr = (float)(r / n * 8.25); cg = (float)(g / n * 8.25); cb = (float)(b / n * 8.25); ck = key; }
+        }
+        vit_spray(p->minx, p->miny, p->maxx, p->maxy, cr * p->v[0].r / 128, cg * p->v[0].g / 128, cb * p->v[0].b / 128);
+    }
+    return 1;
+}
 static void tri(Vtx v0, Vtx v1, Vtx v2, int gouraud, int textured, int raw, int semi) {
     /* le matériel rejette les triangles trop grands (sur les coordonnées entières) */
     int ix1 = v0.x, ix2 = v0.x, iy1 = v0.y, iy2 = v0.y;
@@ -1335,6 +1378,7 @@ static void tri(Vtx v0, Vtx v1, Vtx v2, int gouraud, int textured, int raw, int 
     p.persp = textured && gpu_perspective && v0.z > 0 && v1.z > 0 && v2.z > 0;
     rstate(&p.st);
     p.mat = 0;
+    p.spray = gpu_scale > 1 && spray_check(&p);
     if (fx_snow && gpu_scale > 1) {                   /* effets : la neige est reconnue à ses texels et ses couleurs */
         FxPoly f = { textured, raw, semi, gouraud, pg_x, pg_y, pg_depth, clut_x, clut_y, (int)(tw_mask_x | tw_mask_y) };
         f.has3d = 1;
