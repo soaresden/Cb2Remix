@@ -88,9 +88,12 @@
     return (manGeo = { pos, uv, col });
   }
   async function getModel(path) {
-    if (!S.models[path]) { const prims = /^crew:/.test(path) ? await crewModel(+path.slice(5)) : CB2.readPMD(await S.disc.readFile(path)); S.models[path] = { prims, pm: CB2.palMap(prims) }; }
+    if (!S.models[path]) { const crew = /^crew:/.test(path), prims = crew ? await crewModel(+path.slice(5)) : CB2.readPMD(await S.disc.readFile(path));
+      // Jicchi, Nick, Kelly: their own board is in their texture (its last 64 rows): left alone, the brush goes through it
+      S.models[path] = { prims, pm: CB2.palMap(prims), lock: crew ? new Uint8Array(TW * TH).fill(1, 192 * TW) : null }; }
     return S.models[path];
   }
+  const free = (m, i) => m.pm[i] >= 0 && !(m.lock && m.lock[i]);   // a texel that the brush may change
   // Jicchi, Nick, Kelly (cb2.js: CREW): their files as the Remix's mod crew makes them, read where it put them on a Remix
   // disc with crew (S.crewLoc), computed from the CPU riders' files on the game's own disc
   const readLba = async (d, e) => { const out = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < out.length / 2048; k++) out.set(await d.user(e.lba + k), k * 2048); return out.subarray(0, e.size); };
@@ -143,6 +146,10 @@
   function redraw() {
     const c = composite(); sctx.putImageData(new ImageData(c, TW, TH), 0, 0); if (CP) sctx.drawImage(ocv, 0, 0);
     tctx.imageSmoothingEnabled = false; tctx.clearRect(0, 0, tex.width, tex.height); tctx.drawImage(small, 0, 0, tex.width, tex.height);
+    if (S.cur && S.cur.m.lock) {   // the rider's own board (Jicchi, Nick, Kelly): left alone, greyed with its label
+      const y0 = 192 * ZOOM; tctx.fillStyle = 'rgba(10,22,38,.6)'; tctx.fillRect(0, y0, tex.width, tex.height - y0);
+      tctx.font = '700 12px system-ui,sans-serif'; tctx.fillStyle = '#e8f4ff'; tctx.textAlign = 'center'; tctx.fillText('🔒 ' + t('crewBoardLock'), tex.width / 2, y0 + 32 * ZOOM + 4); tctx.textAlign = 'start';
+    }
     if ($('#uvs').checked) {
       tctx.strokeStyle = 'rgba(61,181,255,.55)'; tctx.lineWidth = 1;
       if (S.cur.m.mannequin) { tctx.font = '11px system-ui,sans-serif'; tctx.fillStyle = 'rgba(61,181,255,.9)';
@@ -173,8 +180,8 @@
   }
   function placeEnd(keep) {
     if (!CP) return;
-    if (keep) { placeDraw(); const p = octx.getImageData(0, 0, TW, TH).data, ov = S.cur.over, pm = S.cur.m.pm; pushHist();
-      for (let i = 0; i < TW * TH; i++) { const a = i * 4, al = p[a + 3]; if (al < 128 || pm[i] < 0) continue; ov[a] = p[a]; ov[a + 1] = p[a + 1]; ov[a + 2] = p[a + 2]; ov[a + 3] = 255; } }
+    if (keep) { placeDraw(); const p = octx.getImageData(0, 0, TW, TH).data, ov = S.cur.over, m = S.cur.m; pushHist();
+      for (let i = 0; i < TW * TH; i++) { const a = i * 4, al = p[a + 3]; if (al < 128 || !free(m, i)) continue; ov[a] = p[a]; ov[a + 1] = p[a + 1]; ov[a + 2] = p[a + 2]; ov[a + 3] = 255; } }
     CP = null; octx.clearRect(0, 0, TW, TH); $('#cPlace').hidden = true; $('#texwrap').classList.remove('placing'); if (keep) changed(); else redraw();
   }
   $('#cZoom').oninput = (e) => { if (CP) { CP.z = e.target.value / 100; placeDraw(); redraw(); } };
@@ -191,7 +198,7 @@
   function paintAt(x, y) {
     const sl = S.cur, sz = +$('#size').value, [r, g, b] = hex2($('#color').value), h = Math.floor((sz - 1) / 2);
     for (let yy = y - h; yy < y - h + sz; yy++) for (let xx = x - h; xx < x - h + sz; xx++) {
-      if (xx < 0 || yy < 0 || xx >= TW || yy >= TH || sl.m.pm[yy * TW + xx] < 0) continue;
+      if (xx < 0 || yy < 0 || xx >= TW || yy >= TH || !free(sl.m, yy * TW + xx)) continue;
       const i = (yy * TW + xx) * 4;
       if (S.tool === 'erase') sl.over[i + 3] = 0;
       else if (S.tool === 'tint') { const o = sl.orig, L = (0.3 * o[i] + 0.59 * o[i + 1] + 0.11 * o[i + 2]) / 160; sl.over[i] = Math.min(255, r * L); sl.over[i + 1] = Math.min(255, g * L); sl.over[i + 2] = Math.min(255, b * L); sl.over[i + 3] = 255; }
@@ -200,10 +207,10 @@
   }
   function fillAt(x, y) {
     const sl = S.cur, c = composite(), [r, g, b] = hex2($('#color').value), i0 = y * TW + x;
-    if (sl.m.pm[i0] < 0) return;
+    if (!free(sl.m, i0)) return;
     const tol = +$('#tol').value, near = (i) => Math.abs(c[i * 4] - c[i0 * 4]) + Math.abs(c[i * 4 + 1] - c[i0 * 4 + 1]) + Math.abs(c[i * 4 + 2] - c[i0 * 4 + 2]) <= tol;
     const seen = new Uint8Array(TW * TH), st = [i0], tint = $('#filltint').checked, o = sl.orig;
-    while (st.length) { const i = st.pop(); if (seen[i]) continue; seen[i] = 1; if (sl.m.pm[i] < 0 || !near(i)) continue;
+    while (st.length) { const i = st.pop(); if (seen[i]) continue; seen[i] = 1; if (!free(sl.m, i) || !near(i)) continue;
       const L = tint ? (0.3 * o[i * 4] + 0.59 * o[i * 4 + 1] + 0.11 * o[i * 4 + 2]) / 160 : 1;
       sl.over[i * 4] = Math.min(255, r * L); sl.over[i * 4 + 1] = Math.min(255, g * L); sl.over[i * 4 + 2] = Math.min(255, b * L); sl.over[i * 4 + 3] = 255;
       const X = i % TW, Y = (i / TW) | 0; if (X > 0) st.push(i - 1); if (X < TW - 1) st.push(i + 1); if (Y > 0) st.push(i - TW); if (Y < TH - 1) st.push(i + TW); }
@@ -248,13 +255,13 @@
   function changed() { S.cur.dirty = S.cur.over.some((v, i) => (i & 3) === 3 && v); S.cur.ver = (S.cur.ver || 0) + 1; redraw(); markList(); }
   // starting points (editors.js): another outfit of the same rider copied here, or a blank outfit
   async function copyFrom(r, s) {
-    const src = await getSlot(r, s), c = composite(src), o = S.cur.orig, ov = S.cur.over, pm = S.cur.m.pm; pushHist(); ov.fill(0);
-    for (let i = 0; i < TW * TH; i++) { const a = i * 4; if (pm[i] < 0 || Math.abs(c[a] - o[a]) + Math.abs(c[a + 1] - o[a + 1]) + Math.abs(c[a + 2] - o[a + 2]) < 3) continue;
+    const src = await getSlot(r, s), c = composite(src), o = S.cur.orig, ov = S.cur.over, m = S.cur.m; pushHist(); ov.fill(0);
+    for (let i = 0; i < TW * TH; i++) { const a = i * 4; if (!free(m, i) || Math.abs(c[a] - o[a]) + Math.abs(c[a + 1] - o[a + 1]) + Math.abs(c[a + 2] - o[a + 2]) < 3) continue;
       ov[a] = c[a]; ov[a + 1] = c[a + 1]; ov[a + 2] = c[a + 2]; ov[a + 3] = 255; }
     changed();
   }
   function applyOver(over) { pushHist(); S.cur.over.set(over); changed(); }   // a paint layer (the community gallery's calques)
-  function blankSlot() { pushHist(); const ov = S.cur.over, pm = S.cur.m.pm; for (let i = 0; i < TW * TH; i++) if (pm[i] >= 0) ov.set([236, 240, 245, 255], i * 4); changed(); }
+  function blankSlot() { pushHist(); const ov = S.cur.over, m = S.cur.m; for (let i = 0; i < TW * TH; i++) if (free(m, i)) ov.set([236, 240, 245, 255], i * 4); changed(); }
   $('#undo').onclick = () => { if (S.hist.length) { S.cur.over = S.hist.pop(); changed(); } };
   $('#reset').onclick = async () => { if (await dialog(t('resetTitle'), t('confirmReset'), [[t('cancel'), false], [t('reset'), true, true]])) { pushHist(); S.cur.over.fill(0); changed(); } };
   // template export / PNG import (same size as the texture, or any multiple)
@@ -382,7 +389,10 @@
     ground = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: 0x2a4062, transparent: true, opacity: 0.6 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -990; scene.add(ground);
     let drag = null, painting = false, over = false; const ray = new THREE.Raycaster();
     const pick = (e) => { if (S.view === 'menu') return null; const r = cv.getBoundingClientRect(); ray.setFromCamera({ x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 }, camera);
-      const h = mesh && ray.intersectObject(mesh)[0]; if (!h || !h.uv) return null; return [Math.min(TW - 1, Math.floor(h.uv.x * TW)), Math.min(TH - 1, Math.floor(h.uv.y * TH))]; };
+      // the first face hit that may be painted (through a locked board: what is behind it)
+      for (const h of mesh ? ray.intersectObject(mesh) : []) { if (!h.uv) continue; const x = Math.min(TW - 1, Math.floor(h.uv.x * TW)), y = Math.min(TH - 1, Math.floor(h.uv.y * TH));
+        if (S.cur && S.cur.m.lock && S.cur.m.lock[y * TW + x]) continue; return [x, y]; }
+      return null; };
     cv.oncontextmenu = (e) => e.preventDefault();
     // the rider stops while the pointer is ON him: a narrow band in the middle of the view, not the whole width
     const onRider = (e) => { const r = cv.getBoundingClientRect(), half = Math.min(0.22 * r.width, 0.16 * r.height); return Math.abs(e.clientX - r.left - r.width / 2) < half; };
