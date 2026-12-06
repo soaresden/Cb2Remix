@@ -616,12 +616,15 @@
     let baseIdx = null;   // index in origs of the game's board started from (the gallery's « base »), or null
     function load(b, copy) {   // copy: a new board from this one (its file is not replaced when saving)
       endPlace(false); hist.push(img.slice()); if (hist.length > 40) hist.shift(); baseIdx = b.origIdx != null ? b.origIdx : null;
-      img = new Uint8ClampedArray(b.rgba); $('#bStyle').value = b.style || 0; $('#bType').value = b.type || 0;
+      img = new Uint8ClampedArray(b.rgba); $('#bStyle').value = b.style || 0; $('#bType').value = b.type || 0; $('#bSlot').value = b.slot != null ? b.slot : '';
       if (b.name != null) $('#bName').value = copy && b.file ? t('bCopyOf', b.name) : b.name; src = b.file && !copy ? { file: b.file, name: b.name || '' } : null; draw();
       $('#mcInfo').textContent = t('gBoardLoaded', b.file || b.name || '');
       document.dispatchEvent(new CustomEvent('cb2:board'));
     }
-    function blank() { endPlace(false); hist.push(img.slice()); baseIdx = null; fillAll([245, 245, 245]); $('#bName').value = ''; src = null; draw(); }
+    function blank() { endPlace(false); hist.push(img.slice()); baseIdx = null; fillAll([245, 245, 245]); $('#bName').value = ''; $('#bSlot').value = ''; src = null; draw(); }
+    // the place in the game (cb2slot of the PC file, 0-20 as Board.placeBoards): its style follows
+    for (let k = 0; k < Board.SLOTS; k++) { const o = document.createElement('option'); o.value = k; o.textContent = Board.slotName(k).toUpperCase(); $('#bSlot').append(o); }
+    $('#bSlot').onchange = (e) => { if (e.target.value !== '') { const s = +e.target.value; $('#bStyle').value = s < 18 ? (s / 6) | 0 : s - 18; $('#bStyle').dispatchEvent(new Event('change')); } };
     $('#mcFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const c = new Uint8Array(await f.arrayBuffer()); if (!Board.cardOK(c)) return S.dialog('Cool Boarders 2 Remix', t('notCard'), [[t('ok'), true, true]]); setCard(c, f.name); };
     $('#mcNew').onclick = () => setCard(Board.newCard(), 'carte' + $('#bFmt').value, true);
     document.querySelectorAll('#btools .bt').forEach((b) => (b.onclick = () => { document.querySelectorAll('#btools .bt').forEach((x) => x.classList.remove('on')); b.classList.add('on'); tool = b.dataset.tool; }));
@@ -758,7 +761,8 @@
       const name = $('#bName').value.trim() || t('bNameDef'), style = Board.STYLES[+$('#bStyle').value] || Board.STYLES[0], type = 'Type-' + (+$('#bType').value + 1);
       const png = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer());
       const file = src && src.name === name && /\.png$/i.test(src.file) ? src.file : name.replace(/[^\w\- ]+/g, '_') + '.cb2board.png';   // reopened from the folder: same file
-      const r = await S.out(new Blob([pngText(png, { cb2name: name, cb2style: style, cb2type: type })], { type: 'image/png' }), file, 'customboards');
+      const kv = { cb2name: name, cb2style: style, cb2type: type }; if ($('#bSlot').value !== '') kv.cb2slot = String(+$('#bSlot').value);   // cb2slot: the port lays it on that place
+      const r = await S.out(new Blob([pngText(png, kv)], { type: 'image/png' }), file, 'customboards');
       if (r.how === 'cancel') return;
       src = { file, name };
       $('#bPCInfo').textContent = r.how === 'game' ? t('gSaved', file, 'customboards') : t('pcBoardSaved', file) + (r.err ? ' (' + r.err + ')' : '');

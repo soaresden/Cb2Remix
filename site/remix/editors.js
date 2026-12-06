@@ -498,7 +498,7 @@
         const b = mk('button'); b.type = 'button'; b.title = t('bSlotPut', Board.slotName(slot));
         const px = mine ? mine.rgba : o && o.rgba; if (px) b.append(thumb(px)); else b.append(mk('span', 'bth'));
         b.append(mk('small', null, mine ? mine.name || t('bNameDef') : t('bSlotOrig')));
-        b.onclick = () => { if (!BD.origs.length) return App.say(t('bListNoDisc')); BD.place(slot, BD.rgba, $('#bName').value.trim() || (B.pick && B.pick.name) || t('bNameDef')); };
+        b.onclick = () => { if (!BD.origs.length) return App.say(t('bListNoDisc')); $('#bSlot').value = slot; $('#bSlot').dispatchEvent(new Event('change')); BD.place(slot, BD.rgba, $('#bName').value.trim() || (B.pick && B.pick.name) || t('bNameDef')); };
         cell.append(b);
         if (mine) { const x = mk('button', 'bsx', '↺'); x.type = 'button'; x.title = t('bSlotBack'); x.onclick = () => BD.unplace(slot); cell.append(x); }
         g.append(cell);
