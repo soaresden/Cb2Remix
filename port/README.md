@@ -169,6 +169,19 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   Half Pipe, épreuve TM, classement, podium, menus). La table (clé, numéro, phrase) est une recette : phrases
   transcrites par Whisper, à relire dans la page de correction, puis reportées par `tools/soustitres.py
   voix_commentateur.json`. Rien ne change dans le jeu (même `--hash`) ;
+- **aperçu des parcours** (prototype, `src/apercu_parcours.c`, pas encore dans le menu ; White Resort seulement) : la photo
+  du parcours des écrans COURSE (hub Free Style et Compétition) et TOUR COMPETITION / ROUND (élément de 112 x 80 texels,
+  reconnu à l'empreinte de ses couleurs) est remplacée, à l'affichage x2..x4, par une vue du vrai parcours rendue par le
+  portage (x4, neige, éclairage, arbres redessinés) : cadre peint vert et transparent du jeu gardés, titre redessiné
+  (Liberation Sans, OFL, penchée et grossie, couleur du jeu, léger halo clair). Fabrication (tests) : `--vue-parcours
+  F0-F1:droite,haut,avant,lacet,tangage[:pose 2]` déplace la caméra de la course (crochet `gs_vue_hook` de
+  GsSetRefView2, nul en jeu ; pose relative à la caméra du jeu, ou trajet entre deux poses à partir de la position de
+  l'image F0 : avec la pause, le monde est figé et la caméra survole), `--sans-hud` (interface et flèche de guidage
+  pas dessinées dans l'image agrandie), `--apercu-sortie F0-F1:fichier.apc` (chaque image du jeu : recadrée en 7:5,
+  réduite à 448 x 320 par moyenne, tramée en 15 bits) ; affichage : `--apercu-cache dossier` (`whiteresort.apc` :
+  une image = vue fixe, plusieurs = boucle aller-retour). Le cache est calculé depuis le disque du joueur, jamais dans le
+  dépôt. Mesuré : x4 + effets ≈ 60 ms par image du jeu, capture et réduction ≈ 120 ms par image gardée ; composition à
+  l'affichage 1 à 3 ms par image de la vue (17 ms la première, avec le titre), gardée ensuite ;
 - **manettes** (`src/manettes.c`, onglet MANETTES du menu) : détection automatique et branchement à chaud, sans Steam
   ni DS4Windows ni bibliothèque (seulement des DLL de Windows chargées à l'exécution : `xinput1_4`, `hid`, `setupapi`,
   et `winmm` déjà liée). Un fil à part refait la liste toutes les 2 s ; un bandeau dit « Manette détectée : DualSense

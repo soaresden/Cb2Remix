@@ -266,6 +266,9 @@ static void rot_matrix_axis(u32 m, s32 s, s32 c, u32 axis) {
     }
 }
 
+/* portage (apercu_parcours.c) : appelé avec la matrice monde -> écran juste calculée ; nul pendant le jeu */
+void (*gs_vue_hook)(u32 wsm, u32 pv);
+
 /* fin commune de GsSetRefView2 et GsSetRefView2L (cadre de pile fr : rotation en fr+48, matrice en fr+80,
  * vecteur en fr+144) : translation de la vue, repère parent éventuel, copie dans GS_WSMATRIX_ORG */
 static void gs_view_finish(u32 pv, u32 fr) {
@@ -287,6 +290,7 @@ static void gs_view_finish(u32 pv, u32 fr) {
         CALL2(GS_MUL_COORD2, GS_WSMATRIX, m2);
         copy_matrix(GS_WSMATRIX, m2);
     }
+    if (gs_vue_hook) gs_vue_hook(GS_WSMATRIX, pv);   /* portage : vue remplacée (aperçu des parcours) ; nul en jeu */
     copy_matrix(GS_WSMATRIX_ORG, GS_WSMATRIX);
 }
 

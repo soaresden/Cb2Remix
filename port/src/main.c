@@ -70,6 +70,7 @@
  */
 #include <setjmp.h>
 #include "psx.h"
+#include "apercu_parcours.h"
 #include "menu.h"
 #include "ciel.h"
 #include "fx.h"
@@ -1108,6 +1109,11 @@ static void hl_vblank(void) {
     if (cfg.aspect == 2) scene_tick();                        /* --16-9 : course (image 3D) ou écran 2D */
 #endif
     for (int i = 0; i < nshots; i++) if (shots[i].frame == f) { grab(); save_png(shots[i].path); }
+    {   /* --apercu-sortie : vue du parcours (images agrandies, neige, éclairage) ajoutée au cache de l'aperçu */
+        extern int apc_f0, apc_f1; extern u32 gpu_flips; static u32 vu = ~0u;
+        if (apc_f1 > 0 && f >= apc_f0 && f <= apc_f1 && gpu_flips != vu) { vu = gpu_flips; grab(); apercu_parcours_ajoute(fb, fb_w, fb_h); }
+        if (apc_f1 > 0 && f == apc_f1) apercu_parcours_ferme();
+    }
     etat_pending_tick(st_save_f >= 0 && !st_saved && f >= st_save_f);
 #ifdef _WIN32
     jauge_tick(); scene_tick();
@@ -1220,6 +1226,10 @@ int main(int argc, char **argv) {
             char *e; pokes[npoke].f = (int)strtol(argv[++i], &e, 10);
             if (*e == ':') { pokes[npoke].a = (u32)strtoul(e + 1, &e, 16); if (*e == ':') { pokes[npoke].v = (u32)strtoul(e + 1, 0, 16); npoke++; } }
         }
+        else if (!strcmp(argv[i], "--vue-parcours") && i + 1 < argc) { int apercu_parcours_vue(const char *); if (!apercu_parcours_vue(argv[++i])) fprintf(stderr, "--vue-parcours : attendu F0-F1:droite,haut,avant,lacet,tangage[:pose 2]\n"); }
+        else if (!strcmp(argv[i], "--apercu-sortie") && i + 1 < argc) { if (!apercu_parcours_sortie(argv[++i])) fprintf(stderr, "--apercu-sortie : attendu F0-F1:fichier\n"); }
+        else if (!strcmp(argv[i], "--apercu-cache") && i + 1 < argc) apercu_parcours_cache(argv[++i]);
+        else if (!strcmp(argv[i], "--sans-hud")) { extern int gpu_sans_hud; gpu_sans_hud = 1; }
         else if (!strcmp(argv[i], "--neige")) fx_on |= 1;
         else if (!strcmp(argv[i], "--eclairage")) fx_on |= 2;
         else if (!strcmp(argv[i], "--vitesse")) fx_on |= 4;

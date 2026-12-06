@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "hd2d.h"
+#include "apercu_parcours.h"
 #include "arbres.h"
 #include "ciel.h"
 #include "fx.h"
@@ -596,6 +597,17 @@ static void hd_prepass(Prim *list, int n) {
             v0 = p->flipy ? p->v[0].v - (p->h - 1) : p->v[0].v; v1 = v0 + p->h - 1;
             if (u0 < 0 || v0 < 0 || u1 > 255 || v1 > 255) continue;
         }
+        if (apc_actif) {                          /* aperçu des parcours : photo du parcours remplacée par la vue (apercu_parcours.c) */
+            for (int d = 0; d < 2 && !p->nrep; d++) {   /* quadrilatère : coordonnées de texture jusqu'au bord, un texel de plus */
+                int w = u1 - u0 + 1 - d, h = v1 - v0 + 1 - d, F;
+                if (!apercu_parcours_taille(w, h)) continue;
+                static u16 tex[256 * 256];
+                for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) tex[j * w + i] = hd_texel(s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y, u0 + i, v0 + j);
+                const u16 *im = apercu_parcours_image(tex, w, h, &F);
+                if (im) { p->rep[0] = im; p->rbg[0] = 0; p->ru0[0] = (short)u0; p->rv0[0] = (short)v0; p->rw[0] = (short)w; p->rh[0] = (short)h; p->rf = F; p->nrep = 1; }
+            }
+            if (p->nrep) continue;
+        }
         if (gpu_hd2d && hd2d_nrecettes) {
             RepE *e = rep_find(s, u0, v0, u1 - u0 + 1, v1 - v0 + 1);
             /* quadrilatère (deux triangles) : ses coordonnées de texture vont jusqu'au bord de l'élément, un texel de plus
@@ -920,6 +932,7 @@ void gpu_flush(void) {
  * l'identité de chaque sommet venu du GTE. L'affichage redessine la dernière image en faisant glisser chaque sommet
  * depuis sa position dans l'image précédente : alpha = 0 donne l'image précédente, 1 la dernière. */
 int gpu_interp;                       /* 1 : enregistrer les images du jeu */
+int gpu_sans_hud;                     /* aperçu des parcours (apercu_parcours.c) : pas d'interface dans l'image agrandie */
 int gpu_record;                       /* 1 : les enregistrer aussi sans interpolation (aperçu « sans / avec » du menu, apercu.c) */
 #define REC_ON (gpu_interp || gpu_record)
 int gpu_interp_display;               /* 1 : l'affichage redessine les images (inutile de les dessiner deux fois) */
@@ -1315,6 +1328,12 @@ static void submit(Prim *p) {
         }
     }
     if (!gpu_hvram) return;
+    if (gpu_sans_hud) {                       /* aperçu des parcours : l'interface (2D posée après la 3D) n'est pas agrandie */
+        static u32 fl = ~0u; static int vu3d;
+        if (fl != gpu_flips) { fl = gpu_flips; vu3d = 0; }
+        if (p->kind == 0 && (p->v[0].z > 0 || p->v[1].z > 0 || p->v[2].z > 0)) vu3d = 1;
+        else if (vu3d && p->kind != 2) return;
+    }
     if (nbatch == batch_cap) {
         gpu_flush();
         if (!batch_cap) { batch_cap = 8192; batch = malloc(sizeof *batch * batch_cap); if (!batch) { batch_cap = 0; return; } }
