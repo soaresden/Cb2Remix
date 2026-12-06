@@ -59,6 +59,7 @@
  *   --sous-titres        sous-titres du commentateur (soustitres.c), comme le menu AFFICHAGE
  *                        (sinon recomposés à la largeur de l'écran, large.c) ; --ecart N : éléments 0 en place,
  *                        1 collés aux bords suivis (défaut), 2 écartés proportionnellement
+ *   --musique-chargements 0|1  disque US : musique pendant les chargements comme le jeu PAL (regions.c ; 1 par défaut)
  *   --client LxH         en fenêtre : taille imposée de la zone d'affichage (mesures) ; PERF=1 (environnement) : temps
  *                        par étape du fil principal et du présentateur sur la sortie d'erreur toutes les 250 images
  *   --record F-G:dossier[:LxH]  enregistre les images F à G : video.rgb (rgb24, 60 i/s, toile 1920 x 1080 par défaut,
@@ -1334,6 +1335,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--16-9")) wide_opt = 1;
         else if (!strcmp(argv[i], "--no-large")) large_on = 0;
         else if (!strcmp(argv[i], "--sous-titres")) cfg.soustitres = 1;
+        else if (!strcmp(argv[i], "--musique-chargements") && i + 1 < argc) { extern int reg_usmus; reg_usmus = atoi(argv[++i]) != 0; }
         else if (!strcmp(argv[i], "--large")) large_on = 1;
         else if (!strcmp(argv[i], "--ecart") && i + 1 < argc) large_ecart = atoi(argv[++i]);
 #ifdef _WIN32
