@@ -61,8 +61,11 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   de la même image. Calcul différé : un pixel de neige ne note que le numéro de son triangle, seuls les pixels restés
   visibles sont calculés à la fin du lot, et en x3 / x4 un calcul sert un bloc de 2 x 1 / 2 x 2 pixels agrandis.
   *Éclairage* : occlusion ambiante tirée de la profondeur (grille d'un point tous les 2 à 4 pixels, 8 échantillons
-  en spirale comparés au plan de la surface : un sol plat ne s'ombre pas lui-même, un objet posé dessus oui ; flou qui
-  respecte les profondeurs), brume selon la distance, couleur suivie sur le ciel. La retouche d'une image déjà
+  en spirale comparés au plan de la surface, en 3D : un occultant compte selon sa hauteur au-dessus du plan rapportée à
+  sa distance le long du plan, au-delà d'une pente de 0,35 (`aos`) ; un sol plat ou un pli doux entre deux triangles ne
+  s'ombre pas lui-même, un objet posé dessus oui ; flou qui respecte les profondeurs), brume selon la distance, couleur
+  suivie sur le ciel. Le dôme du ciel est écarté (ni occlusion ni brume) qu'il soit centré sur la caméra ou vu d'ailleurs
+  (replay du Big Air : sommets sur une sphère autour de l'origine de leur modèle, triangle tangent). La retouche d'une image déjà
   retouchée (le jeu dessine une image toutes les 2 VBlank) est reprise telle quelle. Le rider et ce qu'il porte (planche
   blanche, gerbes) sont reconnus à leur échelle modèle -> caméra (~0,17 contre 0,5 à 1 pour le décor) : ni relief ni
   occlusion sur eux. Limites : le sol redécoupé par le jeu tout près de la caméra (sommets sans GTE) garde la texture
