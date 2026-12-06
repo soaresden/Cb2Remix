@@ -562,6 +562,55 @@ static const u16 *arb_image(const RState *s, int rec, int ru0, int rv0, int F) {
     return arbres_image(rec, F, 0);
 }
 
+/* Petite police (8 x 12, chasse fixe de 8 texels : noms des figures, menu de pause, <Miss>...) : le jeu pose ses glyphes
+ * tous les 8 texels ; redessinés dans une police à chasse variable, les lettres étroites (i, l, f, t) laissaient des
+ * trous. Affichage seul (le jeu ne change pas) : chaque suite de glyphes d'une même ligne (pas de 8, un ou deux
+ * blancs de 8 permis) est recomposée d'après l'encre de chaque recette, un espacement régulier entre les lettres
+ * (contours qui se touchent), un blanc de 4 texels par espace ; le début de la ligne reste en place (le milieu, pour
+ * une ligne centrée sur la zone de dessin). Une ligne qui touche un autre élément de même hauteur n'est pas touchée
+ * (bouton START du Remix au milieu de « Press X Button or START Button »). */
+static Prim *gl_list;
+static int gl_cmp2(const void *a, const void *b) {
+    const Prim *p = &gl_list[((const int *)a)[0]], *q = &gl_list[((const int *)b)[0]];
+    return p->v[0].y != q->v[0].y ? p->v[0].y - q->v[0].y : p->v[0].x - q->v[0].x;
+}
+static void hd_chasse(Prim *list, int n, void *glv, int ngl) {
+    struct G { int i, rec; } *gl = glv;
+    gl_list = list; qsort(gl, ngl, sizeof *gl, gl_cmp2);
+    for (int a = 0; a < ngl;) {
+        int b = a + 1;
+        while (b < ngl && list[gl[b].i].v[0].y == list[gl[a].i].v[0].y) {
+            int dx = list[gl[b].i].v[0].x - list[gl[b - 1].i].v[0].x;
+            if (dx < 8 || dx > 24 || dx % 8) break;
+            b++;
+        }
+        /* suite a..b-1 : intacte si un autre élément de la même ligne la touche */
+        int x0 = list[gl[a].i].v[0].x, x1 = list[gl[b - 1].i].v[0].x + 8, y = list[gl[a].i].v[0].y, touche = b - a < 2;
+        for (int j = 0; j < n && !touche; j++) {
+            const Prim *q = &list[j];
+            if (q->kind != 1 || !q->textured || q->v[0].y != y || q->w < 4) continue;
+            if (q->v[0].x + q->w <= x0 - 8 || q->v[0].x >= x1 + 8) continue;
+            int k = a; while (k < b && gl[k].i != j) k++;
+            if (k == b) touche = 1;
+        }
+        if (!touche) {
+            int nx[64], m = b - a < 64 ? b - a : 64; float pos = 0, prev_r = 0;
+            for (int k = 0; k < m; k++) {
+                float l, r; hd2d_chasse_encre(gl[a + k].rec, &l, &r);
+                int blancs = k ? (list[gl[a + k].i].v[0].x - list[gl[a + k - 1].i].v[0].x) / 8 - 1 : 0;
+                if (k == 0) pos = 0; else pos = prev_r + 4.0f * blancs - l;
+                nx[k] = (int)floorf(pos + 0.5f); prev_r = nx[k] + r;
+            }
+            int dec = 0;
+            const RState *s = &list[gl[a].i].st;
+            int larg = (int)ceilf(prev_r), milieu = (s->cx1 + s->cx2 + 1) / 2;
+            if (abs((x0 + x1) / 2 - milieu) <= 4) dec = (x1 - x0 - larg) / 2;   /* ligne centrée : reste centrée */
+            for (int k = 0; k < m; k++) list[gl[a + k].i].v[0].x = x0 + dec + nx[k];
+        }
+        a = b;
+    }
+}
+
 /* avant chaque lot : tuiles de chaque primitive texturée (calculées ou refaites si besoin) */
 static void hd_prepass(Prim *list, int n) {
     if (!hd_g[0][1]) for (int a = 0; a < HF; a++) {
@@ -570,6 +619,7 @@ static void hd_prepass(Prim *list, int n) {
     }
     hd_pass++; hd_np = 0; hd_nb = 0;
     struct { int x, y, c; } anc[16]; int nanc = 0;   /* étiquettes ancres des colonnes du HUD (hd2d_colonnes) */
+    static struct { int i, rec; } gl[1024]; int ngl = 0;   /* glyphes de la petite police à chasse fixe (hd2d_chasse) */
     for (int i = 0; i < n; i++) {
         Prim *p = &list[i]; p->hd = 0; p->nrep = 0; p->rpart = 0; p->tissu = 0;
         if (!p->textured || p->kind > 1) continue;
@@ -606,6 +656,7 @@ static void hd_prepass(Prim *list, int n) {
                 if (!im) continue;
                 int q = p->nrep++; p->rep[q] = im; p->rbg[q] = e->bg[k]; p->ru0[q] = (short)(u0 + R->ox); p->rv0[q] = (short)(v0 + R->oy); p->rw[q] = R->w; p->rh[q] = R->h; p->rf = HF;
                 if (e->bg[k]) p->rpart = 1;
+                if (p->kind == 1 && k == 0 && e->n == 1 && !p->flipx && ngl < 1024 && hd2d_chasse_encre(e->rec[0], 0, 0)) { gl[ngl].i = i; gl[ngl].rec = e->rec[0]; ngl++; }
                 if (p->kind == 1 && nanc < 16) for (int c = 0; c < hd2d_ncolonnes; c++)
                     if (hd2d_colonnes[c].sum == R->sum && hd2d_colonnes[c].w == R->w && hd2d_colonnes[c].h == R->h) { anc[nanc].x = p->v[0].x; anc[nanc].y = p->v[0].y; anc[nanc].c = c; nanc++; break; }
             }
@@ -632,6 +683,7 @@ static void hd_prepass(Prim *list, int n) {
         p->hd = hd_np + 1; p->htu0 = tu0; p->htv0 = tv0; p->hntu = tu1 - tu0 + 1; p->hntv = tv1 - tv0 + 1;
         for (int tv = tv0; tv <= tv1; tv++) for (int tu = tu0; tu <= tu1; tu++) hd_ptr[hd_np++] = hd_tile(s, tu, tv);
     }
+    if (ngl) hd_chasse(list, n, gl, ngl);
     /* colonnes du HUD (affichage seul) : les cases de la ligne d'une étiquette ancre sont décalées (valeurs SECT1-3 au x de TIME) */
     for (int a = 0; a < nanc; a++) {
         const Hd2dColonne *c = &hd2d_colonnes[anc[a].c];
