@@ -2,18 +2,25 @@ PLANCHES PERSO
 Mets ici des planches : image PNG 128 x 64 (« Exporter PNG » de l'éditeur de planches du site ; haut = dessus,
 bas = dessous ; morceaux de texte facultatifs cb2name, cb2style = Free Style / All-Around / Alpine, cb2type =
 Type-1..3), ou une carte mémoire écrite par le site (.srm, .mcd), ou une sauvegarde brute de 16 Ko.
-Choisis-en une dans l'onglet PERSO du menu (F1) : le jeu la voit comme la planche « Original » de la carte mémoire.
+La première par ordre alphabétique (ou celle de planche_perso= dans cb2native.ini) : le jeu la voit comme la
+planche « Original » de la carte mémoire.
 Dans le jeu : OPTIONS > BOARD EDIT, puis l'outil Load de l'éditeur. Ton fichier de carte mémoire n'est pas modifié.
 Planche posée : un PNG avec le morceau de texte cb2slot = place 0..20 remplace ce design du jeu (0-5 FREESTYLE
 1-6, 6-11 ALL AROUND 1-6, 12-17 ALPINE 1-6, 18-20 SPECIAL FREESTYLE / ALL AROUND / ALPINE ; vaut pour les TYPE-1/2/3
 et MAX du style), dans les menus et en course, sans carte mémoire. Toutes les planches posées sont actives.
+Planche de la carte : celle que le jeu voit sur la carte mémoire (la planche ci-dessus, sinon celle dessinée dans
+BOARD EDIT et gardée sur ta carte) est aussi posée sur une place : par défaut le design 6 de son style
+(planche_carte_place= dans cb2native.ini : auto, special, 0..20, ou non).
 
 CUSTOM BOARDS
 Put boards here: a 128 x 64 PNG (the site's board editor "Export PNG"; top half = top, bottom half = underside;
 optional text chunks cb2name, cb2style = Free Style / All-Around / Alpine, cb2type = Type-1..3), or a memory card
-written by the site (.srm, .mcd), or a raw 16 KB save. Pick one in the PERSO tab of the menu (F1): the game sees it as
-the memory card's "Original" board. In game: OPTIONS > BOARD EDIT, then the editor's Load tool. Your memory card file
+written by the site (.srm, .mcd), or a raw 16 KB save. The first one in alphabetical order (or planche_perso= in
+cb2native.ini): the game sees it as the memory card's "Original" board. In game: OPTIONS > BOARD EDIT, then the editor's Load tool. Your memory card file
 is not changed.
 Laid board: a PNG with the text chunk cb2slot = place 0..20 replaces that game design (0-5 FREESTYLE 1-6,
 6-11 ALL AROUND 1-6, 12-17 ALPINE 1-6, 18-20 SPECIAL FREESTYLE / ALL AROUND / ALPINE; used by TYPE-1/2/3 and MAX of the
 style), in the menus and in races, no memory card needed. Every laid board is active.
+Memory card board: the one the game sees on the memory card (the board above, otherwise the one drawn in BOARD EDIT
+and kept on your card) is laid on a place too: design 6 of its style by default (planche_carte_place= in
+cb2native.ini: auto, special, 0..20, or non).

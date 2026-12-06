@@ -184,7 +184,12 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   Half Pipe, épreuve TM, classement, podium, menus). La table (clé, numéro, phrase) est une recette : phrases
   transcrites par Whisper, à relire dans la page de correction, puis reportées par `tools/soustitres.py
   voix_commentateur.json`. Rien ne change dans le jeu (même `--hash`) ;
-- **aperçu des parcours** (prototype, `src/apercu_parcours.c`, pas encore dans le menu ; White Resort seulement) : la photo
+- **aperçu des parcours** (`src/apercu_parcours.c`, onglet JEU du menu F1 : « image du parcours » ou « photo
+  d'origine » ; le « survol animé » est abandonné depuis le 6 décembre 2026, ses fichiers `*_survol.apc` sont effacés
+  du cache ; les 15 vues — 10 descentes, les 3 tremplins du Big Air (Stadium Kicker, Ice Fang, Titan's Toe), Half Pipe, Board
+  Park — sont fabriquées en fond dès le
+  lancement, jusqu'à 3 processus à la fois selon le processeur, jamais lancées pendant une course ; une photo ROUND de
+  la Compétition est reconnue par le parcours en cours, et un élément non reconnu est réessayé) : la photo
   du parcours des écrans COURSE (hub Free Style et Compétition) et TOUR COMPETITION / ROUND (élément de 112 x 80 texels,
   reconnu à l'empreinte de ses couleurs) est remplacée, à l'affichage x2..x4, par une vue du vrai parcours rendue par le
   portage (x4, neige, éclairage, arbres redessinés) : cadre peint vert et transparent du jeu gardés, titre redessiné
@@ -489,7 +494,8 @@ sans fenêtre ni lancement (tests).
 
 ### Tenues et planches perso (`src/custom.c`)
 
-Deux dossiers à côté de l'exe, lus au lancement (onglet PERSO du menu F1 : ce qui est chargé, aperçu ; les fichiers
+Deux dossiers à côté de l'exe, lus au lancement (onglet PERSO du menu F1 : les tenues chargées, aperçu ; les planches
+n'y sont plus depuis le 6 décembre 2026, demande du propriétaire ; les fichiers
 lus et les erreurs vont dans `cb2native.log`) :
 
 - `customcostumes/*.cb2skin.json` : les tenues du site du Remix (format des fichiers « Enregistrer la tenue » et de
@@ -504,8 +510,8 @@ lus et les erreurs vont dans `cb2native.log`) :
   secteurs que le site (`tools/dev/test_crewskin.js --skins --dump` de la branche `remix` contre `--perso-dump`).
 - `customboards/` : planche PNG 128 x 64 (`*.cb2board.png` ou l'« Exporter PNG » de l'éditeur du site ; tEXt
   facultatifs `cb2name`, `cb2style` = Free Style / All-Around / Alpine, `cb2type` = Type-1..3 ; autre taille :
-  recadrée comme le site), carte mémoire du site (128 Ko) ou sauvegarde brute de 16 Ko. Celle choisie dans l'onglet
-  PERSO (`planche_perso=` dans `cb2native.ini` ; la première par défaut) est écrite comme `Board.writeFile` dans une
+  recadrée comme le site), carte mémoire du site (128 Ko) ou sauvegarde brute de 16 Ko. La première par ordre
+  alphabétique (ou celle de `planche_perso=` dans `cb2native.ini`, gardée d'un lancement à l'autre ; vide : aucune) est écrite comme `Board.writeFile` dans une
   copie de la carte du joueur que voit le jeu (`sio.c`) : c'est la planche « Original » (`BESCES-00992BOARD1`,
   `BASCUS-94358BOARD1` sur le disque américain). Les secteurs qui diffèrent de la carte du joueur ne sont jamais
   écrits dans son `.mcd`. Dans le jeu : OPTIONS > BOARD EDIT, puis l'outil Load de l'éditeur.
@@ -516,6 +522,16 @@ lus et les erreurs vont dans `cb2native.log`) :
   et `TITLE/MAIN_SEL.FBD` (image de la VRAM des menus) servis à la place du disque. Toutes les planches posées sont
   actives (même place : la dernière dans l'ordre des fichiers). Vérifié : 6 planches (palette exacte et quantifiée,
   faces, SPECIAL), 465 secteurs identiques à `board.js` (node), planche visible dans le hub et en course.
+  **Planche de la carte posée** (6 décembre 2026) : la planche du mode board perso (celle que le jeu voit sur la
+  carte : `planche_perso=` ci-dessus, sinon le fichier `BESCES-00992BOARD1` / `BASCUS-94358BOARD1` de la carte du
+  joueur, dessinée dans BOARD EDIT ; 16 Ko : en-tête de sauvegarde 0x200, « ORGBOARD », style × 4 + type, somme de
+  contrôle, palette 256 couleurs, image 8 bpp 128 × 64) est aussi posée sur une place, comme un PNG `cb2slot` : on la
+  choisit sur l'écran BOARD même sans BOARD EDIT (retiré du Remix en v108). `planche_carte_place=` dans
+  `cb2native.ini` : `auto` (défaut : le design 6 de son style, ou le design libre suivant en descendant puis la
+  SPECIAL du style si des PNG `cb2slot` les ont pris), `special` (la SPECIAL de son style d'abord), `0`..`20` (cette
+  place ; un PNG `cb2slot` sur la même place passe avant) ou `non` ; pas deux fois si un PNG `cb2slot` identique est déjà
+  posé (l'éditeur du site exporte la planche d'une carte avec sa place). Une carte sans planche ne change rien (même
+  `--hash`). Vérifié : 465 secteurs identiques à `board.js` (carte et `planche_perso=`), planche sur l'écran BOARD.
 
 Dossiers vides ou absents : même `--hash` qu'avant. En test (`--headless`), les dossiers ne sont lus qu'avec
 `--perso dossier/` ; `--perso-dump f` écrit les secteurs servis (`[u32 lba][2048 octets]`, triés) et la carte vue par

@@ -2248,6 +2248,16 @@ static void exec(void) {
     }
 }
 
+/* image chargée en mémoire vidéo par le portage (custom.c : aperçu d'une tenue perso sur l'écran WEAR), comme un
+ * LoadImage du jeu (commande A0 : copie agrandie, images enregistrées, caches) ; 0 si une commande du jeu est en cours
+ * (rien n'est fait) */
+int gpu_charge(int x, int y, int w, int h, const u16 *px) {
+    if (load_active || store_active || ncmd || poly_line || w <= 0 || h <= 0) return 0;
+    gpu_gp0(0xA0000000u); gpu_gp0((u32)y << 16 | (u32)x); gpu_gp0((u32)h << 16 | (u32)w);
+    for (int i = 0; i < w * h; i += 2) gpu_gp0(px[i] | (i + 1 < w * h ? (u32)px[i + 1] << 16 : 0));
+    return 1;
+}
+
 void gpu_gp0(u32 v) {
     if (load_active) {
         for (int h = 0; h < 2; h++) {
