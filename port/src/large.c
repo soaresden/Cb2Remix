@@ -743,18 +743,39 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
         static int once; if (!once++) for (int i = 0; i < n; i++) fprintf(stderr, "%3d k%d tex%d semi%d box=(%d,%d)-(%d,%d) cls=%d grp=%d d=%d\n", i, rp[i].kind, rp[i].textured, rp[i].semi, bx[i].x0, bx[i].y0, bx[i].x1, bx[i].y1, cls[i], grp[i], de[i]);
     }
     /* 5. copie de travail : coordonnées du tampon (écran x -> M + x, y -> y), déplacements, zone de dessin coupée à
-     *    l'écran 4:3 (sauf les extensions) ; carreaux ajoutés juste après leur original. Trois listes : fond de base
-     *    wk[0..nb), fond sans effet sur les marges wk[nb..nb+nm), éléments wk[nb+nm..) */
-    int need = n + 16;
+     *    l'écran 4:3 (sauf les extensions) ; carreaux ajoutés juste après leur original. Deux listes : fond de base
+     *    wk[0..nb), puis, dans l'ordre du jeu, le fond sans effet sur les marges et les éléments wk[nb..nb+nm+nfg).
+     *    Le fond de base est dessiné avant tout le reste : un élément que le jeu dessine AVANT un morceau de ce fond, qui
+     *    le cache en partie (lettres qui défilent derrière le mur et le sol de l'écran des modes), ressortirait. Ce
+     *    morceau de fond est donc redessiné une seconde fois, à sa place dans l'ordre du jeu, coupé à l'écran 4:3
+     *    (sauf si un élément déplacé vers un bord, dessiné avant lui, se retrouve dessous) */
+    int need = 2 * n + 16;
+    u8 *re = calloc((size_t)n, 1);
+    if (re && n <= 4000) for (int j = 0; j < n; j++) {
+        if (cls[j] != C_BG || rp[j].semi || rp[j].kind > 1) continue;
+        int x0 = bx[j].x0 < 0 ? 0 : bx[j].x0, x1 = bx[j].x1 > w ? w : bx[j].x1, y0 = bx[j].y0 < 0 ? 0 : bx[j].y0, y1 = bx[j].y1 > h ? h : bx[j].y1, hit = 0, bad = 0;
+        if (x0 >= x1 || y0 >= y1) continue;
+        for (int i = 0; i < j && !bad; i++) {
+            if (cls[i] != C_MID && cls[i] != C_FG) continue;
+            int d = cls[i] == C_FG ? de[i] : 0;
+            if (bx[i].x0 + d < x1 && bx[i].x1 + d > x0 && bx[i].y0 < y1 && bx[i].y1 > y0) { if (d) bad = 1; else hit = 1; }
+        }
+        re[j] = (u8)(hit && !bad);
+    }
     for (int i = 0; i < n; i++) if (grp[i] >= 0) need += 2 * (M / (bx[i].x1 - bx[i].x0) + 2);
-    if (wk_cap < need) { free(wk); wk = malloc(sizeof *wk * need); wk_cap = wk ? need : 0; if (!wk) { free(bx); free(cb); free(cd); free(de); return 0; } }
+    if (wk_cap < need) { free(wk); wk = malloc(sizeof *wk * need); wk_cap = wk ? need : 0; if (!wk) { free(bx); free(cb); free(cd); free(de); free(re); return 0; } }
     int nb = 0, nm = 0, nfg = 0;
     /* images du fond (pas des carreaux) coupées par un bord de l'écran : sur leurs lignes, la marge de ce côté continue
      * l'image plutôt que les carreaux qu'elle recouvre (porte sombre en haut à droite du garage, sol de neige) */
     struct { int side, y0, y1; } cut[64]; int ncut = 0;
-    for (int pass = 0; pass < 3; pass++) for (int i = 0; i < n; i++) {
-        int want = pass == 0 ? C_BG : pass == 1 ? C_MID : C_FG;
-        if (cls[i] != want) continue;
+    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n; i++) {
+        if (pass == 1 && cls[i] == C_BG && re && re[i]) {   /* morceau de fond redessiné à son rang */
+            Prim q = rp[i]; shift(&q, M - ox, -oy);
+            if (q.st.cx1 < M) q.st.cx1 = M; if (q.st.cx2 > M + w - 1) q.st.cx2 = M + w - 1;
+            if (q.st.cy1 < 0) q.st.cy1 = 0; if (q.st.cy2 > h - 1) q.st.cy2 = h - 1;
+            clipclamp(&q); wk[nb + nm++ + nfg] = q; continue;
+        }
+        if (pass == 0 ? cls[i] != C_BG : cls[i] != C_MID && cls[i] != C_FG) continue;
         Prim q = rp[i];
         int d = cls[i] == C_FG ? de[i] : 0;
         shift(&q, M - ox + d, -oy);
@@ -784,7 +805,7 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
             q.minx = x0; q.maxx = x1; q.miny = y0; q.maxy = y1;
         }
         clipclamp(&q);
-        wk[pass == 0 ? nb++ : pass == 1 ? nb + nm++ : nb + nm + nfg++] = q;
+        if (pass == 0) wk[nb++] = q; else if (cls[i] == C_MID) wk[nb + nm++ + nfg] = q; else wk[nb + nm + nfg++] = q;
         if (cls[i] == C_BG && q.textured && !q.semi && q.kind <= 1 && grp[i] < 0 && ncut < 64) {
             if (bx[i].x0 <= 1 && !crossl) { cut[ncut].side = 0; cut[ncut].y0 = bx[i].y0; cut[ncut].y1 = bx[i].y1; ncut++; }
             if (bx[i].x1 >= w - 1 && !crossr && ncut < 64) { cut[ncut].side = 1; cut[ncut].y0 = bx[i].y0; cut[ncut].y1 = bx[i].y1; ncut++; }
@@ -796,7 +817,7 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
             for (int k = 1; !hasr && bx[i].x0 + k * bw < w + M && nb < need; k++) { Prim c = q; shift(&c, k * bw, 0); c.st.cx1 = 0; c.st.cx2 = Wd - 1; clipclamp(&c); wk[nb++] = c; }
         }
     }
-    free(bx); free(cb); free(cd); free(de);
+    free(bx); free(cb); free(cd); free(de); free(re);
     /* 6. rendu : fond de base, marges (carreaux déjà posés, le reste synthétisé), puis le fond sans effet sur les marges
      * et les éléments. Le fond de base prolongé est la partie chère et ne change presque jamais d'une image à l'autre
      * dans un menu : il est gardé avec l'empreinte de ce qui le produit et repris tel quel tant qu'elle tient */
