@@ -293,8 +293,10 @@ def routines(race_regs):
     # loop, and its own pause code, which falls back on the track's start when CdlGetlocP fails) is taken off first: it
     # no longer runs during the pause and the read; mpoll puts it back with the music
     S += ['mstart:', 'addiu sp, sp, -0x20', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'move s0, a0',
-          f'lui at, {H(MM)}', f'sw zero, {L(MM)}(at)', f'jal {CDREADY:#x}', 'move a0, zero', f'jal {MUS_PAUSE:#x}', 'nop',
-          f'jal {CDMODE}', 'nop',
+          # v98: the data mode first, then the pause (v97: pause, then CdlSetmode, whose acknowledge waited for the end
+          # of the pause: the read was asked 5 VBlanks later; Beetle PSX: model shown 3 VBlanks sooner, music back sooner)
+          f'lui at, {H(MM)}', f'sw zero, {L(MM)}(at)', f'jal {CDREADY:#x}', 'move a0, zero', f'jal {CDMODE}', 'nop',
+          f'jal {MUS_PAUSE:#x}', 'nop',
           'sll t0, s0, 1', f'lui at, {H(IDX2 - 2)}', 'addu at, at, t0', f'lh a0, {L(IDX2 - 2)}(at)',
           f'lui a1, {H(MENU_BUF)}', f'addiu a1, a1, {L(MENU_BUF)}', f'lui a2, {H(DUMMY)}', f'addiu a2, a2, {L(DUMMY)}',
           f'jal {ENQ}', 'addiu a3, zero, 1',

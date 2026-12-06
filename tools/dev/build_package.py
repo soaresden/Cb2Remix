@@ -21,6 +21,7 @@ import bamlive; pkg['ops']['bam'] = bamlive.merge(O, pkg['ops']['bam']); print('
 import bamjump; pkg['ops']['bam'] = bamjump.merge(O, pkg['ops']['bam']); print('bamjump ok')
 import maxlabel; pkg['ops']['max'] = maxlabel.merge(O, pkg['ops']['max']); print('maxlabel ok')
 import skipq
+pkg['ops']['skipq'] = [op for op in pkg['ops']['skipq'] if not (op[0] == 'w' and ((op[1] == '/SCES_009.92' and skipq.SK <= op[2] + 0x8000F800 < skipq.SK_END) or (op[1] == '/SBC1.BIN' and op[2] + 0x8005AEA8 == skipq.HOOK)))] + skipq.skip_ops(O.read_file('/SCES_009.92'), O.read_file('/SBC1.BIN'))   # v98
 pkg['ops']['skipq'] = [op for op in pkg['ops']['skipq'] if not (op[0]=='w' and op[2]+0x8000F800 in skipq.SELECT_SITES)] + skipq.select_ops(O.read_file('/SCES_009.92'))
 pkg['ops']['skipq'] = [op for op in pkg['ops']['skipq'] if not (op[0] == 'w' and (skipq.TX <= op[2] + 0x8000F800 < skipq.TX_END or op[2] + 0x8000F800 == skipq.TX_SITE))] + skipq.text_ops(O.read_file('/SCES_009.92'))
 pkg['ops']['skipq'] = [op for op in pkg['ops']['skipq'] if not (op[0] == 'w' and op[1] == '/SBC1.BIN' and (skipq.SK2 <= op[2] + 0x8005AEA8 < skipq.SK2_END or op[2] + 0x8005AEA8 in [skipq.SK2_SITE, skipq.SK2_SITE2]))] + skipq.try2_ops(O.read_file('/SBC1.BIN')); print('skipq', len(pkg['ops']['skipq']))
@@ -48,6 +49,7 @@ import camview; pkg['ops']['camview'] = camview.ops(O); print('camview', len(pkg
 import ridersel; pkg['ops']['ridersel'] = ridersel.ops(O); print('ridersel', len(pkg['ops']['ridersel']))
 import boardlist; pkg['ops']['boardlist'] = boardlist.ops(O); print('boardlist', len(pkg['ops']['boardlist']))
 import touches; pkg['ops']['touches'] = touches.ops(O); print('touches', len(pkg['ops']['touches']))
+pkg['ops']['hardmirror'] = [op for op in pkg['ops']['hardmirror'] if op[0] != 'px4'] + touches.tv_hint_ops(O); print('hardmirror (bulles de la télé, v98)', len(pkg['ops']['hardmirror']))
 import tricknames; pkg['ops']['tricknames'] = tricknames.ops(O); print('tricknames', len(pkg['ops']['tricknames']))
 import options; pkg['ops']['options'] = options.ops(O, pkg); print('options', len(pkg['ops']['options']))
 import titlesign; pkg['ops']['sign'], pkg['ops']['sign_r'] = titlesign.ops(O, pkg); print('sign', len(pkg['ops']['sign']), len(pkg['ops']['sign_r']))
