@@ -13,6 +13,18 @@
   }
   function fix(c, i) { const o = i * 128; let x = 0; for (let k = 0; k < 127; k++) x ^= c[o + k]; c[o + 127] = x; }
   function cardOK(c) { return c.length === 131072 && c[0] === 0x4d && c[1] === 0x43; }
+  // a memory card file of an emulator or a card reader -> raw 128 KB card, or null: raw (.mcd .mcr .srm .mc .mem .vm1
+  // .ddf), DexDrive .gme (3904-byte header), PSP / Vita .vmp (0x80-byte header), or one save exported alone (.mcs .ps1
+  // .psx: its 128-byte directory frame, then its blocks), written on a blank card
+  function cardFrom(u8) {
+    if (cardOK(u8)) return u8;
+    for (const o of [3904, 0x80]) if (u8.length === 131072 + o && u8[o] === 0x4d && u8[o + 1] === 0x43) return u8.slice(o);
+    if (u8.length >= 128 + 8192 && (u8.length - 128) % 8192 === 0 && u8.length - 128 <= 15 * 8192 && u8[0] === 0x51) {
+      const name = ename(u8, 0); if (!name) return null;
+      try { return writeFile(newCard(), name, u8.subarray(128)); } catch (e) { return null; }
+    }
+    return null;
+  }
   const ename = (c, i) => { let s = ''; for (let k = 10; k < 30 && c[i * 128 + k]; k++) s += String.fromCharCode(c[i * 128 + k]); return s; };
   function findFile(c, name) { for (let i = 1; i < 16; i++) if ((c[i * 128] & 0xf0) === 0x50 && c[i * 128] === 0x51 && ename(c, i) === name) return i; return -1; }
   function chain(c, first) { const out = []; let i = first, k = 0; while (i > 0 && i < 16 && k++ < 16) { out.push(i); const nx = c[i * 128 + 8] | (c[i * 128 + 9] << 8); if (nx === 0xffff) break; i = nx + 1; } return out; }
@@ -201,6 +213,6 @@
   }
   const SLOTS = 21;
   const slotName = (s) => (s < 18 ? STYLES[(s / 6) | 0] + ' ' + ((s % 6) + 1) : 'SPECIAL ' + STYLES[s - 18]);
-  const api = { originals, editorDesigns, placeBoards, placeMenu, SLOTS, slotName, W, H, NAME, NAMES, STYLES, newCard, cardOK, readFile, writeFile, decode, encode, header, ownHeader, checksum, quant };
+  const api = { originals, editorDesigns, placeBoards, placeMenu, SLOTS, slotName, W, H, NAME, NAMES, STYLES, newCard, cardOK, cardFrom, readFile, writeFile, decode, encode, header, ownHeader, checksum, quant };
   if (typeof module !== 'undefined') module.exports = api; else root.Board = api;
 })(this);
