@@ -73,6 +73,7 @@
  */
 #include <setjmp.h>
 #include "psx.h"
+#include "apercu_parcours.h"
 #include "menu.h"
 #include "ciel.h"
 #include "fx.h"
@@ -186,6 +187,7 @@ static void run_frame(void) {
             P->cpu.pc = P->cpu.r[31]; P->cpu.next_pc = P->cpu.pc + 4;
         }
         if (skip_intro && P->cpu.pc >= 0x8005AF54 && P->cpu.pc <= 0x800687B0) intro_skip();
+        if (apc_pc_on) apercu_parcours_pc();                   /* aperçu des parcours : caméra posée (processus enfant) */
         if (rc_mode) cpu_block(); else cpu_step();
         hw_tick();
         if (etat_now && !P->frame_done) { if (etat_now == 2) return; etat_top(); }   /* sauvegarde en attente (1) : ici, rien du C lisible sur la pile ; fin de l'essai après un chargement (2) */
@@ -951,6 +953,10 @@ static void win_poll(void) {                  /* messages, manette, réglages du
     { extern int gpu_arbres; SET(gpu_arbres, cfg.arbres && !classic); }
     SET(fx_speed, cfg.speed && !classic && !(aq_mask & AQ_SPEED)); SET(vit_gte_on, fx_speed && gpu_scale > 1);
     SET(costumes_on, cfg.tissus && !classic);   /* tissus HD des costumes (costumes.c) */
+    {   /* aperçu des parcours : image, survol, photo d'origine ; les images de la vue sont lues par le fil de rendu */
+        int m = classic || cfg.apercu == 2 ? 0 : cfg.apercu + 1;
+        if (m != apc_mode) { pipe_join(); apercu_parcours_mode(m); }
+    }
 #undef SET
     if (chg && wlog) j_opts_maj();
     if (want_wide() != win_wide) apply_window();   /* option 16:9 changée (menu ou écran REMIX du jeu) : la fenêtre suit */
@@ -1243,7 +1249,8 @@ typedef struct { int from, to; u16 b; } Press;
 typedef struct { int frame; char path[260]; } Shot;
 
 /* options du mode test (--headless) */
-static const char *journalf, *hashf, *wav, *music_cli, *perso_dir, *perso_dump; static int headless = -1, ibench, toc, vbench;
+static int fab_ok, apc_auto;                                    /* --fabrique-apercu : vue écrite */
+static const char *fab_arg, *journalf, *hashf, *wav, *music_cli, *perso_dir, *perso_dump; static int headless = -1, ibench, toc, vbench;
 static struct { int f, t; double a; char path[260]; } ishots[256]; static int nishots;   /* test : --ishot F:alpha:img.png, --tshot F:retard:img.png */
 static Press press[256]; static int npress, hz_from, hz_to = -1; static u32 hz_seed = 1; static Shot shots[256]; static int nshots; static Shot d2f[64]; static int nd2;
 static int mk_f[96], mk_t[96], mk_c[96], nmk;           /* test : --menu-key F:onglet:ligne (comme Entrée dans le menu) */
@@ -1256,6 +1263,7 @@ static struct { int f; u32 a, v; } pokes[32]; static int npoke;   /* test : --po
 static int hl_f; static FILE *hl_hf, *hl_wf; static u32 hl_wav_n;
 static u16 script_pad(int f) {                                /* boutons programmés de l'image f */
     u16 b = 0; for (int i = 0; i < npress; i++) if (f >= press[i].from && f <= press[i].to) b |= press[i].b;
+    b |= apercu_fab_pad(f);                                   /* --fabrique-apercu : touches du script */
     if (f >= hz_from && f <= hz_to) {                         /* --hasard : bouton tiré toutes les 8 images */
         static const char *hz_b[] = { "UP", "DOWN", "LEFT", "RIGHT", "CROSS", "CROSS", "CROSS", "START", "CIRCLE",
                                       "TRIANGLE", "SQUARE", "L1", "R1", "LEFT+CROSS", "RIGHT+CROSS", "UP+CROSS" };
@@ -1305,6 +1313,22 @@ static void hl_vblank(void) {
     if (cfg.aspect == 2) scene_tick();                        /* --16-9 : course (image 3D) ou écran 2D */
 #endif
     for (int i = 0; i < nshots; i++) if (shots[i].frame == f) { grab(); save_png(shots[i].path); }
+    {   /* aperçu des parcours : --fabrique-apercu (processus enfant), --apercu-sortie (essais) : vue du parcours
+         * (images agrandies, neige, éclairage) ajoutée au cache */
+        extern u32 gpu_flips; static u32 vu = ~0u;
+        int a = apercu_fab_vblank(f, race_now());
+        if (a == 1) {                                         /* la vue approche : x4 et nouveaux graphismes */
+            gpu_set_scale(4); gpu_sans_hud = !getenv("APC_HUD"); gpu_subpixel = gpu_perspective = 1;
+            { const char *e = getenv("APC_FX"); int x = e ? atoi(e) : 7; fx_snow = x & 1; fx_light = x >> 1 & 1; ciel_on = x >> 2 & 1; } fx_speed = 0; { extern int gpu_arbres; gpu_arbres = 1; }
+        }
+        if (a == 3) { char p[700]; apercu_fab_png(p, sizeof p); grab(); save_png(p); }
+        if (a == 2 || a < 0) { fab_ok = a == 2 && (fab_ok || getenv("APC_PAS")); headless = f; }
+        if (apc_f1 > 0 && f >= apc_f0 && f <= apc_f1 && gpu_flips != vu) {
+            vu = gpu_flips; grab(); apercu_parcours_ajoute(fb, fb_w, fb_h);
+            if (f == apc_f0 && getenv("APC_PNG")) save_png(getenv("APC_PNG"));   /* essais : la vue entière */
+        }
+        if (apc_f1 > 0 && f == apc_f1) fab_ok = apercu_parcours_ferme();
+    }
     etat_pending_tick(st_save_f >= 0 && !st_saved && f >= st_save_f);
     etat_now = st_save_f >= 0 && !st_saved && f >= st_save_f;   /* --savestate : prise au prochain tour de run_frame */
 #ifdef _WIN32
@@ -1468,6 +1492,12 @@ int main(int argc, char **argv) {
             char *e; pokes[npoke].f = (int)strtol(argv[++i], &e, 10);
             if (*e == ':') { pokes[npoke].a = (u32)strtoul(e + 1, &e, 16); if (*e == ':') { pokes[npoke].v = (u32)strtoul(e + 1, 0, 16); npoke++; } }
         }
+        else if (!strcmp(argv[i], "--vue-parcours") && i + 1 < argc) { if (!apercu_parcours_vue(argv[++i])) fprintf(stderr, "--vue-parcours : attendu F0-F1:droite,haut,avant,lacet,tangage[:pose 2]\n"); }
+        else if (!strcmp(argv[i], "--apercu-sortie") && i + 1 < argc) { if (!apercu_parcours_sortie(argv[++i])) fprintf(stderr, "--apercu-sortie : attendu F0-F1:fichier\n"); }
+        else if (!strcmp(argv[i], "--apercu-cache") && i + 1 < argc) { apercu_parcours_cache(argv[++i]); apercu_fab_dossier(argv[i]); }
+        else if (!strcmp(argv[i], "--apercu-auto")) apc_auto = 1;   /* essais : fabrication en arrière-plan comme en fenêtre */
+        else if (!strcmp(argv[i], "--fabrique-apercu") && i + 1 < argc) { fab_arg = argv[++i]; if (headless < 0) headless = 30000; }
+        else if (!strcmp(argv[i], "--sans-hud")) { extern int gpu_sans_hud; gpu_sans_hud = 1; }
         else if (!strcmp(argv[i], "--neige")) fx_on |= 1;
         else if (!strcmp(argv[i], "--eclairage")) fx_on |= 2;
         else if (!strcmp(argv[i], "--vitesse")) fx_on |= 4;
@@ -1553,6 +1583,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     version_detect(cue); version_set_exe_dir(dir);
+    if (fab_arg && !apercu_fab_debut(fab_arg, &headless)) return 2;   /* processus enfant de l'aperçu des parcours */
     if (toc) { cd_print_toc(stdout); return 0; }
     if (headless < 0 || P->trace) fprintf(stderr, "disque : %s\n", cd_disc_kind());
     if (cd_disc_info()[0]) fprintf(stderr, "attention : %s\n", cd_disc_info());
@@ -1581,6 +1612,7 @@ int main(int argc, char **argv) {
     { u8 s16[2048]; if (cd_read_sector_user(16, s16)) for (int i = 0; i + 8 <= 2048; i++) if (!memcmp(s16 + i, "CB2REMIX", 8)) { remix_present = cb2_version == CB2_EUROPE; break; } }   /* menu du Remix : adresses européennes */
     menu_init(remix_present);
     if (headless < 0) settings_load(dir);
+    if (headless < 0 || apc_auto) apercu_parcours_init(dir, cue, j_bios);   /* aperçu des parcours : apercus\ à côté de l'exe */
     if (music_cli) { snprintf(cfg_music_path, sizeof cfg_music_path, "%s", music_cli); cfg.music = 1; }   /* musiques de l'autre version */
     if (cfg.music && !version_music_apply()) fprintf(stderr, "musiques : autre version introuvable (%s)\n", cfg_music_path[0] ? cfg_music_path : "pas de chemin");
     regions_apply();                                  /* écran titre, panneaux, musique de chargement de l'autre version */
@@ -1664,7 +1696,7 @@ int main(int argc, char **argv) {
             memcpy(wh_ + 36, "data", 4); v = hl_wav_n * 4; memcpy(wh_ + 40, &v, 4);
             fseek(hl_wf, 0, SEEK_SET); fwrite(wh_, 1, 44, hl_wf); fclose(hl_wf);
         }
-        return 0;
+        return fab_arg && !fab_ok ? 1 : 0;
     }
 #ifdef _WIN32
     {

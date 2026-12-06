@@ -1,0 +1,562 @@
+/* Aperçu des parcours : la photo d'un parcours ou d'une épreuve (écrans COURSE du hub, TOUR COMPETITION / ROUND)
+ * remplacée, à l'affichage seulement, par une vue du vrai parcours rendue par le portage (x4, neige, éclairage).
+ *
+ * Rien du jeu n'est stocké dans le dépôt : la vue est calculée depuis le disque du joueur, la première fois qu'une
+ * photo s'affiche, par un processus enfant (cb2native.exe --fabrique-apercu, sans fenêtre, priorité basse) qui fait
+ * tourner le jeu depuis le BIOS jusqu'à la course (touches et parcours choisis par un petit script, européen ou
+ * américain), déplace la caméra et écrit l'image dans apercus\ à côté de l'exe. Pendant ce temps la photo d'origine
+ * reste affichée ; le menu n'attend jamais. Le journal (cb2native.log) note chaque fabrication.
+ *
+ * Caméra : posée au retour de GsSetRefView2 (adresse propre à chaque disque : le processus enfant fait tourner le code
+ * du jeu sans les fonctions lisibles, l'adresse du processeur suffit), à partir de celle du jeu : position C, cap psi.
+ *  - vue relative (une seule pose) : à chaque image, C + décalage dans le repère horizontal du cap, cap + lacet, tangage ;
+ *  - trajet (deux poses, survol animé) : jeu en pause, C et psi notés à la première image, la pose glisse de a à b.
+ * L'interface de la course n'est pas dessinée dans l'image agrandie (gpu_sans_hud). */
+#include "psx.h"
+#include "recomp.h"
+#include "apercu_parcours.h"
+#include "menu.h"
+#include "journal.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+typedef struct { double right, up, fwd, yaw, pitch; } Pose;
+static struct { int on, f0, f1, trajet, des; Pose a, b; int pris; double C0[3], psi0; } vue;
+
+static double lisse(double s) { if (s < 0) s = 0; if (s > 1) s = 1; return s * s * (3 - 2 * s); }
+
+/* fabrication : vues de course comptées (une par image du jeu) */
+static int fab_vues; static u32 fab_flip = ~0u;
+
+static void vue_hook(u32 wsm, u32 pv) {
+    int f = (int)P->frames;
+    double R[3][3], T[3], n[3];
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) R[i][j] = (s16)LH(wsm + 2 * (3 * i + j)) / 4096.0;
+        T[i] = (s32)LW(wsm + 20 + 4 * i);
+        n[i] = sqrt(R[i][0] * R[i][0] + R[i][1] * R[i][1] + R[i][2] * R[i][2]);
+        if (n[i] < 1e-6) return;
+    }
+    if (!LW(pv + 28)) {                             /* vue fixe (flèche jaune du guidage, posée devant l'écran) : envoyée
+                                                     * derrière la caméra, plus rien n'est dessiné avec elle */
+        if (gpu_sans_hud && vue.on && f >= vue.f0 && f <= vue.f1) SW(wsm + 28, (u32)(s32)-1000000);
+        return;
+    }
+    { extern u32 gpu_flips; if (gpu_flips != fab_flip) { fab_flip = gpu_flips; fab_vues++; } }
+    if (!vue.on || f < vue.f0 || f > vue.f1 || vue.des) return;
+    /* C = -R^-1 T (inverse par les cofacteurs) */
+    double det = R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0]) + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
+    if (fabs(det) < 1e-9) return;
+    double I[3][3];
+    I[0][0] = (R[1][1] * R[2][2] - R[1][2] * R[2][1]) / det; I[0][1] = (R[0][2] * R[2][1] - R[0][1] * R[2][2]) / det; I[0][2] = (R[0][1] * R[1][2] - R[0][2] * R[1][1]) / det;
+    I[1][0] = (R[1][2] * R[2][0] - R[1][0] * R[2][2]) / det; I[1][1] = (R[0][0] * R[2][2] - R[0][2] * R[2][0]) / det; I[1][2] = (R[0][2] * R[1][0] - R[0][0] * R[1][2]) / det;
+    I[2][0] = (R[1][0] * R[2][1] - R[1][1] * R[2][0]) / det; I[2][1] = (R[0][1] * R[2][0] - R[0][0] * R[2][1]) / det; I[2][2] = (R[0][0] * R[1][1] - R[0][1] * R[1][0]) / det;
+    double C[3];
+    for (int i = 0; i < 3; i++) C[i] = -(I[i][0] * T[0] + I[i][1] * T[1] + I[i][2] * T[2]);
+    double psi = atan2(R[2][0] / n[2], R[2][2] / n[2]);
+    if (getenv("APC_LOG")) fprintf(stderr, "vue %d (%d) C=(%.0f %.0f %.0f) cap=%.1f tangage=%.1f\n", f, fab_vues, C[0], C[1], C[2], psi * 180 / M_PI, asin(R[2][1] / n[2]) * 180 / M_PI);
+    Pose p = vue.a;
+    if (vue.trajet) {
+        if (!vue.pris) { memcpy(vue.C0, C, sizeof C); vue.psi0 = psi; vue.pris = 1; }
+        memcpy(C, vue.C0, sizeof C); psi = vue.psi0;
+        double s = lisse(vue.f1 > vue.f0 ? (double)(f - vue.f0) / (vue.f1 - vue.f0) : 0);
+        p.right = vue.a.right + (vue.b.right - vue.a.right) * s; p.up = vue.a.up + (vue.b.up - vue.a.up) * s;
+        p.fwd = vue.a.fwd + (vue.b.fwd - vue.a.fwd) * s; p.yaw = vue.a.yaw + (vue.b.yaw - vue.a.yaw) * s;
+        p.pitch = vue.a.pitch + (vue.b.pitch - vue.a.pitch) * s;
+    }
+    double rx = cos(psi), rz = -sin(psi), fx = sin(psi), fz = cos(psi);   /* repère horizontal du cap (y vers le bas) */
+    double pos[3] = { C[0] + p.right * rx + p.fwd * fx, C[1] - p.up, C[2] + p.right * rz + p.fwd * fz };
+    double ps = psi + p.yaw * M_PI / 180, th = p.pitch * M_PI / 180;
+    double F[3] = { sin(ps) * cos(th), sin(th), cos(ps) * cos(th) }, Rt[3] = { cos(ps), 0, -sin(ps) };
+    double D[3] = { F[1] * Rt[2] - F[2] * Rt[1], F[2] * Rt[0] - F[0] * Rt[2], F[0] * Rt[1] - F[1] * Rt[0] };
+    const double *rows[3] = { Rt, D, F };
+    for (int i = 0; i < 3; i++) {
+        double t = 0;
+        for (int j = 0; j < 3; j++) {
+            double v = rows[i][j] * n[i];
+            int q = (int)lround(v * 4096); if (q > 32767) q = 32767; if (q < -32768) q = -32768;
+            SH(wsm + 2 * (3 * i + j), (u16)q);
+            t += v * pos[j];
+        }
+        SW(wsm + 20 + 4 * i, (u32)(s32)lround(-t));
+    }
+}
+
+/* Point d'accroche : retour de GsSetRefView2 ou GsSetRefView2L (la course), vu par l'adresse du processeur entre deux
+ * blocs de code. La matrice monde -> écran (GsWSMATRIX) vient d'être calculée et copiée dans GsWSMATRIX_ORG : on la
+ * change, puis on recopie. Adresses du disque américain : même code, 0xD0 plus bas (vérifié mot à mot), variables
+ * 0x340 plus bas (tools/port_usa.py). */
+int apc_pc_on;
+static u32 pc_fn, pc_fnl, pc_wsm, pc_org, pc_ret, pc_sp, pc_pv; static int pc_wait;
+static void apc_adresses(void) {
+    if (cb2_version == CB2_USA) { pc_fn = 0x8002F760; pc_fnl = 0x800308B4; pc_wsm = 0x80058EE0; pc_org = 0x80058AE0; }
+    else { pc_fn = 0x8002F830; pc_fnl = 0x80030984; pc_wsm = 0x80059220; pc_org = 0x80058E20; }   /* européen (et Remix) */
+}
+void apercu_parcours_pc(void) {
+    Cpu *c = &P->cpu;
+    if (c->pc == pc_fn || c->pc == pc_fnl) { pc_ret = c->r[31]; pc_sp = c->r[29]; pc_pv = c->r[4]; pc_wait = 1; }
+    else if (pc_wait && c->pc == pc_ret && c->r[29] == pc_sp) {
+        pc_wait = 0;
+        vue_hook(pc_wsm, pc_pv);
+        for (int i = 0; i < 32; i += 4) SW(pc_org + i, LW(pc_wsm + i));
+    }
+}
+
+/* --vue-parcours F0-F1:droite,haut,avant,lacet,tangage[:droite,haut,avant,lacet,tangage] (essais) */
+int apercu_parcours_vue(const char *arg) {
+    Pose a = { 0 }, b = { 0 }; int f0, f1, k = 0;
+    if (sscanf(arg, "%d-%d:%lf,%lf,%lf,%lf,%lf%n", &f0, &f1, &a.right, &a.up, &a.fwd, &a.yaw, &a.pitch, &k) < 7) return 0;
+    vue.trajet = arg[k] == ':' && sscanf(arg + k + 1, "%lf,%lf,%lf,%lf,%lf", &b.right, &b.up, &b.fwd, &b.yaw, &b.pitch) == 5;
+    vue.on = 1; vue.f0 = f0; vue.f1 = f1; vue.a = a; vue.b = b; vue.pris = 0;
+    { extern int game_on; game_on = 0; }           /* code du jeu (blocs) : l'accroche voit l'adresse de GsSetRefView2 */
+    apc_adresses(); apc_pc_on = 1;
+    return 1;
+}
+
+/* ------------------------------------------------------------------ recettes : vues et photos
+ * Une vue par parcours ou épreuve (fichier du cache) : comment y aller depuis le BIOS (mode de l'écran des modes :
+ * 1 Free Style, 2 Big Air, 3 Half Pipe, 4 Board Park ; parcours posé à l'écran COURSE), à quelle image de la course
+ * (vues de course comptées depuis la première) prendre la vue, et la pose de la caméra. Une photo (empreinte des
+ * texels décodés, FNV-1a, comme les recettes de textes) renvoie à une vue et donne son titre : lignes et boîtes (texels
+ * de la photo, hauteur des capitales). Aucun pixel du jeu ici. */
+typedef struct { const char *fichier; signed char mode, parcours; short t, t_us; Pose a; } ApcVue;
+static const ApcVue APC_VUES[] = {
+    /* fichier            mode parcours  t (Europe, États-Unis : le rider ne suit pas le même chemin en NTSC)
+     *                                         pose (droite, haut, avant, lacet, tangage) ; survol : de là vers
+     *                                         la droite, le haut et l'avant (+150, +20, +100), lacet +15° */
+    { "whiteresort",      1,  0, 1680, 1790, { 0, 300, 350, 40, 4 } },
+    { "sunsetdownhill",   1,  1,  900, 1180, { 0, 300, 350, 0, 4  } },
+    { "bearintheforest",  1,  2, 1500, 1740, { 0, 200, 150, 10, 8 } },
+    { "railroadtrip",     1,  3,  450,  540, { 0, 300, 350, 0, 4  } },
+    { "takeiteasy",       1,  4,  750,  920, { 0, 300, 350, 0, 4  } },
+    { "pipelinecanyon",   1,  5, 1050, 1300, { 0, 300, 350, 0, 4  } },
+    { "freezingpoint",    1,  6,  600,  780, { 0, 300, 350, 0, 4  } },
+    { "windingriver",     1,  7, 1500, 1500, { 0, 200, 150, 0, 8  } },
+    { "snowruins",        1,  8, 1500,  660, { 0, 200, 150, 0, 8  } },
+    { "diveintothecave",  1,  9, 1300, 1600, { 0, 150, 300, 0, 6  } },
+    { "stadiumkicker",    2, -1,  200,  200, { 0, 300, 350, 0, 4  } },
+    { "halfpipe",         3, -1,  400,  400, { 0, 300, 350, 0, 4  } },
+    { "boardpark",        4, -1, 1100, 1380, { 0, 300, 350, 0, 4  } },
+};
+enum { APC_NV = sizeof APC_VUES / sizeof *APC_VUES };
+typedef struct { u32 sum; signed char vue; const char *ligne[2]; unsigned char boite[2][4]; } ApcPhoto;
+static const ApcPhoto APC_PHOTOS[] = {
+    /* empreinte    vue  titre (une ou deux lignes)          boîtes (x0, y0, x1, y1 en texels, capitales) */
+    { 0x78887f0bu, 0, { "WHITE RESORT" },                  { { 17, 16, 85, 24 } } },
+    { 0xe3927648u, 1, { "SUNSET DOWNHILL" },               { { 18, 16, 95, 23 } } },
+    { 0x32047d69u, 2, { "BEAR", "IN THE FOREST" },         { { 17, 14, 39, 20 }, { 22, 21, 85, 27 } } },
+    { 0xfe7e5986u, 3, { "RAILROAD", "TRIP" },              { { 19, 12, 64, 20 }, { 57, 20, 74, 26 } } },
+    { 0xd15595cfu, 4, { "TAKE IT EASY" },                  { { 14, 55, 79, 63 } } },
+    { 0xfca3cd4bu, 5, { "PIPELINE CANYON" },               { { 15, 11, 89, 18 } } },
+    { 0x874f655du, 6, { "FREEZING POINT" },                { { 20, 56, 97, 63 } } },
+    { 0xe5e75fd7u, 7, { "WINDING RIVER" },                 { { 18, 56, 91, 63 } } },
+    { 0x55088d68u, 8, { "SNOW RUINS" },                    { { 33, 55, 92, 62 } } },
+    { 0x3c6e3d5au, 9, { "DIVE INTO", "THE CAVE" },         { { 12, 57, 62, 65 }, { 40, 67, 84, 74 } } },
+    { 0xc88e404du, 10, { "STADIUM", "KICKER" },            { { 30, 12, 66, 19 }, { 58, 20, 87, 27 } } },   /* hub */
+    { 0xf320022cu, 10, { "STADIUM", "KICKER" },            { { 30, 12, 66, 19 }, { 58, 20, 87, 27 } } },   /* ROUND */
+    { 0xde1ae033u, 11, { "HALF PIPE" },                    { { 15, 15, 64, 22 } } },
+    { 0x4d536ef0u, 12, { "BOARD PARK" },                   { { 30, 59, 92, 66 } } },
+};
+enum { APC_NP = sizeof APC_PHOTOS / sizeof *APC_PHOTOS };
+
+/* ------------------------------------------------------------------ cache de la vue (fichier dans apercus\)
+ * « CB2APC1 » + u16 largeur, hauteur + u32 nombre d'images, puis les images en 15 bits (format de la mémoire vidéo).
+ * Une image : la vue agrandie (x4) recadrée aux proportions de la photo du jeu (112 x 80 texels) et réduite à 4 points
+ * par texel (moyenne des pixels couverts : plus fin qu'un rendu direct), tramée avant le passage en 15 bits.
+ * Écrit sous un nom provisoire puis renommé : le jeu ne lit jamais un fichier à moitié écrit. */
+enum { APC_W = 112, APC_H = 80, APC_F = 4, OW = APC_W * APC_F, OH = APC_H * APC_F };
+int apc_f0, apc_f1;
+static FILE *apc_out; static u32 apc_nout; static char apc_out_path[600];
+
+static int apc_ouvre(const char *path) {
+    snprintf(apc_out_path, sizeof apc_out_path, "%s", path);
+    char tmp[620]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    apc_out = fopen(tmp, "wb"); if (!apc_out) return 0;
+    fwrite("CB2APC1", 1, 8, apc_out);
+    u16 wh[2] = { OW, OH }; u32 n = 0; fwrite(wh, 2, 2, apc_out); fwrite(&n, 4, 1, apc_out);
+    apc_nout = 0;
+    return 1;
+}
+int apercu_parcours_sortie(const char *arg) {       /* essais : --apercu-sortie F0-F1:fichier */
+    int f0, f1, k = 0;
+    if (sscanf(arg, "%d-%d:%n", &f0, &f1, &k) < 2 || !k || !apc_ouvre(arg + k)) return 0;
+    apc_f0 = f0; apc_f1 = f1;
+    return 1;
+}
+void apercu_parcours_ajoute(const u32 *fb, int w, int h) {
+    static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+    if (!apc_out || w < OW || h < OH) return;
+    int ch = w * APC_H / APC_W; if (ch > h) ch = h;
+    int y0 = (h - ch) * 45 / 100;                  /* un peu plus de ciel que de premier plan */
+    static u16 img[OW * OH];
+    for (int j = 0; j < OH; j++) for (int i = 0; i < OW; i++) {
+        int xa = i * w / OW, xb = (i + 1) * w / OW, ya = y0 + j * ch / OH, yb = y0 + (j + 1) * ch / OH;
+        if (xb <= xa) xb = xa + 1; if (yb <= ya) yb = ya + 1;
+        u32 r = 0, g = 0, b = 0, n = 0;
+        for (int y = ya; y < yb; y++) for (int x = xa; x < xb; x++) { u32 c = fb[(size_t)y * w + x]; r += c >> 16 & 255; g += c >> 8 & 255; b += c & 255; n++; }
+        int d = bayer[j & 3][i & 3] / 2;           /* 0..7 : un huitième de marche de 15 bits */
+        int R = ((int)(r / n) + d) >> 3, G = ((int)(g / n) + d) >> 3, B = ((int)(b / n) + d) >> 3;
+        if (R > 31) R = 31; if (G > 31) G = 31; if (B > 31) B = 31;
+        img[j * OW + i] = (u16)(R | G << 5 | B << 10);
+    }
+    fwrite(img, 2, (size_t)OW * OH, apc_out); apc_nout++;
+}
+int apercu_parcours_ferme(void) {
+    if (!apc_out) return 0;
+    fseek(apc_out, 12, SEEK_SET); fwrite(&apc_nout, 4, 1, apc_out);
+    int ok = !ferror(apc_out); fclose(apc_out); apc_out = 0;
+    char tmp[620]; snprintf(tmp, sizeof tmp, "%s.tmp", apc_out_path);
+#ifdef _WIN32
+    ok = ok && apc_nout && MoveFileExA(tmp, apc_out_path, MOVEFILE_REPLACE_EXISTING);
+#else
+    ok = ok && apc_nout && !rename(tmp, apc_out_path);
+#endif
+    if (!ok) remove(tmp);
+    fprintf(stderr, "aperçu du parcours : %u image(s) %s %s\n", apc_nout, ok ? "écrites dans" : "perdues pour", apc_out_path);
+    return ok;
+}
+
+/* ------------------------------------------------------------------ fabrication (processus enfant)
+ * cb2native.exe --fabrique-apercu fichier[:survol] --apercu-cache dossier disque : depuis le BIOS, touches du script
+ * (européen ou américain : écrans plus lents en NTSC), parcours posé à l'écran COURSE, puis course. En x1 jusqu'à
+ * quelques images de la vue (rapide), puis x4 avec neige, éclairage, arbres et fonds réalistes. */
+static struct { int on, v, survol, etat, f_x4, f_pause, f_fin, pas; char dir[400]; Pose a; int t; } fab;
+typedef struct { short start1, start2, down0, poke, hub; } ApcScript;
+static const ApcScript SCRIPT_EU = { 2200, 2400, 2550, 3420, 3600 }, SCRIPT_US = { 2200, 2500, 2650, 3900, 4000 };
+
+int apercu_fab_debut(const char *arg, int *frames) {
+    char nom[64]; snprintf(nom, sizeof nom, "%s", arg);
+    char *c = strchr(nom, ':'); fab.survol = c && !strcmp(c + 1, "survol"); if (c) *c = 0;
+    fab.v = -1;
+    for (int i = 0; i < APC_NV; i++) if (!strcmp(APC_VUES[i].fichier, nom)) fab.v = i;
+    if (fab.v < 0) { fprintf(stderr, "--fabrique-apercu : vue inconnue %s\n", nom); return 0; }
+    if (cb2_version == CB2_AUTRE) { fprintf(stderr, "--fabrique-apercu : disque inconnu\n"); return 0; }
+    fab.a = APC_VUES[fab.v].a; fab.t = cb2_version == CB2_USA ? APC_VUES[fab.v].t_us : APC_VUES[fab.v].t;
+    {   /* essais : APC_VUE="t:droite,haut,avant,lacet,tangage" remplace la vue ; APC_PAS=n : une image toutes les n vues */
+        const char *e = getenv("APC_VUE"); Pose p; int t;
+        if (e && sscanf(e, "%d:%lf,%lf,%lf,%lf,%lf", &t, &p.right, &p.up, &p.fwd, &p.yaw, &p.pitch) == 6) { fab.t = t; fab.a = p; }
+        e = getenv("APC_PAS"); fab.pas = e ? atoi(e) : 0;
+    }
+    { extern int game_on; game_on = 0; }
+    apc_adresses(); apc_pc_on = 1;
+    vue.on = 1; vue.f0 = 0; vue.f1 = 1 << 30; vue.a = fab.a; vue.trajet = 0; vue.des = 1;
+    fab.on = 1; fab.etat = 0;
+    *frames = 30000;                                    /* au plus (échec sinon) */
+    return 1;
+}
+const char *apercu_fab_dir(void) { return fab.dir; }
+void apercu_fab_dossier(const char *dir) { snprintf(fab.dir, sizeof fab.dir, "%s", dir); }
+
+u16 apercu_fab_pad(int f) {
+    enum { START = 0x0008, UP = 0x0010, DOWN = 0x0040, CROSS = 0x4000 };
+    if (!fab.on) return 0;
+    const ApcScript *s = cb2_version == CB2_USA ? &SCRIPT_US : &SCRIPT_EU;
+    int m = APC_VUES[fab.v].mode, in = 0;
+    #define T(x) (f >= (x) && f < (x) + 6)
+    if (T(s->start1) || T(s->start2)) return START;
+    for (int i = 0; i < m; i++) if (T(s->down0 + 50 * i)) return DOWN;
+    if (T(s->down0 + 200) || (m != 4 && T(s->down0 + 400))) return CROSS;
+    if (T(s->hub) || T(s->hub + 100)) return DOWN;
+    if (T(s->hub + 200)) return CROSS;
+    if (fab.f_pause && T(fab.f_pause)) return START;    /* survol : jeu en pause, la caméra seule bouge */
+    #undef T
+    (void)in;
+    return 0;
+}
+
+/* une fois par VBlank ; renvoie 1 : passer en x4 maintenant, 2 : fini, 3 : image d'essai à garder, -1 : échec */
+int apercu_fab_vblank(int f, int en_course) {
+    if (!fab.on) return 0;
+    const ApcScript *s = cb2_version == CB2_USA ? &SCRIPT_US : &SCRIPT_EU;
+    const ApcVue *v = &APC_VUES[fab.v];
+    if (f == s->poke && v->parcours >= 0) SH(cb2_version == CB2_USA ? 0x800570DCu : 0x8005741Cu, (u16)v->parcours);
+    switch (fab.etat) {
+    case 0:                                             /* vers la course */
+        if (!en_course) fab_vues = 0;
+        else if (fab_vues > 0) { fab.etat = 1; fprintf(stderr, "aperçu : course à l'image %d\n", f); }
+        if (fab.etat == 0 && f > s->hub + 3000) { fprintf(stderr, "aperçu : pas de course à l'image %d\n", f); return -1; }
+        return 0;
+    case 1:                                             /* course : la vue arrive */
+        if (fab.pas > 0) {                              /* essais : image toutes les « pas » vues, caméra posée */
+            static int vu; vue.des = 0;
+            if (fab_vues % fab.pas == 0 && fab_vues != vu) { vu = fab_vues; if (fab_vues >= fab.t) return 2; return 3; }
+            return 0;
+        }
+        if (fab_vues >= fab.t - 12) {
+            vue.des = 0; fab.etat = 2;
+            return 1;
+        }
+        if (f > s->hub + 30000) return -1;
+        return 0;
+    case 2:
+        if (fab_vues < fab.t) return 0;
+        {
+            char p[600]; snprintf(p, sizeof p, "%s/%s%s.apc", fab.dir, v->fichier, fab.survol ? "_survol" : "");
+            if (!apc_ouvre(p)) { fprintf(stderr, "aperçu : %s impossible à écrire\n", p); return -1; }
+        }
+        if (!fab.survol) { apc_f0 = apc_f1 = f; fab.etat = 4; return 0; }
+        fab.f_pause = f + 1; fab.etat = 3;              /* pause, puis trajet de la pose a à la pose b */
+        vue.trajet = 1; vue.pris = 0; vue.b = fab.a; vue.b.right += 150; vue.b.up += 20; vue.b.fwd += 100; vue.b.yaw += 15; vue.f0 = f + 6; vue.f1 = f + 6 + 235;
+        apc_f0 = vue.f0 + 8; apc_f1 = vue.f1;   /* la pause a pris, la caméra posée */
+        return 0;
+    case 3: case 4:
+        if (f < apc_f1) return 0;
+        return 2;                                       /* main.c ferme le fichier à apc_f1 */
+    }
+    return 0;
+}
+void apercu_fab_png(char *buf, int n) { snprintf(buf, (size_t)n, "%s/%s_%04d.png", fab.dir, APC_VUES[fab.v].fichier, fab_vues); }
+
+/* ------------------------------------------------------------------ affichage : la photo du jeu remplacée
+ * Image composée à chaque image de la vue : le cadre peint (texels verts) et le transparent restent ceux du jeu, la
+ * photo devient la vue, et le titre est redessiné (police libre Liberation Sans, OFL, penchée et grossie), de la
+ * couleur du jeu (moyenne des texels sombres de la boîte), avec un léger halo clair (la vue est plus chargée que la
+ * photo). */
+int apc_actif, apc_mode = 1;                    /* 1 : image du parcours, 2 : survol animé, 0 : photo d'origine */
+static char apc_dir[400];
+static struct { int charge, n, echec; u16 *vue; u16 **img; u32 sum; } apc[APC_NV];
+
+static void apc_oublie(int k) {
+    for (int i = 0; i < apc[k].n; i++) free(apc[k].img[i]);
+    free(apc[k].img); free(apc[k].vue);
+    memset(&apc[k], 0, sizeof apc[k]);
+}
+void apercu_parcours_cache(const char *dir) { snprintf(apc_dir, sizeof apc_dir, "%s", dir); apc_actif = apc_mode != 0; }
+void apercu_parcours_mode(int m) {
+    if (m == apc_mode) return;
+    apc_mode = m; apc_actif = apc_dir[0] && m != 0;
+    for (int k = 0; k < APC_NV; k++) { int e = apc[k].echec; apc_oublie(k); apc[k].echec = e; }
+}
+int apercu_parcours_taille(int w, int h) { return apc_actif && w == APC_W && h == APC_H; }
+
+static int apc_charge(int k) {
+    if (apc[k].charge) return apc[k].n > 0;
+    char path[600]; snprintf(path, sizeof path, "%s/%s%s.apc", apc_dir, APC_VUES[k].fichier, apc_mode == 2 ? "_survol" : "");
+    FILE *f = fopen(path, "rb"); if (!f) return 0;      /* pas encore là : on réessaiera (fabrication en cours) */
+    apc[k].charge = 1;
+    char m[8]; u16 wh[2]; u32 n = 0;
+    if (fread(m, 1, 8, f) != 8 || memcmp(m, "CB2APC1", 8) || fread(wh, 2, 2, f) != 2 || wh[0] != OW || wh[1] != OH || fread(&n, 4, 1, f) != 1 || !n || n > 2000) { fclose(f); return 0; }
+    apc[k].vue = malloc((size_t)n * OW * OH * 2); apc[k].img = calloc(n, sizeof *apc[k].img);
+    if (!apc[k].vue || !apc[k].img || fread(apc[k].vue, 2, (size_t)n * OW * OH, f) != (size_t)n * OW * OH) { fclose(f); free(apc[k].vue); free(apc[k].img); apc[k].vue = 0; apc[k].img = 0; return 0; }
+    fclose(f); apc[k].n = (int)n;
+    return 1;
+}
+
+/* fabrication en arrière-plan : un processus enfant à la fois */
+static char apc_disque[700], apc_bios[800];
+void apercu_parcours_init(const char *exe_dir, const char *disque, const char *bios) {
+    snprintf(apc_disque, sizeof apc_disque, "%s", disque); snprintf(apc_bios, sizeof apc_bios, "%s", bios);
+    char d[400]; snprintf(d, sizeof d, "%sapercus", exe_dir);
+    if (!apc_dir[0]) apercu_parcours_cache(d);
+}
+#ifdef _WIN32
+static HANDLE apc_proc; static int apc_proc_k, apc_proc_mode; static DWORD apc_proc_t0;
+static void apc_suivi(void) {
+    if (!apc_proc || WaitForSingleObject(apc_proc, 0) != WAIT_OBJECT_0) return;
+    DWORD code = 1; GetExitCodeProcess(apc_proc, &code); CloseHandle(apc_proc); apc_proc = 0;
+    int k = apc_proc_k; double s = (GetTickCount() - apc_proc_t0) / 1000.0;
+    if (code == 0) journal("aperçu des parcours : %s%s fabriqué en %.0f s", APC_VUES[k].fichier, apc_proc_mode == 2 ? " (survol)" : "", s);
+    else { journal("aperçu des parcours : échec de la fabrication de %s (code %lu, %.0f s) ; photo d'origine gardée", APC_VUES[k].fichier, (unsigned long)code, s); if (apc_proc_mode == apc_mode) apc[k].echec = 1; }
+    if (apc_proc_mode == apc_mode) apc[k].charge = 0;   /* relu à la prochaine image */
+}
+static void apc_lance(int k) {
+    if (apc_proc || apc[k].echec || !apc_disque[0]) return;
+    char exe[MAX_PATH]; if (!GetModuleFileNameA(0, exe, sizeof exe)) return;
+    CreateDirectoryA(apc_dir, 0);
+    char cmd[2600];
+    snprintf(cmd, sizeof cmd, "\"%s\" --bios \"%s\" --fabrique-apercu %s%s --apercu-cache \"%s\" \"%s\"", exe, apc_bios,
+             APC_VUES[k].fichier, apc_mode == 2 ? ":survol" : "", apc_dir, apc_disque);
+    STARTUPINFOA si; PROCESS_INFORMATION pi; memset(&si, 0, sizeof si); si.cb = sizeof si; memset(&pi, 0, sizeof pi);
+    if (!CreateProcessA(0, cmd, 0, 0, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, 0, 0, &si, &pi)) {
+        journal("aperçu des parcours : processus de fabrication impossible à lancer (erreur %lu)", (unsigned long)GetLastError());
+        apc[k].echec = 1; return;
+    }
+    CloseHandle(pi.hThread);
+    apc_proc = pi.hProcess; apc_proc_k = k; apc_proc_mode = apc_mode; apc_proc_t0 = GetTickCount();
+    journal("aperçu des parcours : fabrication de %s%s (processus %lu, %s)", APC_VUES[k].fichier, apc_mode == 2 ? " (survol)" : "", (unsigned long)pi.dwProcessId, apc_dir);
+}
+#else
+static void apc_suivi(void) {}
+static void apc_lance(int k) { (void)k; }
+#endif
+
+#ifdef _WIN32
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const unsigned char POLICE_TITRE[] = {   /* port/polices/LiberationSans-Regular.ttf (SIL Open Font License) */
+#embed "../polices/LiberationSans-Regular.ttf"
+};
+#pragma clang diagnostic pop
+/* couverture (0..255) d'une ligne de titre, ajoutée (max) à cov (W x H) : texte étiré pour remplir la boîte
+ * (bx0, by0)-(bx1, by1) en hauteur de capitales */
+static void apc_titre(unsigned char *cov, const char *txt, int W, int H, int bx0, int by0, int bx1, int by1) {
+    static HANDLE mem; if (!mem) { DWORD n = 0; mem = AddFontMemResourceEx((void *)POLICE_TITRE, sizeof POLICE_TITRE, 0, &n); }
+    HDC dc = CreateCompatibleDC(0);
+    BITMAPINFO bi; memset(&bi, 0, sizeof bi); void *bits = 0;
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = W; bi.bmiHeader.biHeight = -H;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    HBITMAP bm = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, 0, 0);
+    if (!bm || !bits) { DeleteDC(dc); return; }
+    SelectObject(dc, bm);
+    int capH = by1 - by0, em = capH * 1000 / 688;     /* capitales de Liberation Sans : 0,688 em */
+    HFONT ft = CreateFontA(-em, 0, 0, 0, FW_NORMAL, TRUE, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, 0, ANTIALIASED_QUALITY, 0, "Liberation Sans");
+    SelectObject(dc, ft);
+    SIZE sz; GetTextExtentPoint32A(dc, txt, (int)strlen(txt), &sz);
+    TEXTMETRICA tm; GetTextMetricsA(dc, &tm);
+    int wid = tm.tmAveCharWidth * (bx1 - bx0) / (sz.cx > 0 ? sz.cx : 1);   /* largeur moyenne : texte à la largeur de la boîte */
+    DeleteObject(ft);
+    ft = CreateFontA(-em, wid, 0, 0, FW_NORMAL, TRUE, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, 0, ANTIALIASED_QUALITY, 0, "Liberation Sans");
+    SelectObject(dc, ft); GetTextMetricsA(dc, &tm); GetTextExtentPoint32A(dc, txt, (int)strlen(txt), &sz);
+    memset(bits, 0, (size_t)W * H * 4);
+    SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(255, 255, 255));
+    TextOutA(dc, bx0 + ((bx1 - bx0) - sz.cx) / 2, by1 - tm.tmAscent, txt, (int)strlen(txt));   /* ligne de base = bas des capitales */
+    GdiFlush();
+    /* graisse : le dessin du jeu est un gras penché étroit ; Liberation Sans (droit, normal) est penché par Windows et
+     * grossi ici d'un disque de rayon 1/40 d'em (max des couvertures voisines) */
+    int G = em / 40; if (G < 1) G = 1;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        int m = 0;
+        for (int j = -G; j <= G; j++) for (int i = -G; i <= G; i++) {
+            int yy = y + j, xx = x + i;
+            if (yy < 0 || xx < 0 || yy >= H || xx >= W || i * i + j * j > G * G + G) continue;
+            int q = ((const u32 *)bits)[(size_t)yy * W + xx] >> 8 & 255; if (q > m) m = q;
+        }
+        if (m > cov[(size_t)y * W + x]) cov[(size_t)y * W + x] = (unsigned char)m;
+    }
+    DeleteObject(ft); DeleteObject(bm); DeleteDC(dc);
+}
+#else
+static void apc_titre(unsigned char *c, const char *t, int W, int H, int a, int b, int d, int e) { (void)c; (void)t; (void)W; (void)H; (void)a; (void)b; (void)d; (void)e; }
+#endif
+
+/* titre d'une photo : couverture des lettres, halo, couleur (calculés une fois) */
+/* photo inconnue (écran ROUND de la Compétition : photo entière, sans cadre, titre ailleurs) : parcours lu dans le jeu
+ * (0x8005741C : 0..9 descentes, 10 Big Air), titre cherché dans les texels (bandes de texels sombres et neutres, autant
+ * que de lignes au titre du hub) ; sinon la photo d'origine reste */
+enum { APC_NAUTO = 16 };
+static ApcPhoto apc_auto[APC_NAUTO]; static int apc_nauto;
+static const ApcPhoto *photo(int p) { return p < APC_NP ? &APC_PHOTOS[p] : &apc_auto[p - APC_NP]; }
+static int apc_devine(const u16 *tex, u32 s) {
+    for (int i = 0; i < apc_nauto; i++) if (apc_auto[i].sum == s) return apc_auto[i].vue >= 0 ? APC_NP + i : -1;
+    if (apc_nauto >= APC_NAUTO) return -1;
+    ApcPhoto *a = &apc_auto[apc_nauto++]; memset(a, 0, sizeof *a); a->sum = s; a->vue = -1;
+    int c = (s16)LH(cb2_version == CB2_USA ? 0x800570DCu : 0x8005741Cu);
+    const ApcPhoto *ref = 0;
+    for (int i = 0; i < APC_NP && !ref; i++) if (APC_PHOTOS[i].vue == c) ref = &APC_PHOTOS[i];
+    if (c < 0 || c > 10 || !ref) return -1;
+    int nl = ref->ligne[1] ? 2 : 1, rows[APC_H], nb = 0, b[16][5];
+    int hist[96] = { 0 }, tot = 0, med = 0;
+    for (int i = 0; i < APC_W * APC_H; i++) if (tex[i]) { hist[(tex[i] & 31) + (tex[i] >> 5 & 31) + (tex[i] >> 10 & 31)]++; tot++; }
+    for (int i = 0, c2 = 0; i < 96; i++) { c2 += hist[i]; if (c2 * 2 >= tot) { med = i; break; } }
+    /* lettres : plus sombres que 55 % de la médiane, et grises */
+    #define SOMBRE(t) ((t) && (((t) & 31) + ((t) >> 5 & 31) + ((t) >> 10 & 31)) * 100 < med * 55 && abs(((t) & 31) - ((t) >> 5 & 31)) <= 3 && abs(((t) >> 5 & 31) - ((t) >> 10 & 31)) <= 4)
+    for (int y = 0; y < APC_H; y++) { rows[y] = 0; for (int x = 0; x < APC_W; x++) if (SOMBRE(tex[y * APC_W + x])) rows[y]++; }
+    for (int y = 0; y < APC_H && nb < 16;) {
+        if (rows[y] < 6) { y++; continue; }
+        int y0 = y, tot = 0, x0 = APC_W, x1 = -1;
+        while (y < APC_H && rows[y] >= 6) {
+            for (int x = 0; x < APC_W; x++) if (SOMBRE(tex[y * APC_W + x])) { if (x < x0) x0 = x; if (x > x1) x1 = x; }
+            tot += rows[y]; y++;
+        }
+        if (y - y0 >= 4 && y - y0 <= 14 && x1 - x0 >= 12) { b[nb][0] = x0; b[nb][1] = y0; b[nb][2] = x1 + 1; b[nb][3] = y; b[nb][4] = tot; nb++; }
+    }
+    #undef SOMBRE
+    if (nb < nl) return -1;
+    int pick[2] = { -1, -1 };
+    for (int l = 0; l < nl; l++) for (int i = 0; i < nb; i++) if (i != pick[0] && (pick[l] < 0 || b[i][4] > b[pick[l]][4])) pick[l] = i;
+    if (nl == 2 && b[pick[0]][1] > b[pick[1]][1]) { int t = pick[0]; pick[0] = pick[1]; pick[1] = t; }
+    for (int l = 0; l < nl; l++) { a->ligne[l] = ref->ligne[l]; for (int j = 0; j < 4; j++) a->boite[l][j] = (unsigned char)b[pick[l]][j]; }
+    a->vue = (signed char)c;
+    journal("aperçu des parcours : photo %08x reconnue par le parcours en cours (%s), titre en (%d, %d)-(%d, %d)", s, APC_VUES[c].fichier, a->boite[0][0], a->boite[0][1], a->boite[0][2], a->boite[0][3]);
+    return APC_NP + apc_nauto - 1;
+}
+static struct { unsigned char *titre, *halo; u16 encre; } apc_t[APC_NP + APC_NAUTO];
+static void apc_titre_prepare(int p, const u16 *tex) {
+    const ApcPhoto *ph = photo(p);
+    unsigned char *cov = calloc((size_t)OW * OH, 1), *halo = calloc((size_t)OW * OH, 1);
+    if (!cov || !halo) { free(cov); free(halo); return; }
+    int sr = 0, sg = 0, sb = 0, n = 0;
+    for (int l = 0; l < 2 && ph->ligne[l]; l++) {
+        const unsigned char *b = ph->boite[l];
+        apc_titre(cov, ph->ligne[l], OW, OH, b[0] * APC_F, b[1] * APC_F, b[2] * APC_F, b[3] * APC_F);
+        /* encre : texels sombres et neutres de la boîte (sous le seuil entre le plus sombre et la médiane) */
+        int hist[96] = { 0 }, tot = 0;
+        for (int y = b[1]; y < b[3]; y++) for (int x = b[0]; x < b[2]; x++) { u16 t = tex[y * APC_W + x]; if (t) { hist[(t & 31) + (t >> 5 & 31) + (t >> 10 & 31)]++; tot++; } }
+        int lo = 0, med = 0, c = 0;
+        for (int i = 0; i < 96; i++) { c += hist[i]; if (!lo && c * 100 >= tot * 3) lo = i; if (c * 2 >= tot) { med = i; break; } }
+        int seuil = lo + (med - lo) * 45 / 100;
+        for (int y = b[1]; y < b[3]; y++) for (int x = b[0]; x < b[2]; x++) {
+            u16 t = tex[y * APC_W + x]; int r = t & 31, g = t >> 5 & 31, bl = t >> 10 & 31;
+            if (t && r + g + bl <= seuil && abs(r - g) <= 3 && abs(g - bl) <= 4) { sr += r; sg += g; sb += bl; n++; }
+        }
+    }
+    apc_t[p].encre = n ? (u16)(sr / n | (sg / n) << 5 | (sb / n) << 10) : (u16)(10 | 10 << 5 | 10 << 10);
+    for (int y = 0; y < OH; y++) for (int x = 0; x < OW; x++) {      /* halo : titre grossi (rayon 3) */
+        int h = 0;
+        for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) {
+            int yy = y + j, xx = x + i;
+            if (yy >= 0 && xx >= 0 && yy < OH && xx < OW && i * i + j * j <= 10) { int q = cov[yy * OW + xx]; if (q > h) h = q; }
+        }
+        halo[y * OW + x] = (unsigned char)h;
+    }
+    apc_t[p].titre = cov; apc_t[p].halo = halo;
+}
+
+static u16 *apc_compose(int k, int p, const u16 *tex, int fr) {
+    u16 *o = malloc((size_t)OW * OH * 2); if (!o) return 0;
+    const u16 *v = apc[k].vue + (size_t)fr * OW * OH;
+    if (!apc_t[p].titre) apc_titre_prepare(p, tex);
+    const unsigned char *tc = apc_t[p].titre, *hc = apc_t[p].halo; int e = apc_t[p].encre;
+    for (int y = 0; y < OH; y++) for (int x = 0; x < OW; x++) {
+        u16 t = tex[(y / APC_F) * APC_W + x / APC_F]; int r = t & 31, g = (t >> 5) & 31, b = (t >> 10) & 31;
+        u16 c;
+        if (!t) c = 0;                                                     /* transparent du jeu */
+        else if (g > r + 3 && g > b + 3) c = t;                            /* cadre peint (vert) */
+        else c = v[y * OW + x];
+        if (c && tc) {                                                     /* titre : halo clair (plus fort sur une vue
+                                                                            * sombre : nuit, grotte), puis lettres */
+            int a = tc[y * OW + x], h = hc[y * OW + x];
+            int R = c & 31, G = (c >> 5) & 31, B = (c >> 10) & 31, L = (R + G + B) / 3;
+            int hl = h * (L < 20 ? 120 + (20 - L) * 7 : 120) / 255;
+            R += (31 - R) * hl / 255; G += (31 - G) * hl / 255; B += (31 - B) * hl / 255;
+            R += ((e & 31) - R) * a / 255; G += (((e >> 5) & 31) - G) * a / 255; B += (((e >> 10) & 31) - B) * a / 255;
+            c = (u16)(R | G << 5 | B << 10);
+        }
+        o[y * OW + x] = c ? c : (t ? 0x8000 : 0);
+    }
+    return o;
+}
+
+/* gpu.c (hd_prepass) : texels décodés d'un élément de 112 x 80 ; renvoie l'image à 4 points par texel, ou 0 (photo
+ * d'origine : vue pas encore fabriquée, photo inconnue, ou réglage « photo d'origine ») */
+const u16 *apercu_parcours_image(const u16 *tex, int w, int h, int *F) {
+    if (!apercu_parcours_taille(w, h)) return 0;
+    apc_suivi();
+    u32 s = 2166136261u;
+    for (int i = 0; i < w * h; i++) s = (s ^ tex[i]) * 16777619u;
+    int p = -1;
+    for (int i = 0; i < APC_NP; i++) if (APC_PHOTOS[i].sum == s) { p = i; break; }
+    static u32 vu;
+    if (s != vu) {
+        vu = s;
+        if (getenv("APC_LOG")) fprintf(stderr, "aperçu : élément %dx%d empreinte %08x (image %u, parcours %d, manche %d, épreuve %d)\n", w, h, s, P->frames,
+                                     (s16)LH(0x8005741C - (cb2_version == CB2_USA) * 0x340), (s16)LH(0x80057458 - (cb2_version == CB2_USA) * 0x340), (s16)LH(0x8005745C - (cb2_version == CB2_USA) * 0x340));
+        if (p < 0 && apc_devine(tex, s) < 0) journal("aperçu des parcours : photo inconnue (empreinte %08x), gardée telle quelle", s);
+    }
+    if (p < 0) p = apc_devine(tex, s);
+    if (p < 0) return 0;
+    int k = photo(p)->vue;
+    if (!apc_charge(k)) { if (!apc[k].charge) apc_lance(k); return 0; }
+    int n = apc[k].n, per = n > 1 ? 2 * n - 2 : 1, q = (int)((P->frames / 2) % (u32)per), fr = q < n ? q : per - q;   /* aller-retour */
+    if (apc[k].sum != s) { for (int i = 0; i < n; i++) { free(apc[k].img[i]); apc[k].img[i] = 0; } apc[k].sum = s; }
+    if (!apc[k].img[fr]) apc[k].img[fr] = apc_compose(k, p, tex, fr);
+    *F = APC_F;
+    return apc[k].img[fr];
+}

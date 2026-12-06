@@ -137,6 +137,7 @@ void apercu_maj(int ligne, int wide, int en_course) {
     int box[4]; double cx = 0.5, cy = 0.6, z = 0.3; int r0 = 0, r1 = 0;
     switch (ligne) {
     case 0: sans_images = 1; snprintf(note, sizeof note, "Pas d'aperçu : la même image, sur tout l'écran."); break;
+    case 19: sans_images = 1; snprintf(note, sizeof note, "Photo des écrans COURSE et ROUND : vue du parcours en x4, calculée une fois en fond."); break;
     case 13: sans_images = 1; snprintf(note, sizeof note, "Pas d'aperçu : la même image, dans une fenêtre plus grande."); break;
     case 18: sans_images = 1; snprintf(note, sizeof note, "En haut à droite : images affichées/s, pire image (ms), images du jeu/s. F3 : afficher ou cacher."); break;
     case 17: sans_images = 1; snprintf(note, sizeof note, "Pas d'aperçu fixe : quand le commentateur parle, sa phrase s'affiche en bas de l'écran pendant 2,5 s."); break;
