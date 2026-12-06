@@ -167,7 +167,7 @@ static const ApcPhoto APC_PHOTOS[] = {
 enum { APC_NP = sizeof APC_PHOTOS / sizeof *APC_PHOTOS };
 
 /* ------------------------------------------------------------------ cache de la vue (fichier dans apercus\)
- * « CB2APC1 » + u16 largeur, hauteur + u32 nombre d'images, puis les images en 15 bits (format de la mémoire vidéo).
+ * « CB2APC2 » (style affiche ; « CB2APC1 » : vue brute d'avant, refaite) + u16 largeur, hauteur + u32 nombre d'images, puis les images en 15 bits (format de la mémoire vidéo).
  * Une image : la vue agrandie (x4) recadrée aux proportions de la photo du jeu (112 x 80 texels) et réduite à 4 points
  * par texel (moyenne des pixels couverts : plus fin qu'un rendu direct), tramée avant le passage en 15 bits.
  * Écrit sous un nom provisoire puis renommé : le jeu ne lit jamais un fichier à moitié écrit. */
@@ -179,7 +179,7 @@ static int apc_ouvre(const char *path) {
     snprintf(apc_out_path, sizeof apc_out_path, "%s", path);
     char tmp[620]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
     apc_out = fopen(tmp, "wb"); if (!apc_out) return 0;
-    fwrite("CB2APC1", 1, 8, apc_out);
+    fwrite("CB2APC2", 1, 8, apc_out);
     u16 wh[2] = { OW, OH }; u32 n = 0; fwrite(wh, 2, 2, apc_out); fwrite(&n, 4, 1, apc_out);
     apc_nout = 0;
     return 1;
@@ -190,19 +190,65 @@ int apercu_parcours_sortie(const char *arg) {       /* essais : --apercu-sortie 
     apc_f0 = f0; apc_f1 = f1;
     return 1;
 }
+/* Style « affiche de station » (choisi par le propriétaire le 6 décembre 2026) : la vue lissée sans toucher aux
+ * contours (filtre bilatéral, 3 passes de rayon 3), couleurs un peu plus franches (saturation x 1,35), puis la
+ * luminosité ramenée à 6 paliers en gardant la teinte (aplats en bandes, comme une affiche peinte), et un grain fixe
+ * léger (le même à chaque image du survol : pas de scintillement). Calculé une fois, à la fabrication ; le titre du
+ * parcours est posé ensuite par-dessus, à l'affichage (apc_compose). */
+static float lum3(const float *c) { return 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2]; }
+static void apc_affiche(float *im) {
+    static float tmp[OW * OH * 3], wr[1024], ws[7][7]; static int init;
+    if (!init) {
+        init = 1;
+        for (int i = 0; i < 1024; i++) wr[i] = expf(-(float)(i * 16) / (2 * 28.f * 28.f));
+        for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) ws[j + 3][i + 3] = expf(-(float)(i * i + j * j) / (2 * 2.f * 2.f));
+    }
+    for (int pass = 0; pass < 3; pass++) {
+        memcpy(tmp, im, sizeof tmp);
+        for (int y = 0; y < OH; y++) for (int x = 0; x < OW; x++) {
+            const float *c = &tmp[(y * OW + x) * 3]; float a[3] = { 0, 0, 0 }, wt = 0;
+            for (int j = -3; j <= 3; j++) {
+                int yy = y + j < 0 ? 0 : y + j >= OH ? OH - 1 : y + j;
+                for (int i = -3; i <= 3; i++) {
+                    int xx = x + i < 0 ? 0 : x + i >= OW ? OW - 1 : x + i;
+                    const float *q = &tmp[(yy * OW + xx) * 3];
+                    float dr = q[0] - c[0], dg = q[1] - c[1], db = q[2] - c[2];
+                    int d = (int)(dr * dr + dg * dg + db * db) >> 4;
+                    if (d >= 1024) continue;
+                    float k = ws[j + 3][i + 3] * wr[d];
+                    a[0] += q[0] * k; a[1] += q[1] * k; a[2] += q[2] * k; wt += k;
+                }
+            }
+            float *o = &im[(y * OW + x) * 3]; o[0] = a[0] / wt; o[1] = a[1] / wt; o[2] = a[2] / wt;
+        }
+    }
+    for (int y = 0; y < OH; y++) for (int x = 0; x < OW; x++) {
+        float *c = &im[(y * OW + x) * 3], g = lum3(c);
+        for (int k = 0; k < 3; k++) { c[k] = g + (c[k] - g) * 1.35f; if (c[k] < 0) c[k] = 0; if (c[k] > 255) c[k] = 255; }
+        float L = lum3(c) + 1e-3f, q = (floorf(L / 255.f * 6) + 0.5f) / 6 * 255.f;
+        u32 hs = (u32)(x * 73856093u ^ y * 19349663u); hs ^= hs >> 13; hs *= 0x5bd1e995u; hs ^= hs >> 15;
+        float gr = (float)(hs & 255) / 255.f * 10.f - 5.f;
+        for (int k = 0; k < 3; k++) { c[k] = c[k] / L * q + gr; if (c[k] < 0) c[k] = 0; if (c[k] > 255) c[k] = 255; }
+    }
+}
 void apercu_parcours_ajoute(const u32 *fb, int w, int h) {
     static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
     if (!apc_out || w < OW || h < OH) return;
     int ch = w * APC_H / APC_W; if (ch > h) ch = h;
     int y0 = (h - ch) * 45 / 100;                  /* un peu plus de ciel que de premier plan */
-    static u16 img[OW * OH];
+    static u16 img[OW * OH]; static float fl[OW * OH * 3];
     for (int j = 0; j < OH; j++) for (int i = 0; i < OW; i++) {
         int xa = i * w / OW, xb = (i + 1) * w / OW, ya = y0 + j * ch / OH, yb = y0 + (j + 1) * ch / OH;
         if (xb <= xa) xb = xa + 1; if (yb <= ya) yb = ya + 1;
         u32 r = 0, g = 0, b = 0, n = 0;
         for (int y = ya; y < yb; y++) for (int x = xa; x < xb; x++) { u32 c = fb[(size_t)y * w + x]; r += c >> 16 & 255; g += c >> 8 & 255; b += c & 255; n++; }
+        float *o = &fl[(j * OW + i) * 3]; o[0] = (float)r / n; o[1] = (float)g / n; o[2] = (float)b / n;
+    }
+    apc_affiche(fl);
+    for (int j = 0; j < OH; j++) for (int i = 0; i < OW; i++) {
+        const float *c = &fl[(j * OW + i) * 3];
         int d = bayer[j & 3][i & 3] / 2;           /* 0..7 : un huitième de marche de 15 bits */
-        int R = ((int)(r / n) + d) >> 3, G = ((int)(g / n) + d) >> 3, B = ((int)(b / n) + d) >> 3;
+        int R = ((int)c[0] + d) >> 3, G = ((int)c[1] + d) >> 3, B = ((int)c[2] + d) >> 3;
         if (R > 31) R = 31; if (G > 31) G = 31; if (B > 31) B = 31;
         img[j * OW + i] = (u16)(R | G << 5 | B << 10);
     }
@@ -341,8 +387,12 @@ static int apc_charge(int k) {
     char path[600]; snprintf(path, sizeof path, "%s/%s%s.apc", apc_dir, APC_VUES[k].fichier, apc_mode == 2 ? "_survol" : "");
     FILE *f = fopen(path, "rb"); if (!f) return 0;      /* pas encore là : on réessaiera (fabrication en cours) */
     apc[k].charge = 1;
-    char m[8]; u16 wh[2]; u32 n = 0;
-    if (fread(m, 1, 8, f) != 8 || memcmp(m, "CB2APC1", 8) || fread(wh, 2, 2, f) != 2 || wh[0] != OW || wh[1] != OH || fread(&n, 4, 1, f) != 1 || !n || n > 2000) { fclose(f); return 0; }
+    char m[8] = { 0 }; u16 wh[2]; u32 n = 0;
+    if (fread(m, 1, 8, f) != 8 || memcmp(m, "CB2APC2", 8) || fread(wh, 2, 2, f) != 2 || wh[0] != OW || wh[1] != OH || fread(&n, 4, 1, f) != 1 || !n || n > 2000) {
+        fclose(f);
+        if (!memcmp(m, "CB2APC1", 8)) { remove(path); apc[k].charge = 0; journal("aperçu des parcours : %s d'avant le style affiche, refait", path); }   /* vue sans le style : refaite */
+        return 0;
+    }
     apc[k].vue = malloc((size_t)n * OW * OH * 2); apc[k].img = calloc(n, sizeof *apc[k].img);
     if (!apc[k].vue || !apc[k].img || fread(apc[k].vue, 2, (size_t)n * OW * OH, f) != (size_t)n * OW * OH) { fclose(f); free(apc[k].vue); free(apc[k].img); apc[k].vue = 0; apc[k].img = 0; return 0; }
     fclose(f); apc[k].n = (int)n;
@@ -394,7 +444,9 @@ void apercu_parcours_tick(int en_course) {
     if (apc_proc || en_course) return;
     for (int k = 0; k < APC_NV; k++) {
         char path[600]; snprintf(path, sizeof path, "%s/%s%s.apc", apc_dir, APC_VUES[k].fichier, apc_mode == 2 ? "_survol" : "");
-        FILE *f; if (apc[k].echec || ((f = fopen(path, "rb")) && !fclose(f))) continue;
+        if (apc[k].echec) continue;
+        FILE *f = fopen(path, "rb");
+        if (f) { char m[8] = { 0 }; size_t r = fread(m, 1, 8, f); fclose(f); if (r == 8 && !memcmp(m, "CB2APC2", 8)) continue; remove(path); }   /* ancien format : refaite */
         apc_lance(k); return;
     }
     apc_suite = 0; journal("aperçu des parcours : toutes les vues (%s) sont prêtes", apc_mode == 2 ? "survol" : "image");
