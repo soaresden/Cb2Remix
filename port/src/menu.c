@@ -110,9 +110,9 @@ enum { O_FULL, O_ASPECT, O_SMOOTH, O_RES, O_SUBPIX, O_PERSP, O_HD2D, O_HDTEX, O_
        O_REG_TITLE, O_REG_PANELS, O_REG_LOADMUS, O_REG_USMUS };
 enum { T_ECRAN = NREMIX, T_GRAPH, T_SON, T_JEU, T_PERSO, T_MANETTES, T_N };
 static const signed char ONGLET[4][12] = {
-    { O_FULL, O_SCALE, O_ASPECT, O_LARGE, O_RES, O_SMOOTH, O_INTERP, O_AUTOQ, O_FPS, O_SUBPIX, O_PERSP, -1 },
+    { O_FULL, O_SCALE, O_ASPECT, O_LARGE, O_RES, O_SMOOTH, O_INTERP, O_FPS, O_SUBPIX, O_PERSP, -1 },
     { O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_TISSUS, O_SNOW, O_LIGHT, O_SPEED, -1 },
-    { O_VOLUME, O_MUSIC, O_MENUCONT, O_REG_LOADMUS, O_REG_USMUS, O_SOUSTITRES, -1 },
+    { O_VOLUME, O_MUSIC, O_REG_LOADMUS, O_REG_USMUS, O_SOUSTITRES, -1 },
     { O_SKIP, O_JAUGE, O_APERCU, O_REG_TITLE, O_REG_PANELS, O_REMIXMENU, O_SAVE, O_LOAD, -1 } };
 
 int menu_ntabs(void) { return T_N; }
@@ -299,8 +299,8 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "jauge_figures")) cfg.jauge = !!v;
         else if (!strcmp(k, "fonds_realistes")) ciel_cfg = !!v;
         else if (!strcmp(k, "entree_remix_jeu")) cfg.remix_menu = !!v;
-        else if (!strcmp(k, "musique_menus_continue")) cfg.menu_cont = !!v;
-        else if (!strcmp(k, "qualite_auto")) cfg.autoq = !!v;
+        /* qualite_auto, musique_menus_continue : toujours actives, plus des options (demande du propriétaire, 6 décembre
+         * 2026) ; les clés des anciens fichiers sont ignorées */
         else if (!strcmp(k, "arbres")) cfg.arbres = !!v;
         else if (!strcmp(k, "ecrans_2d_16_9")) large_on = !!v;
         else if (!strcmp(k, "tissus_hd")) cfg.tissus = !!v;
@@ -320,7 +320,6 @@ void settings_save(void) {
     fprintf(f, "ecrans_2d_16_9=%d\n", large_on);
     fprintf(f, "neige_poudreuse=%d\neclairage_realiste=%d\n", cfg.snow, cfg.light);
     fprintf(f, "entree_remix_jeu=%d\n", cfg.remix_menu);
-    fprintf(f, "musique_menus_continue=%d\nqualite_auto=%d\n", cfg.menu_cont, cfg.autoq);
     fprintf(f, "arbres=%d\n", cfg.arbres);
     fprintf(f, "sensation_vitesse=%d\n", cfg.speed);
     fprintf(f, "tissus_hd=%d\n", cfg.tissus);

@@ -746,7 +746,7 @@ static void draw_menu(HDC dc, int cw, int ch) {
                                   : "F2 (stick droit) : graphismes d'origine / nouveaux    Alt+Entrée, F11 : plein écran    Tab : accéléré";
     const char *h2 = "Haut/Bas : choisir    Gauche/Droite, Entrée (A) : changer    Q/E (LB/RB) : onglet    Échap, F1 (L3+R3) : fermer";
     if (menu_auto_status[0]) {                    /* qualité automatique : ce qui est baissé en ce moment */
-        char a[200]; snprintf(a, sizeof a, "Réglage automatique en cours : %s   (ÉCRAN : Qualité automatique)", menu_auto_status);
+        char a[200]; snprintf(a, sizeof a, "Réglage automatique en cours : %s", menu_auto_status);
         SetTextColor(dc, RGB(240, 200, 40)); txt(dc, px + lh, py + ph - lh / 3 - fh * 4, a); SetTextColor(dc, RGB(130, 140, 170));
     }
     txt(dc, px + lh, py + ph - lh / 3 - fh * 2 - fh / 2, h1);
@@ -837,7 +837,7 @@ static void present(void) {
     fb = fb == fb_bufs[0] ? fb_bufs[1] : fb_bufs[0];   /* le fil principal remplit l'autre image */
     SetEvent(pr_ready);
 }
-/* ------------------------------------------------------------------ qualité automatique (ÉCRAN, qualite_auto=1)
+/* ------------------------------------------------------------------ qualité automatique (toujours active)
  * Travail de chaque image affichée (mode fluide : le plus long du fil principal, émulation comprise, et du fil de rendu
  * qui la dessine) ou de chaque VBlank (sinon : émulation, dessin agrandi et affichage). Budget : 16,7 ms en mode
  * fluide, 90 % d'un VBlank (18 ms en PAL) sinon. Jugé chaque seconde sur les images les plus lentes (95e centile),

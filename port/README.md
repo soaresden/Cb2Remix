@@ -128,7 +128,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   rafraîchissement 5,4), sans retenir le fil principal. Mêmes scènes, mêmes effets : x3 49 / 66 / 117 images/s,
   x2 69 / 76 / 123. Le dessin logiciel x4
   (1 200 primitives, 1,3 million de pixels) reste le mur sur ce processeur chargé, d'où la **qualité automatique**
-  (onglet ÉCRAN, clé `qualite_auto`, activée par défaut) : quand les images les plus lentes (95e centile de chaque
+  (toujours active : n'est plus une option du menu F1) : quand les images les plus lentes (95e centile de chaque
   seconde, pas la moyenne : une image sur deux trop lente fait une saccade qu'une moyenne cachait) dépassent le budget
   (16,7 ms par image affichée en mode fluide, émulation ou dessin par le fil de rendu ; 90 % d'un VBlank sinon) pendant
   2 s, un cran de moins dans l'ordre éclairage, rendu x4 → x3, sensation de vitesse, images intermédiaires, neige en
@@ -283,7 +283,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   rendent la main tout de suite ; la mémoire du jeu n'est pas retouchée et le reste du démarrage est le même (lecture de
   la carte mémoire, table des fichiers, réglages). Les fichiers que le jeu lit d'habitude pendant l'intro (environ
   6 s au rythme du lecteur) se lisent en accéléré (comme Tab) jusqu'à l'écran titre : 3 s environ après le lancement ;
-- **musique des menus continue** (onglet SON, activée par défaut, clé `musique_menus_continue`) : le jeu relance
+- **musique des menus continue** (toujours active : n'est plus une option du menu F1) : le jeu relance
   la musique d'un menu depuis le début à chaque changement d'écran (piste 2 au menu des modes, piste 3 sur les écrans
   du rider, de la tenue, de la planche et du parcours ; à chaque retour d'une course, après chaque écoute à la radio).
   Quand il redemande Play depuis le début d'une de ces deux pistes, le lecteur reprend là où elle en serait si elle
