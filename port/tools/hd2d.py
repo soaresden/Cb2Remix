@@ -352,6 +352,13 @@ T4 = (384, 0, 0, 832, 464, 104, 150, 105, 35)
 CATALOGUE += [dict(text='BEST', font='knewave', r=T4, zone=(0, 0, 50, 33), fond=VERTS, tol=2, rots=(8, 12, 16, 20, 24, 28), fam='splash/ba'),
               dict(text='Pts', font=['knewave', 'marker'], r=T4, zone=(78, 11, 27, 24), texte=lambda c: (c[..., 0] >= 10) & (c[..., 0] - c[..., 2] >= 5),
                    plein=True, force=dict(orad=1.0, sdx=1, sdy=1, shadow=(6, 3, 1)), fam='ptsba')]
+# panneau RANK de l'écran COURSE (sur le poste de radio, en bas à droite) : lettres jaune-crème penchées sur une coulure de
+# peinture rouge (page 384,0, palette 864,466, case 208,100 de 40 x 16, dessinée en quadrilatère : vram) ; le texte =
+# les texels jaune-crème (rouge et vert proches), tout en remplissage ; la zone laisse une colonne de chaque côté (recette
+# partielle : la peinture rouge reste celle du jeu) ; contour rouge sombre imposé (celui du jeu sur la peinture)
+CATALOGUE += [dict(text='RANK', font=['bangers', 'knewave', 'luckiest', 'marker', 'anton', 'passion'], r=(384, 0, 0, 864, 466, 208, 100, 40, 16), zone=(1, 0, 38, 16),
+                   texte=lambda c: (c[..., 0] >= 11) & (c[..., 1] >= 10) & (np.abs(c[..., 0] - c[..., 1]) <= 2), plein=True, vram=True, want=0x58ef0885,
+                   skews=(0, 0.06, 0.12, 0.18, 0.24), force=dict(orad=1.0, sdx=1, sdy=1, shadow=(8, 3, 3)), fam='rang')]
 # nom du parcours peint sur sa photo (gris foncé penché, sur le ciel ou la neige) : toutes les photos passent par la même
 # place de la mémoire vidéo (page 576,256 en 8 bits) ; chaque nom n'est cherché que dans sa photo (si : empreinte de la
 # photo entière) ; zone = l'encre (gris neutre, canal le plus fort <= 19) à un texel près
@@ -702,6 +709,34 @@ SPLITS = {(t, 16, 16): _place16 for t in ['1|st', '2|nd', '3|rd', '4|th', '5|th'
 SPLITS.update({'km|/|h': _kmh, '/|8': lambda x, y: 1 if x + 0.5 >= 11.0 - 0.5 * y else 0, 'S|TOOLIE': lambda x, y: 1 if x >= 17 else 0})
 # morceaux de couleurs différentes : un calque (une recette) par morceau, même empreinte ; le moteur les superpose
 LAYERED = {'/|8'}
+
+
+def t_redresse(font, Pc, tc):
+    """« t » de la police système (cases 8 x 8, « Pts » des valeurs du HUD) : le t du jeu n'a pas de hampe (aussi haut que
+    le s), l'ajustement l'écrasait à 57 % de sa hauteur et le posait un texel au-dessus de la ligne de base (barre en
+    « + », plus court que P et s). Redessiné ici d'après la police : même hauteur que le P (dans Archivo Black, la hampe du
+    t monte à la hauteur des capitales) et même ligne de base que P et s ; largeur et place en x de l'ajustement gardées.
+    Pc, tc : contours (texels) du P et du t ajustés ; rend les contours du t."""
+    g = font.cmap[ord('t')]; gp = font.cmap[ord('P')]
+    cs = font.contours(g); fx = [p[0] for c in cs for p in c]; fy = [p[1] for c in cs for p in c]
+    py = [p[1] for c in font.contours(gp) for p in c]
+    Py = [y for c in Pc for _, y, _ in c]; tx = [x for c in tc for x, _, _ in c]
+    sy = (max(Py) - min(Py)) / (max(py) - min(py)); base = max(Py) + min(py) * sy          # ligne de base du P (texels)
+    sx = (max(tx) - min(tx)) / (max(fx) - min(fx))
+    out = [[(min(tx) + (x - min(fx)) * sx, base - y * sy, on) for x, y, on in c] for c in cs]
+    bas = max(y for c in out for _, y, _ in c)                                              # jambage (-12) sous la base :
+    if bas > max(Py): out = [[(x, y - (bas - max(Py)), on) for x, y, on in c] for c in out] # ramené dans la case comme le P
+    return out
+
+
+def t_droit(recs, fonts):
+    """applique t_redresse aux recettes de la police système (famille systeme)"""
+    P = next((R for R in recs if R.get('fam') == 'systeme' and R['text'] == 'P' and (R['w'], R['h']) == (8, 8)), None)
+    if P is None: return
+    for R in recs:
+        if R.get('fam') == 'systeme' and R['text'] == 't' and (R['w'], R['h']) == (8, 8):
+            R['C0'] = t_redresse(fonts[R['font']], P['contours'], R['contours'])
+            R['contours'] = contain(R['C0'], 8, 8, R['orad'] + max(0, R['wg']), R['sdx'], R['sdy'])
 
 
 def contain(C, W, H, ro, sdx, sdy, m=0.0):
@@ -1556,6 +1591,7 @@ def main():
         if cache.get('_dirty') and len(cache) % 25 == 0: pickle.dump(cache, open(cache_path(), 'wb')); cache['_dirty'] = False
     if cache.get('_dirty'): pickle.dump(cache, open(cache_path(), 'wb'))
     harmonise(recs, fonts, rapport)
+    t_droit(recs, fonts)                                      # « t » de « Pts » (HUD) : hauteur et ligne de base du P
     recs += formes(dumps, fonts)
     recs += plaques(recs, dumps)
     # une case dessinée par le Remix (bouton START, Croix) n'est pas un glyphe : sur un disque Remix, la planche de

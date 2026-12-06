@@ -35,4 +35,28 @@ int hd2d_chasse_encre(int i, float *l, float *r);          /* 1 si la recette i 
 extern const unsigned hd2d_chasse8[];                      /* empreintes des glyphes de la police système (cases 8 x 8) */
 extern const int hd2d_nchasse8;
 int hd2d_chasse8_encre(int i, float *l, float *r);         /* idem pour la police système (2 : trait plat, - _) */
+/* Numéro de version du Remix sur l'écran titre (« v109 », écrit dans les texels par cb2-remix remix/title.py) : lu dans
+ * les texels (glyphes « v0123456789 » reconnus d'après leur rendu par la police, hd2d_version.c) et redessiné avec les
+ * contours de la même police libre. Marche pour toute version sans recette nouvelle. */
+#define HD2D_VG_N 11
+#define HD2D_VG_MH 8
+#define HD2D_VG_MW 6
+typedef struct { char ch; short adv, pt0, c0, nc; } Hd2dVGlyphe;
+extern const Hd2dVGlyphe hd2d_vg[HD2D_VG_N];
+extern const short hd2d_vg_pts[];
+extern const unsigned short hd2d_vg_cnt[];
+extern const int hd2d_vg_upem, hd2d_vg_asc, hd2d_vg_pas;
+extern const unsigned char hd2d_vg_alpha[HD2D_VG_N][HD2D_VG_MH][HD2D_VG_MW];
+typedef struct {
+    char txt[8];                  /* « v109 » */
+    int px, ty;                   /* plume du « v » et haut de la ligne (ligne 0 des modèles), en texels de la zone lue */
+    int x0, y0, x1, y1;           /* encre (bornes comprises) */
+    unsigned short fill;          /* gris plein, mesuré sur les texels (couleur à couverture entière) */
+    int err;                      /* texels d'encre différents du rendu attendu */
+} Hd2dVersion;
+int hd2d_version_lit(const unsigned short *t, int w, int h, Hd2dVersion *v);   /* 1 si la zone w x h ne porte que ce numéro */
+/* recette du numéro lu dans la zone posée en (zx, zy) d'un élément ew x eh : indice virtuel (hd2d_nrecettes, à lire
+ * par hd2d_recette ; hd2d_image le dessine) */
+int hd2d_version_recette(const Hd2dVersion *v, int zx, int zy, int ew, int eh);
+const Hd2dRecette *hd2d_recette(int i);                    /* recette i (les indices virtuels compris) */
 #endif

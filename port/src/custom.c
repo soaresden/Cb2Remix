@@ -210,7 +210,8 @@ static void slot_label(int r, int s, char *out, size_t n) {
 
 /* ------------------------------------------------------------------ modèle de course (PMD) et texture (FBD) */
 typedef struct { int nv, tex, obj; int v[4][3]; int uv[4][2]; u32 clut, tp; } Prim;
-typedef struct { char path[48]; Prim *p; int n; s8 pm[TW * TH]; } Model;
+/* head : texels de la tête (partie la plus haute du modèle : visage, cheveux, cou, casque), gardés par keepSkin */
+typedef struct { char path[48]; Prim *p; int n; s8 pm[TW * TH]; u8 head[TW * TH]; } Model;
 static Model *models[NRIDERS]; static int nmodels;
 
 static int read_pmd(const u8 *d, u32 len, Prim **out, int *nout) {
@@ -244,7 +245,8 @@ static int read_pmd(const u8 *d, u32 len, Prim **out, int *nout) {
     *out = P; *nout = n; return 1;
 bad: free(P); return 0;
 }
-static void raster_uv(const int tr[3][2], s8 *pm, int pal) {    /* rasterUV : centre dans le triangle ou à 0,6 texel d'un bord */
+/* rasterUV : centre dans le triangle ou à 0,6 texel d'un bord ; pm (première palette posée), ou mask (mis à 1) */
+static void raster_uv(const int tr[3][2], s8 *pm, int pal, u8 *mask) {
     int x0 = tr[0][0], x1 = tr[0][0], y0 = tr[0][1], y1 = tr[0][1];
     for (int i = 1; i < 3; i++) { if (tr[i][0] < x0) x0 = tr[i][0]; if (tr[i][0] > x1) x1 = tr[i][0]; if (tr[i][1] < y0) y0 = tr[i][1]; if (tr[i][1] > y1) y1 = tr[i][1]; }
     x0--; x1++; y0--; y1++;
@@ -258,7 +260,8 @@ static void raster_uv(const int tr[3][2], s8 *pm, int pal) {    /* rasterUV : ce
             double d = sg * ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])) / L[e];
             if (d < -0.6) ok = 0;
         }
-        if (ok && x >= 0 && x < TW && y >= 0 && y < TH && pm[y * TW + x] < 0) pm[y * TW + x] = (s8)pal;
+        if (!ok || x < 0 || x >= TW || y < 0 || y >= TH) continue;
+        if (mask) mask[y * TW + x] = 1; else if (pm[y * TW + x] < 0) pm[y * TW + x] = (s8)pal;
     }
 }
 static Model *get_model(const char *path) {
@@ -278,8 +281,19 @@ static Model *get_model(const char *path) {
         if (cy < 0 || cy > 1 || cx < 0 || cx > 255) continue;
         int pal = cy * 16 + (cx >> 4);
         int tr[3][2] = { { t->uv[0][0], t->uv[0][1] }, { t->uv[1][0], t->uv[1][1] }, { t->uv[2][0], t->uv[2][1] } };
-        raster_uv(tr, m->pm, pal);
-        if (t->nv == 4) { int t2[3][2] = { { t->uv[1][0], t->uv[1][1] }, { t->uv[3][0], t->uv[3][1] }, { t->uv[2][0], t->uv[2][1] } }; raster_uv(t2, m->pm, pal); }
+        raster_uv(tr, m->pm, pal, 0);
+        if (t->nv == 4) { int t2[3][2] = { { t->uv[1][0], t->uv[1][1] }, { t->uv[3][0], t->uv[3][1] }, { t->uv[2][0], t->uv[2][1] } }; raster_uv(t2, m->pm, pal, 0); }
+    }
+    /* tête (cb2.js headMap) : la partie du sommet le plus haut (y vers le bas), ses triangles texturés */
+    int hobj = -1, hy = 0;
+    for (int i = 0; i < m->n; i++) { const Prim *t = &m->p[i]; if (!t->tex || (t->tp & 0xf) != 9) continue;
+                                     for (int v = 0; v < t->nv; v++) if (hobj < 0 || t->v[v][1] < hy) { hobj = t->obj; hy = t->v[v][1]; } }
+    for (int i = 0; i < m->n; i++) {
+        const Prim *t = &m->p[i];
+        if (!t->tex || (t->tp & 0xf) != 9 || t->obj != hobj) continue;
+        int tr[3][2] = { { t->uv[0][0], t->uv[0][1] }, { t->uv[1][0], t->uv[1][1] }, { t->uv[2][0], t->uv[2][1] } };
+        raster_uv(tr, 0, 0, m->head);
+        if (t->nv == 4) { int t2[3][2] = { { t->uv[1][0], t->uv[1][1] }, { t->uv[3][0], t->uv[3][1] }, { t->uv[2][0], t->uv[2][1] } }; raster_uv(t2, 0, 0, m->head); }
     }
     if (nmodels < NRIDERS) models[nmodels++] = m;
     return m;
@@ -358,6 +372,37 @@ static SlotSt *slot_get(SlotSt **tab, int r, int s) {
     }
     return tab[k] = st;
 }
+/* costume peint (png, 128 x 256) dans st->over. Bords des morceaux (portage, pas le site : --perso-dump reste identique à
+ * son fichier) : le jeu montre une demi-texel de plus que la vue 3D du site au bord de chaque morceau ; les texels du
+ * bord que le pinceau n'a pas couverts y apparaissent (traits blancs aux coutures du Père Noël, sur 1 ou 2 texels, là
+ * où la veste du jeu est blanche). Ceux-là, à 2 texels au plus du bord, prennent la couleur peinte voisine du même
+ * morceau ; l'intérieur peint ou non reste tel quel. */
+static void png_over(SlotSt *st, const u8 *png) {
+    memcpy(st->over, png, TW * TH * 4);
+    if (custom_tout) return;
+    const s8 *pm = st->m->pm; static u8 bord[TW * TH], nw[TW * TH * 4];
+    for (int y = 0; y < TH; y++) for (int x = 0; x < TW; x++) {
+        int i = y * TW + x, b = 0; if (pm[i] < 0) { bord[i] = 0; continue; }
+        for (int dy = -2; dy <= 2 && !b; dy++) for (int dx = -2; dx <= 2; dx++) {
+            int xx = x + dx, yy = y + dy;
+            if (xx < 0 || xx >= TW || yy < 0 || yy >= TH || pm[yy * TW + xx] != pm[i]) { b = 1; break; }
+        }
+        bord[i] = (u8)b;
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        memcpy(nw, st->over, sizeof nw);
+        for (int y = 0; y < TH; y++) for (int x = 0; x < TW; x++) {
+            int i = y * TW + x; if (!bord[i] || st->over[i * 4 + 3]) continue;
+            static const int D[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+            for (int k = 0; k < 8; k++) {
+                int xx = x + D[k][0], yy = y + D[k][1], j = yy * TW + xx;
+                if (xx < 0 || xx >= TW || yy < 0 || yy >= TH || pm[j] != pm[i] || !st->over[j * 4 + 3]) continue;
+                memcpy(nw + i * 4, st->over + j * 4, 4); break;
+            }
+        }
+        memcpy(st->over, nw, sizeof nw);
+    }
+}
 static void composite(const SlotSt *st, u8 *out) {
     memcpy(out, st->orig, TW * TH * 4);
     for (int i = 0; i < TW * TH; i++) if (st->over[i * 4 + 3] && st->m->pm[i] >= 0) { memcpy(out + i * 4, st->over + i * 4, 3); out[i * 4 + 3] = 255; }
@@ -367,7 +412,7 @@ static u8 *slot_bytes(const SlotSt *st) {
     u8 *rgba = malloc(TW * TH * 4); composite(st, rgba);
     u16 clut[512]; u8 pix[TW * TH]; memcpy(clut, st->clut, sizeof clut); memcpy(pix, st->pix, sizeof pix);
     const s8 *pm = st->m->pm;
-    int *list = malloc(TW * TH * sizeof(int)); u8 (*op)[3] = malloc(TW * TH * 3); int *opi = malloc(TW * TH * sizeof(int));
+    int *list = malloc(TW * TH * sizeof(int)); u8 (*op)[3] = malloc(TW * TH * 3); int *opi = malloc(TW * TH * sizeof(int)); u8 chg[32] = { 0 };
     for (int pal = 0; pal < 32; pal++) {
         int nl = 0, ch = 0;
         for (int i = 0; i < TW * TH; i++) if (pm[i] == pal) { list[nl++] = i; if (st->over[i * 4 + 3]) ch = 1; }
@@ -381,6 +426,26 @@ static u8 *slot_bytes(const SlotSt *st) {
         for (int k = 0; k < 16; k++) clut[pal * 16 + k] = p16[k];
         for (int k = 0; k < nl; k++) if (rgba[list[k] * 4 + 3] < 128) pix[list[k]] = 0;
         for (int k = 0; k < no; k++) pix[opi[k]] = (u8)(k0 + nearest_w((const int (*)[3])cols, nc, op[k][0], op[k][1], op[k][2]));
+        chg[pal] = 1;
+    }
+    /* Bords des morceaux (portage, pas le site : --perso-dump reste identique à son fichier) : les texels qu'aucun
+     * triangle n'utilise gardent l'indice du jeu, mais la palette du morceau voisin a été refaite ; les textures HD et le
+     * lissage les lisent au bord du morceau (points blancs ou de couleur le long des coutures). Ils prennent l'indice du
+     * texel voisin du morceau, sur 2 texels. */
+    if (!custom_tout) for (int pass = 0; pass < 2; pass++) {
+        static s8 own[TW * TH]; static u8 np[TW * TH]; memcpy(np, pix, sizeof np);
+        if (!pass) for (int i = 0; i < TW * TH; i++) own[i] = pm[i] >= 0 && chg[pm[i]] ? pm[i] : -1;
+        s8 nown[TW * TH]; memcpy(nown, own, sizeof nown);
+        for (int y = 0; y < TH; y++) for (int x = 0; x < TW; x++) {
+            int i = y * TW + x; if (pm[i] >= 0 || own[i] >= 0) continue;
+            static const int D[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+            for (int k = 0; k < 8; k++) {
+                int xx = x + D[k][0], yy = y + D[k][1], j = yy * TW + xx;
+                if (xx < 0 || xx >= TW || yy < 0 || yy >= TH || own[j] < 0) continue;
+                np[i] = pix[j]; nown[i] = own[j]; break;
+            }
+        }
+        memcpy(pix, np, sizeof np); memcpy(own, nown, sizeof nown);
     }
     free(list); free(op); free(opi); free(rgba);
     u8 *d = malloc(st->size); memcpy(d, st->raw, st->size);
@@ -402,11 +467,13 @@ static double hsl_f(double n, double h, double s, double l) {
     return js_round(255 * (l - a * js_max(-1, js_min(js_min(k - 3, 9 - k), 1))));
 }
 static void mix(const int *p, const int *q, double t, double *o) { for (int i = 0; i < 3; i++) o[i] = js_round(p[i] + (q[i] - p[i]) * t); }
-/* une couleur (r, g, b) par la recette : 1 et c si elle change (aussi pour l'aperçu par la palette, custom_tick) */
+/* une couleur (r, g, b) par la recette : 1 et c si elle change (aussi pour l'aperçu par la palette, custom_tick).
+ * Peau (keepSkin) : teinte 5..45, saturation TSL 0,18..0,8, ou au-delà si la couleur est claire (l >= 0,8 : la peau
+ * claire, (255, 222, 189) du visage d'Irin, a une saturation TSL de 1 ; avant le 6 décembre 2026 elle était recolorée) */
 static int recolor_px(double r, double g, double b, const Recipe *R, double *c) {
     double h, s, l;
     hsl(r, g, b, &h, &s, &l);
-    if (R->keep && h >= 5 && h <= 45 && s >= 0.18 && s <= 0.8 && l >= 0.3 && l <= 0.88) return 0;
+    if (R->keep && h >= 5 && h <= 45 && s >= 0.18 && (s <= 0.8 || l >= 0.8) && l >= 0.3 && l <= 0.88) return 0;
     if (R->keepWhite && s < 0.2 && l > 0.62) return 0;
     if (R->op == 1) {
         double H = fmod(h + R->deg + 360, 360), S = js_min(1, s * R->sat), L = js_max(0, js_min(1, l + R->light));
@@ -418,10 +485,13 @@ static int recolor_px(double r, double g, double b, const Recipe *R, double *c) 
     if (fabs(c[0] - r) + fabs(c[1] - g) + fabs(c[2] - b) < 6) return 0;
     return 1;
 }
-static void recolor(const u8 *orig, u8 *over, const Recipe *R) {
+/* la recette sur la texture de course de la tenue st (dans st->over) ; keepSkin : la tête du modèle (visage, cheveux, cou,
+ * casque) n'est pas touchée non plus, sauf Snowman (sa tête est de la neige : keepWhite) */
+static void recolor(SlotSt *st, const Recipe *R) {
+    const u8 *orig = st->orig, *head = R->keep && strcmp(RIDERS[st->r].id, "snow") ? st->m->head : 0; u8 *over = st->over;
     for (int i = 0; i < TW * TH * 4; i += 4) {
         double c[3];
-        if (orig[i + 3] == 0 || !recolor_px(orig[i], orig[i + 1], orig[i + 2], R, c)) continue;
+        if (orig[i + 3] == 0 || (head && head[i >> 2]) || !recolor_px(orig[i], orig[i + 1], orig[i + 2], R, c)) continue;
         over[i] = clamp8(c[0]); over[i + 1] = clamp8(c[1]); over[i + 2] = clamp8(c[2]); over[i + 3] = 255;
     }
 }
@@ -1020,7 +1090,11 @@ static const char *load_board(const char *file, const u8 *b, size_t n, BoardF *B
  * de cette place : dans /DATA/CHR/BOARD.DAT (courses : 42 TIM, les 21 designs 8 bpp 128 x 64 puis 9 paires de faces 4 bpp
  * 128 x 32 qui copient les designs 1-3 de chaque style) et dans /TITLE/MAIN_SEL.FBD (image de la VRAM des menus, qui
  * contient les mêmes designs aux mêmes places). Le contour reste celui d'origine (texels de couleur 0x0000 transparents),
- * le noir s'écrit 0x0400 ; couleurs exactes si elles tiennent (255, ou 15 pour une face), sinon médiane + k-moyennes. */
+ * le noir s'écrit 0x0400 ; couleurs exactes si elles tiennent (253, ou 15 pour une face), sinon médiane + k-moyennes.
+ * Palette de 256 couleurs d'un design : ses couleurs 254 et 255 (jamais lues par un texel) portent la signature « CUST »
+ * (0x5543, 0x5453 ; aucune palette d'origine ne l'a), copiée avec elle dans MAIN_SEL.FBD : l'écran BOARD du Remix
+ * (remix/boardlist.py, v110) la lit en mémoire vidéo et colle sa gommette jaune CUSTOM sur ces places (board.js aussi). */
+#define PLACE_SIG 0x54535543u                       /* « CUST » : couleurs 254-255 de la palette d'une planche posée */
 typedef struct { int bpp, cn, cx, cy, x, y, w, h; u32 cat, at; } TimB;
 static int tims_b(const u8 *d, u32 n, TimB *out, int max) {
     int k = 0; if (n < 8) return 0;
@@ -1039,7 +1113,7 @@ static int tims_b(const u8 *d, u32 n, TimB *out, int max) {
 }
 static int c15(const int *c) { int v = (c[0] >> 3) | ((c[1] >> 3) << 5) | ((c[2] >> 3) << 10); return v ? v : 0x0400; }
 static void repaint(u8 *d, const TimB *t, const u8 *rgba, int y0) {     /* board.js repaint (+ indexed) */
-    int n = t->cn - 1, np = 0, (*cols)[3] = malloc(256 * sizeof *cols), nc = 0;
+    int sig = t->cn == 256, n = t->cn - (sig ? 3 : 1), np = 0, (*cols)[3] = malloc(256 * sizeof *cols), nc = 0;
     int *where = malloc((size_t)t->w * t->h * sizeof(int)), *idx = malloc((size_t)t->w * t->h * sizeof(int));
     u8 (*px)[3] = malloc((size_t)t->w * t->h * 3);
     for (int y = 0; y < t->h; y++) for (int x = 0; x < t->w; x++) {
@@ -1057,6 +1131,7 @@ static void repaint(u8 *d, const TimB *t, const u8 *rgba, int y0) {     /* board
     for (int k = 0; k < nc; k++) for (int z = 0; z < 3; z++) cols[k][z] = cols[k][z] < 0 ? 0 : cols[k][z] > 255 ? 255 : cols[k][z];
     for (int i = 0; i < np; i++) idx[i] = nearest_w((const int (*)[3])cols, nc, px[i][0], px[i][1], px[i][2]);
     for (int k = 0; k <= n; k++) { int v = k == 0 ? 0 : k - 1 < nc ? c15(cols[k - 1]) : 0x0400; d[t->cat + k * 2] = (u8)v; d[t->cat + k * 2 + 1] = (u8)(v >> 8); }
+    if (sig) for (int z = 0; z < 4; z++) d[t->cat + 508 + z] = (u8)(PLACE_SIG >> (8 * z));   /* couleurs 254-255 : « CUST » */
     if (t->bpp == 8) { memset(d + t->at, 0, (size_t)t->w * t->h); for (int j = 0; j < np; j++) d[t->at + where[j]] = (u8)(idx[j] + 1); }
     else { memset(d + t->at, 0, (size_t)t->w * t->h / 2); for (int j = 0; j < np; j++) { int x = where[j] % t->w; d[t->at + (where[j] >> 1)] |= (u8)((idx[j] + 1) << ((x & 1) * 4)); } }
     free(cols); free(where); free(idx); free(px);
@@ -1117,7 +1192,7 @@ static void build(void) {
         if (RIDERS[c->r].crew && !crew_ok) { say("tenue perso %s : %s n'existe que dans un Remix avec le mod « Jicchi, Nick et Kelly jouables » (crew) : ignorée", c->file, RIDERS[c->r].name); c->on = 0; continue; }
         SlotSt *st = slot_get(tab, c->r, c->s);
         if (!st) { say("tenue perso %s : fichier du jeu illisible (%s)", c->file, RIDERS[c->r].slots[c->s].file); c->on = 0; continue; }
-        if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4);
+        if (c->is_recipe) recolor(st, &c->rc); else png_over(st, c->over);
         int f = 0; for (int k = 0; k < no; k++) if (order[k] == st) f = 1;
         if (!f) order[no++] = st;
     }
@@ -1290,7 +1365,7 @@ static int wear_race(int i) {
     const Costume *c = &cos_[i];
     SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, c->r, c->s);
     if (!st) { say("tenue perso %s : fichier du jeu illisible (%s)", c->file, RIDERS[c->r].slots[c->s].file); wbad[i] = 1; return 0; }
-    if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4);
+    if (c->is_recipe) recolor(st, &c->rc); else png_over(st, c->over);
     wrace[i] = slot_bytes(st); wrace_lba[i] = st->lba; wrace_n[i] = st->size;
     free(st->raw); free(st);
     return 1;
@@ -1315,7 +1390,7 @@ static int wear_preview(int i) {
     if (r > 3 || !menu_ok || !mrid[r].ok) return 0;
     SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, r, c->s);
     if (!st) { wbad[i] = 1; return 0; }
-    if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4);
+    if (c->is_recipe) recolor(st, &c->rc); else png_over(st, c->over);
     if (!mmap_[r]) mmap_[r] = build_map(chr0, chr_len, &mrid[r], r, st->m);
     if (mmap_[r]) {
         u8 *up = malloc(128 * 144 * 4), *lo = malloc(128 * 112 * 4), *chr = malloc(chr_len); memcpy(chr, chr0, chr_len);
@@ -1403,13 +1478,13 @@ static void wear_set_screen(int j, int p) { ww16(W_JACKET, j); ww16(W_PANTS, p);
 /* ---- aperçu par la palette (Boss, Gray, Snowman, Jicchi, Nick, Kelly) */
 typedef struct { int n; int (*k)[3]; double (*v)[3]; int *nc, *ns; } PalX;   /* couleurs de la texture de course : avant, après (moyenne), changés, gardés */
 static PalX *palx[MAXF];
-static PalX *pal_x(int i) {                     /* costume peint : les couleurs de sa texture de course, avant / après */
+static PalX *pal_x(int i) {                     /* costume i : les couleurs de sa texture de course, avant / après */
     if (palx[i]) return palx[i]->n ? palx[i] : 0;
     PalX *X = calloc(1, sizeof *X); palx[i] = X;
-    const Costume *c = &cos_[i]; if (!c->over) return 0;
+    const Costume *c = &cos_[i]; if (!c->is_recipe && !c->over) return 0;
     SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, c->r, c->s);
     if (!st) return 0;
-    memcpy(st->over, c->over, TW * TH * 4);
+    if (c->is_recipe) recolor(st, &c->rc); else png_over(st, c->over);
     int *at = malloc(32768 * sizeof(int)); for (int k = 0; k < 32768; k++) at[k] = -1;
     X->k = malloc(4096 * sizeof *X->k); X->v = calloc(4096, sizeof *X->v); X->nc = calloc(4096, sizeof(int)); X->ns = calloc(4096, sizeof(int));
     for (int t = 0; t < TW * TH; t++) {
@@ -1426,13 +1501,13 @@ static PalX *pal_x(int i) {                     /* costume peint : les couleurs 
 static u16 pal_entry(int i, u16 e) {            /* une couleur de la palette du menu habillée par le costume i */
     if (!(e & 0x7fff)) return e;                 /* transparente */
     u8 o[3]; c2rgb(e & 0x7fff, o); double c[3];
-    const Costume *cs = &cos_[i];
-    if (cs->is_recipe) { if (!recolor_px(o[0], o[1], o[2], &cs->rc, c)) return e; }
-    else {
-        const PalX *X = pal_x(i); if (!X) return e;
-        int b = 0; double bd = 1e18;
-        for (int q = 0; q < X->n; q++) { double dr = X->k[q][0] - o[0], dg = X->k[q][1] - o[1], db = X->k[q][2] - o[2], d = dr * dr * 3 + dg * dg * 4 + db * db * 2; if (d < bd) { bd = d; b = q; } }
-        if (X->nc[b] <= X->ns[b]) return e;
+    const Costume *cs = &cos_[i]; const PalX *X = pal_x(i);
+    int b = 0; double bd = 1e18;                 /* la couleur la plus proche de la texture de course */
+    if (X) for (int q = 0; q < X->n; q++) { double dr = X->k[q][0] - o[0], dg = X->k[q][1] - o[1], db = X->k[q][2] - o[2], d = dr * dr * 3 + dg * dg * 4 + db * db * 2; if (d < bd) { bd = d; b = q; } }
+    if (cs->is_recipe) {                          /* recette : gardée si elle l'est surtout en course (tête, peau), sinon recolorée */
+        if ((X && X->nc[b] <= X->ns[b]) || !recolor_px(o[0], o[1], o[2], &cs->rc, c)) return e;
+    } else {
+        if (!X || X->nc[b] <= X->ns[b]) return e;
         double Lm = 0.3 * o[0] + 0.59 * o[1] + 0.11 * o[2] + 8, Lr = 0.3 * X->k[b][0] + 0.59 * X->k[b][1] + 0.11 * X->k[b][2] + 8;
         double k = js_max(0.7, js_min(1.35, Lm / Lr));
         for (int z = 0; z < 3; z++) c[z] = X->v[b][z] / X->nc[b] * k;
@@ -1860,7 +1935,7 @@ void custom_dessine(HDC dc, int x0, int y0, int x1, int y1, int line) {
         if (img_ci != ci) {
             img_ci = ci; img_ok = 0;
             SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, c->r, c->s);
-            if (st) { if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4); composite(st, img); img_ok = 1; free(st->raw); free(st); }
+            if (st) { if (c->is_recipe) recolor(st, &c->rc); else png_over(st, c->over); composite(st, img); img_ok = 1; free(st->raw); free(st); }
         }
         if (img_ok) blit(dc, img, TW, TH, x0 + (W - TW * s) / 2, y0 + th, TW * s, TH * s);
         caption(dc, x0, y0, in_wear(c->r, c->s) ? "Proposé d'emblée sur l'écran WEAR" : "Imposé dès la scène suivante");
