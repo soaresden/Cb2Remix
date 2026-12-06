@@ -1,0 +1,55 @@
+# Galerie communautaire : vérifie une création envoyée par le formulaire .github/ISSUE_TEMPLATE/creation.yml et ouvre
+# une pull request vers `remix` (site/remix/galerie/<type>/<id>/ + index.json). Le propriétaire fusionne ou ferme.
+# Tout le travail est fait par .github/galerie/creation.py (aucune dépendance) ; le texte de l'issue n'est jamais mis
+# dans une commande : le script le lit dans le fichier de l'événement.
+# Réglage nécessaire : Settings > Actions > General > « Allow GitHub Actions to create and approve pull requests ».
+name: Galerie
+on:
+  issues:
+    types: [opened, edited, labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Numéro de l'issue à (re)traiter"
+        required: true
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+concurrency:
+  group: galerie-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: true
+jobs:
+  creation:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.state == 'open' &&
+       (github.event.action != 'labeled' || github.event.label.name == 'creation') &&
+       (contains(github.event.issue.labels.*.name, 'creation') ||
+        contains(github.event.issue.body, '### Fichier du calque / Layer file')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Scripts (branche par défaut)
+        uses: actions/checkout@v4
+        with:
+          path: main
+          sparse-checkout: .github/galerie
+          persist-credentials: false
+      - name: Galerie (branche remix)
+        uses: actions/checkout@v4
+        with:
+          ref: remix
+          path: remix
+          sparse-checkout: site/remix/galerie
+          fetch-depth: 1
+      - name: Vérifier, générer la vignette, ouvrir la pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          if [ -n "$ISSUE" ]; then
+            python3 main/.github/galerie/creation.py --issue "$ISSUE" --remix remix --repo "$GITHUB_REPOSITORY"
+          else
+            python3 main/.github/galerie/creation.py --event "$GITHUB_EVENT_PATH" --remix remix --repo "$GITHUB_REPOSITORY"
+          fi
