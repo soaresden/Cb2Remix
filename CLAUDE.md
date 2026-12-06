@@ -108,7 +108,7 @@ chargement CD func_80013BD0. Curseur de l'écran des modes 0x80070B2C. Alias Jic
   défaut (`port/src/large.c`), textes redessinés (hd2d : messages de course, compte à rebours, démo), bruit du SPU
   (raclement Carré + virage), poudre sous la planche, compteur d'images (F3), journal `cb2native.log` (à demander au
   propriétaire en cas de problème). Référence du test d'empreinte : `cb2-decomp/work/ref_hash.txt`.
-- Recette (6 décembre) : rapports des testeurs dans `D:\DOCS\Documents\GitHub\CoolBoardersRemixecette\` (hors dépôt).
+- Recette (6 décembre) : rapports des testeurs dans `D:/DOCS/Documents/GitHub/CoolBoardersRemix/recette/` (hors dépôt).
 
 - v91 : `touches` : le PRESS START rose de la Compétition (écran de l'épreuve, résultats) devient un grand bouton START
   (case et palette des effets, aucun code) ; la démo montre la Croix et le bouton START (police 8 × 12 des courses).
