@@ -79,6 +79,7 @@
     if (discs.length) { notes.unshift(t('gDiscReading')); note = notes.join(' · '); status(); await Wz.addFiles(discs, discs.map((f) => f.name)); notes.shift(); }
     note = notes.join(' · '); status();
     if (to && to !== where) show(to);
+    if (to) document.dispatchEvent(new CustomEvent('cb2:edit', { detail: { ed: to } }));   // editors.js: straight to the workshop
   }
 
   // ---------- the game's folder: a list of { path (relative, '/'), get() -> File }
@@ -139,13 +140,13 @@
     note = !G.exe && !files.length && !G.costumes.length && !G.boards.length && !G.card ? t('gNotGame') : '';
     lists(); labels(); status();
     if (files.length) await Wz.setDiscs(files, order);
-    status();
+    status(); document.dispatchEvent(new CustomEvent('cb2:folder'));
   }
   async function pickFolder() {
     if (window.showDirectoryPicker) {
-      let h; try { h = await showDirectoryPicker({ id: 'cb2game', mode: 'readwrite' }); } catch (e) { if (e.name !== 'AbortError') { note = e.message; status(); } return; }
-      try { await useFolder(await fromHandle(h), h.name, h); } catch (e) { note = t('error', e.message); status(); }
-      return;
+      let h; try { h = await showDirectoryPicker({ id: 'cb2game', mode: 'readwrite' }); } catch (e) { if (e.name !== 'AbortError') { note = e.message; status(); } return false; }
+      try { await useFolder(await fromHandle(h), h.name, h); } catch (e) { note = t('error', e.message); status(); return false; }
+      return true;
     }
     $('#gDirIn').click();
   }
@@ -168,8 +169,8 @@
       take(files);
     })().catch((err) => { note = t('error', err.message); status(); });
   }
-  for (const id of ['#p-costumes', '#p-boards']) {
-    const p = $(id), bar = p.querySelector('.gbar');
+  for (const id of ['#p-costumes', '#p-boards', '#p-music']) {
+    const p = $(id), bar = p;
     p.addEventListener('dragover', (e) => { if (![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); bar.classList.add('hov'); });
     p.addEventListener('dragleave', (e) => { if (!p.contains(e.relatedTarget)) bar.classList.remove('hov'); });
     p.addEventListener('drop', onDrop);
@@ -179,29 +180,8 @@
     const dir = it.some((i) => { const en = i.webkitGetAsEntry && i.webkitGetAsEntry(); return en && en.isDirectory; });
     if (!dir) return; e.stopImmediatePropagation(); onDrop(e); }, true);
 
-  // ---------- the folder's outfits and boards, listed to reopen them
-  function lists() {
-    const gc = $('#gCos'), gb = $('#gBrd'); gc.innerHTML = ''; gb.innerHTML = '';
-    gc.hidden = gb.hidden = !G;
-    if (!G) return;
-    gc.append(mk('h3', null, t('gInFolder', 'customcostumes')));
-    if (!G.costumes.length) gc.append(mk('p', 'mut small', t('gNoSkins')));
-    for (const c of G.costumes) {
-      const b = mk('button'); b.type = 'button'; const off = G.ini && G.ini.off.includes(c.file);
-      b.append(mk('span', null, c.name), mk('small', null, c.rider + (off ? ' · ' + t('gCosOff') : '')));
-      b.style.flexDirection = 'column'; b.style.alignItems = 'flex-start'; b.title = c.file;
-      b.onclick = async () => { try { await App.applySkin(c.j, { file: c.file }); note = t('gSkinLoaded', c.file); } catch (e) { note = c.file + ' : ' + e.message; } status(); };
-      gc.append(b);
-    }
-    gb.append(mk('h3', null, t('gInFolder', 'customboards')));
-    if (!G.boards.length) gb.append(mk('p', 'mut small', t('gNoBoards')));
-    for (const x of G.boards) {
-      const b = mk('button'); b.type = 'button'; b.title = x.file; const c = mk('canvas'); c.width = Board.W; c.height = Board.H;
-      c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(x.rgba), Board.W, Board.H), 0, 0);
-      const on = G.ini && G.ini.board === x.file, tx = mk('span'); tx.append(mk('span', null, x.name), mk('br'), mk('small', null, Board.STYLES[x.style] + ' · Type-' + (x.type + 1) + (on ? ' · ' + t('gBrdOn') : '')));
-      b.append(c, tx); b.onclick = () => { BD.load(x); show('boards'); }; gb.append(b);
-    }
-  }
+  // ---------- the folder's outfits and boards: editors.js lists them in its questions
+  function lists() { document.dispatchEvent(new CustomEvent('cb2:folderlists')); }
   // ---------- one status line in every zone: the folder, the disc, the card; or what to drop
   function status() {
     const d = S.disc ? S.file.name : '';
@@ -224,7 +204,6 @@
   // « Save into the game » (folder with write access) or « Download for the PC port » (and where to put the file)
   function labels() {
     const w = !!(G && G.handle);
-    $('#skinPC').textContent = w ? t('gSaveGame') : t('pcDl'); $('#bPC').textContent = w ? t('gSaveGame') : t('pcDl');
     $('#skinWhere').textContent = w ? t('gWhere', 'customcostumes', G.name) : t('pcSkinWhere');
     $('#brdWhere').textContent = w ? t('gWhere', 'customboards', G.name) : t('pcBoardWhere');
   }
@@ -250,5 +229,5 @@
   document.addEventListener('cb2:screen', status);
   I18N.onChange(() => { lists(); labels(); status(); });
   labels(); status();
-  window.CB2Studio = { take, useFolder, fromHandle, get G() { return G; } };   // for tests (tools/dev, the page's console)
+  window.CB2Studio = { take, useFolder, fromHandle, pickFolder, status, get G() { return G; } };   // for tests (tools/dev, the page's console)
 })();

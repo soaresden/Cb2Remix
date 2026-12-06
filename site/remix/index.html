@@ -50,8 +50,6 @@ h1 span{color:var(--acc)}
 #discline .pill{padding:5px 12px;border-radius:999px;font-weight:700;font-size:.88rem;border:1px solid var(--line2)}
 #discline .pill.ok{border-color:rgba(95,211,141,.6);color:var(--ok)} #discline .pill.warn{border-color:rgba(255,122,26,.6);color:var(--acc)}
 /* tabs */
-.tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0 14px}
-#music.show{display:block}
 .usmus{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0 4px}
 .mhead{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 #mAudio{width:100%;max-width:640px;margin:0 0 10px}
@@ -60,15 +58,7 @@ h1 span{color:var(--acc)}
 .mrow.on{border-color:var(--acc)}
 .mrow .mn,.mrow .md,.mrow .mp{color:var(--mut);font-variant-numeric:tabular-nums;font-size:.9rem}
 .mrow b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media (max-width:1100px){.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width:640px){.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.mrow{grid-template-columns:2em minmax(0,1fr) auto;row-gap:6px}.mrow .md,.mrow .mp{grid-column:2}.mrow .mplay{grid-column:3;grid-row:1}.mrow .msave{grid-column:3;grid-row:2}}
-.tab{display:flex;gap:12px;align-items:flex-start;text-align:left;padding:14px 16px;border-radius:16px;border:1px solid var(--line);background:rgba(19,35,57,.85);color:var(--txt);cursor:pointer;font:inherit}
-.tab svg{width:36px;height:36px;flex:none}
-.tab b{display:block;font:400 1.05rem var(--display);letter-spacing:.02em}
-.tab span{display:block;color:var(--mut);font-size:.88rem}
-.tab.on{border-color:var(--acc);background:linear-gradient(180deg,rgba(255,122,26,.14),rgba(19,35,57,.9));box-shadow:0 0 0 1px var(--acc) inset}
-.tab:hover{border-color:var(--ice)}
-.needdisc{display:none;padding:18px;border-radius:14px;border:1px dashed var(--line2);color:var(--mut);text-align:center}
 /* installer: one full screen, one pane per step, ◀ / ▶ at the bottom (wizard.js) */
 body.app{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column}
 .appbar{display:flex;align-items:center;gap:10px;padding:8px max(14px,env(safe-area-inset-left,0px));background:linear-gradient(180deg,#07101e,#0b1728);border-bottom:1px solid var(--line);z-index:3;flex:none}
@@ -147,8 +137,6 @@ body.app{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:
 .extra{position:fixed;inset:0;z-index:10;overflow:auto;background:var(--bg)}
 .xclose{position:fixed;top:10px;right:14px;z-index:12;width:42px;height:42px;border-radius:50%;font-size:1.4rem;line-height:1;padding:0;background:rgba(10,22,38,.85)}
 .extra .hero{padding-top:30px}
-#more .tabs{margin-top:14px}
-#more .panel-ws.show{margin:0 0 10px}   /* not the showcase's .show (same class name) */
 @media (max-width:900px){#modList .mod img{display:none}#modList .mod{grid-template-columns:auto minmax(0,1fr)}}
 @media (max-width:640px){
   .appbar .ghost{padding:6px 6px;font-size:12px}.logo{font-size:15px}
@@ -214,52 +202,9 @@ button:hover,.btn:hover{border-color:var(--ice)}
 button.pri,label.btn.pri{background:var(--acc);border-color:var(--acc);color:#1a0d02}
 button:disabled{opacity:.45;cursor:default}
 .mut{color:var(--mut)}
-.panel-ws{display:none}
-#work.show{display:grid}#prog.show{display:block}
-#work{grid-template-columns:230px minmax(280px,1fr) minmax(300px,420px);gap:14px;height:min(860px,calc(100vh - 40px))}
-#boards.show{display:block}
-.col{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:auto;min-height:0}
-#riders h3{margin:12px 12px 4px;font-size:12px;color:var(--ice);text-transform:uppercase;letter-spacing:.12em}
-.slot{display:flex;align-items:center;gap:8px;padding:6px 12px;cursor:pointer;border-left:3px solid transparent;font-size:14px}
-.slot:hover{background:var(--panel2)} .slot.on{background:var(--panel2);border-left-color:var(--acc)}
-.slot .dot{width:8px;height:8px;border-radius:50%;flex:none} .slot.mod .dot{background:var(--acc)}
-#view{position:relative;display:flex;flex-direction:column}
-#view canvas{flex:1;width:100%;min-height:0;display:block;cursor:grab}
-#view .seg{display:inline-flex;border:1px solid var(--line2);border-radius:9px;overflow:hidden}#view .seg button{border:0;border-radius:0}#view .seg button.on{background:var(--acc);color:#1a0d02}
-#view .bar .sp{flex:1}#view .bar{display:flex;gap:8px;padding:8px;border-top:1px solid var(--line);flex-wrap:wrap;align-items:center}
-#title{position:absolute;left:12px;top:10px;font-weight:700;text-shadow:0 1px 3px #000}
-#edit{display:flex;flex-direction:column}
-#tools,#btools{display:flex;flex-wrap:wrap;gap:6px;padding:10px;border-bottom:1px solid var(--line);align-items:center}
-#tools .t.on,#btools .bt.on{border-color:var(--acc);color:var(--acc)}
 input[type=color]{width:36px;height:32px;border:1px solid var(--line2);border-radius:8px;background:none;padding:0}
-#texwrap{flex:1;overflow:auto;padding:10px;display:flex;justify-content:center;align-items:flex-start;min-height:0}
-#tex{image-rendering:pixelated;border:1px solid var(--line);background:repeating-conic-gradient(#1c2838 0 25%,#243246 0 50%) 0 0/16px 16px;cursor:crosshair;touch-action:none;max-width:100%}
-#swatches{display:flex;flex-wrap:wrap;gap:3px;padding:0 10px 8px}
-#swatches i{width:18px;height:18px;border-radius:4px;border:1px solid #0006;cursor:pointer}
-.row{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line);flex-wrap:wrap}
 label.chk{display:flex;gap:6px;align-items:center}
-#bwork{display:grid;grid-template-columns:300px 1fr;gap:14px}
-.bpanel{padding:12px}.bpanel h3{margin:6px 0 8px;font-size:12px;color:var(--ice);text-transform:uppercase;letter-spacing:.12em}
-.bpanel label{display:block;margin:6px 0}.rowb{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);border-radius:6px;padding:4px 6px;font:inherit}
-.faces{display:grid;gap:14px;padding:12px 10px}
-#bOrig h3{margin:4px 0 4px}#bOrig h4{margin:10px 0 6px;font-size:13px;color:var(--mut)}
-.ogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
-.ogrid button{padding:4px;background:transparent;border:1px solid var(--line);border-radius:8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;align-items:stretch;font-size:11px;color:var(--mut)}
-.ogrid button:hover,.ogrid button:focus-visible{border-color:var(--acc);color:var(--acc)}
-.ogrid canvas{width:100%;height:auto;image-rendering:pixelated;border-radius:4px}
-.face .fhead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
-.face .fhead b{font-size:12px;color:var(--ice);letter-spacing:.12em}
-.face .fhead .mut{font-size:12px}
-.face .fhead label.btn{margin-left:auto}
-.fwrap{max-width:780px;border-radius:999px;overflow:hidden;border:2px solid var(--line2);background:#0e1d31}
-.fwrap canvas{display:block;width:100%;aspect-ratio:540/78;image-rendering:pixelated;touch-action:none;cursor:crosshair}
-.fwrap.hov{outline:2px dashed var(--ice);outline-offset:3px}
-.fwrap.placing{border-color:var(--acc)}
-.fwrap.placing canvas{cursor:move}
-#bPlace{border:1px solid var(--line2);border-radius:12px;padding:10px 12px;background:var(--panel2);max-width:780px}
-#bPlace p{margin:0 0 6px;font-size:13px}
-#bPlace input[type=range]{width:150px;vertical-align:middle}
 .modal{position:fixed;inset:0;background:rgba(4,10,20,.72);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
 .modal .box{background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:22px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
 .modal h3{margin:0 0 10px;font:400 1.1rem var(--display)}
@@ -269,7 +214,6 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 .gal button b{display:block}
 .gal button span{color:var(--mut);font-weight:400}
 .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
-@media (max-width:960px){#work{grid-template-columns:1fr;height:auto}#view canvas{height:380px}#bwork{grid-template-columns:1fr}}
 @media (max-width:760px){.hero-in{grid-template-columns:1fr;padding-bottom:130px}.tabs{grid-template-columns:1fr}#patch .feat{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){#snow{display:none}}
 /* showcase: one row per feature, a screen and its pitch */
@@ -307,22 +251,7 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 @keyframes slide{0%{opacity:0}3%{opacity:1}16.6%{opacity:1}20%{opacity:0}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.tv .slides img{animation:none}.tv .slides img:first-child{opacity:1}}
 /* the costume and board editors, each in its pane (app.js); PSX / PC bits */
-.pane>.phead{display:block;margin:0}
 #assistant[data-target=pc] .psxonly,#assistant:not([data-target=pc]):not([data-target=all]) .pconly{display:none!important}   /* all: the Remix tab */
-#p-costumes #work{display:grid;flex:1;min-height:0;height:auto;grid-template-columns:190px minmax(240px,1fr) minmax(300px,400px);gap:10px}
-#p-costumes #view canvas{min-height:0}
-#p-costumes #edit .row{padding:6px 8px}
-#p-costumes .pconly.row{align-items:center}
-#p-boards #boards{display:block;flex:1;min-height:0}
-#p-boards #bwork{height:100%;grid-template-columns:340px minmax(0,1fr);gap:10px}
-#p-boards #bwork>.col{overflow:auto}
-#p-boards .faces{gap:10px;padding:10px}
-#bName{width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid var(--line2);background:rgba(10,22,38,.6);color:var(--txt);font:inherit}
-@media (max-width:960px){
-  #p-costumes,#p-boards{overflow:auto}
-  #p-costumes #work{flex:none;grid-template-columns:minmax(0,1fr)}#p-costumes #riders{max-height:180px}#p-costumes #view canvas{height:300px;flex:none}
-  #p-boards #boards{flex:none}#p-boards #bwork{height:auto;grid-template-columns:minmax(0,1fr)}
-}
 /* one site: header tabs (Installer, Remix, About menu), welcome screen with the TV, about panes */
 .logo{text-decoration:none;color:var(--snow)}
 .hbar{display:flex;gap:4px;align-items:center;margin-left:8px}
@@ -392,21 +321,10 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 .a-note{color:var(--mut);font-size:.85rem;margin:0}.a-foot{color:var(--mut);font-size:.78rem;margin:8px 0 0;opacity:.8}
 /* the Remix tab: the editors outside the installer (both PSX and PC outputs) */
 /* Costume Editor, Board Editor: the PC game's folder first, or any file dropped (studio.js) */
-.ehead{display:flex!important;gap:8px 14px;align-items:flex-start}.ehead .et{flex:1;min-width:0}
-.gbar{flex:none;width:min(46%,520px);display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;align-items:stretch}
 .gfold{background:var(--acc);color:#1a0d02;border:0;border-radius:10px;padding:7px 12px;font:800 .85rem var(--body);cursor:pointer;white-space:nowrap}
 .gfold:hover{filter:brightness(1.08)}
-.gdrop{display:flex;align-items:center;justify-content:center;text-align:center;padding:5px 10px;border:2px dashed var(--line2);border-radius:10px;cursor:pointer;color:var(--snow);font-weight:700;font-size:.8rem;line-height:1.2}
-.gdrop:hover,.hov .gdrop,.hov#drop{border-color:var(--acc);background:rgba(255,122,26,.08)}
+.wfold{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:0 0 8px}.wfold .gstat{flex-basis:100%}.hov#drop{border-color:var(--acc);background:rgba(255,122,26,.08)}
 .gstat{grid-column:1/-1;margin:0;font-size:.78rem;color:var(--mut);line-height:1.3;max-height:2.7em;overflow:hidden}.gstat b{color:var(--snow)}.gstat .warn{color:#ffb27a}
-.wfold{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:0 0 8px}.wfold .gstat{flex-basis:100%}
-.glist h3{margin:2px 0 4px;font-size:12px;color:var(--ice);text-transform:uppercase;letter-spacing:.12em}
-.glist button{display:flex;gap:6px;align-items:center;width:100%;text-align:left;padding:4px 6px;margin:0 0 3px;font-size:12px;background:transparent;border:1px solid var(--line);border-radius:7px;cursor:pointer;color:var(--txt)}
-.glist button:hover{border-color:var(--acc)}.glist button small{color:var(--mut)}.glist canvas{width:64px;height:32px;image-rendering:pixelated;border-radius:3px;flex:none}
-#riders .glist{padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--line)}
-.bpanel .glist{padding-bottom:6px;margin-bottom:4px;border-bottom:1px solid var(--line)}
-.bpanel .rowb label{display:inline-block;margin:0 8px 0 0}.bpanel .bhelp{font-size:12px;margin:4px 0 8px}.bpanel .bout{border-top:1px solid var(--line);padding-top:2px;margin-top:6px}
-.bpanel .small{font-size:12px;margin:2px 0}.mchelp summary{cursor:pointer;color:var(--ice);font-size:12px;font-weight:700}
 #extra .show{margin-top:0;padding-top:56px}
 @media (max-width:860px){
   .welcome{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px;align-content:start}
@@ -420,13 +338,141 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
   .appbar{gap:4px;padding-left:8px;padding-right:8px}.logo b{display:none}.hbar{margin-left:2px;gap:0}.hb{padding:6px 8px;font-size:12px}
   .hb .ic{display:inline}.hb .tx{display:none}.appbar .wide{display:none}.lang button{padding:5px 8px}
   .drop{left:auto;right:-60px}
-  .ehead{flex-direction:column}.gbar{width:100%;grid-template-columns:minmax(0,1fr)}.gfold,.wfold{display:none!important}   /* phones: no PC game folder */
+  .gfold,.wfold,.qcard.folder{display:none!important}   /* phones: no PC game folder */
 }
 @media (max-height:720px){.a-road .a-step span:not(.a-tag){font-size:.78rem}.a-how .a-step{padding:10px 14px}}
 .linkish{background:none;border:0;padding:4px 0 4px 14px;color:var(--ice);text-decoration:underline;font:600 .88rem var(--body);cursor:pointer;vertical-align:middle}
 #batoMsg{margin:4px 0 8px;min-height:1.2em}
 .guide details.more{margin-top:8px}.guide details.more summary{cursor:pointer;color:var(--ice);font-weight:700;font-size:.86rem}
 .guide details.more[open] summary{display:none}.guide details.more ul.notes{margin-top:2px}
+
+.pane>.phead{display:block;margin:0}
+#assistant .pane.hov{outline:3px dashed var(--acc);outline-offset:-8px;border-radius:18px}
+/* ---- header: the two editors, big (replace the old « Tools ») ---- */
+.ebtns{display:flex;gap:8px}
+.ebtn{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border:0;border-radius:12px;font:400 .95rem var(--display);letter-spacing:.03em;color:#1a0d02;background:linear-gradient(100deg,#ffb15e,var(--acc));box-shadow:0 6px 18px rgba(255,122,26,.35);cursor:pointer;white-space:nowrap}
+.ebtn svg{width:20px;height:20px;flex:none}.ebtn .tx2{display:none}
+.ebtn:hover{filter:brightness(1.08);border:0}.ebtn.on{background:var(--snow);color:var(--sky);box-shadow:0 0 0 2px var(--acc),0 6px 18px rgba(255,122,26,.35)}
+.wnav{padding-top:4px;padding-bottom:max(4px,env(safe-area-inset-bottom,0px))}.navb{padding:6px 14px;font-size:.88rem}#wNext{font-size:.9rem}
+/* ---- the editors: questions (big cards, one per screen), workshop, « and now? » (editors.js) ---- */
+.pane.ed{padding:10px 18px 8px;gap:8px;max-width:1600px}
+.ebar{flex:none;display:flex;align-items:center;gap:6px 16px;min-width:0}
+.etitle{margin:0;font:400 clamp(1.05rem,1.8vw,1.35rem)/1.1 var(--display);letter-spacing:.03em;color:var(--snow);white-space:nowrap}
+.crumbs{display:flex;gap:4px;margin:0;padding:0;list-style:none;min-width:0;overflow:hidden;flex-wrap:nowrap}
+.crumbs li{display:flex;align-items:center;gap:4px;min-width:0;flex:0 1 auto}.crumbs li+li::before{content:"›";color:var(--mut)}
+.crumbs button{min-width:0;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 10px;border-radius:999px;font:600 .8rem var(--body);background:rgba(244,251,255,.06);border:1px solid var(--line)}
+.crumbs button small{color:var(--mut);font-weight:600;margin-right:4px}
+.crumbs li.on button{background:var(--acc);border-color:var(--acc);color:#1a0d02}.crumbs li.on button small{color:#4a2508}
+.crumbs button:disabled{opacity:1;cursor:default}
+.eq{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.eqhead{flex:none;text-align:center}
+.eqhead h3{margin:0 0 4px;font:400 clamp(1.3rem,min(2.6vw,4.4vh),2.1rem)/1.1 var(--display);letter-spacing:.02em;color:var(--snow)}
+.eqhead p{margin:0 auto;max-width:80ch;font-size:clamp(.85rem,1.9vh,.98rem)}
+.cards{flex:1;min-height:0;display:grid;gap:12px;justify-content:center;align-content:center;overflow:hidden}
+.qcard{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;min-height:0;padding:12px 12px 14px;border-radius:18px;border:1px solid var(--line2);background:linear-gradient(180deg,rgba(26,46,74,.95),rgba(19,35,57,.95));color:var(--txt);text-align:center;cursor:pointer;font:inherit;overflow:hidden}
+.qcard:hover,.qcard:focus-visible{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset,0 12px 30px rgba(255,122,26,.18);outline:none}
+.qcard.on{border-color:var(--ice);box-shadow:0 0 0 2px var(--ice) inset}
+.qcard.rec{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset,0 10px 26px rgba(255,122,26,.22)}
+.qcard:disabled{opacity:.45;cursor:not-allowed;box-shadow:none;border-color:var(--line)}
+.qthumb{flex:1;min-height:0;width:100%;display:grid;place-items:center;border-radius:12px;background:radial-gradient(closest-side,rgba(143,211,255,.12),transparent)}
+.qthumb img,.qthumb canvas,.qthumb svg{max-width:100%;max-height:100%;min-height:0;display:block;image-rendering:pixelated}
+.qthumb svg{width:min(110px,70%);height:auto}
+.qthumb.wide img,.qthumb.wide canvas{width:100%;height:auto;max-height:100%;object-fit:contain;border-radius:8px}
+.qcard b{flex:none;font:400 clamp(.95rem,1.25vw,1.2rem)/1.15 var(--display);letter-spacing:.02em;color:var(--snow);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qcard .sub{flex:none;font-size:.84rem;line-height:1.3;color:#c9daec;max-width:36ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.qtag{position:absolute;top:8px;left:8px;z-index:1;padding:2px 9px;border-radius:999px;font:800 .66rem var(--body);letter-spacing:.06em;text-transform:uppercase;background:rgba(10,22,38,.85);border:1px solid var(--line2);color:var(--ice)}
+.qcard.rec .qtag{background:var(--acc);border-color:var(--acc);color:#1a0d02}
+.qdot{position:absolute;top:10px;right:10px;width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px rgba(255,122,26,.25)}
+.cards.list .qcard{flex-direction:row;text-align:left;padding:8px 12px;gap:12px}.cards.list .qthumb{flex:0 0 64px;height:100%}
+.cards.list .qcard b{font-size:1rem}.cards.list .qcard .sub{font-size:.78rem;-webkit-line-clamp:2}.cards.list .qtxt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cards.list .qtag{position:static;align-self:flex-start;margin-bottom:2px}
+.qtxt{display:contents}
+.eqfoot{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px}
+.eqfoot .pager[hidden]{display:none}
+.eqx{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 14px;max-width:100%;text-align:center}
+.eqx .gstat{max-height:none;font-size:.82rem}.eqx .note{margin:0;font-size:.84rem;color:var(--mut);max-width:110ch}
+.eqx .linkish{padding:4px 6px}
+.eqx .privacy{font-size:.82rem}
+/* the workshop: the view (all the height) and one column of tools */
+.ews{flex:1;min-height:0;display:flex}
+#work,#bwork{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,27vw,400px);gap:10px}
+.col{background:var(--panel);border:1px solid var(--line);border-radius:14px;min-height:0;min-width:0;overflow:hidden}
+#view{position:relative}
+#view canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#title{position:absolute;left:12px;top:10px;z-index:1;font-weight:800;text-shadow:0 1px 3px #000;pointer-events:none;max-width:calc(100% - 24px)}
+.vtools{position:absolute;right:10px;bottom:10px;z-index:1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100% - 20px)}
+.vtools button{background:rgba(10,22,38,.78);backdrop-filter:blur(4px);padding:5px 10px;font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:9px;overflow:hidden}.seg button{border:0;border-radius:0}.seg button.on,.vtools>button.on{background:var(--acc);color:#1a0d02;border-color:var(--acc)}
+.vhelp{position:absolute;left:12px;bottom:12px;margin:0;font-size:11px;color:var(--mut);pointer-events:none;max-width:40%}
+.tcol{display:flex;flex-direction:column;gap:8px;padding:10px}
+.tgrid{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.tgrid button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 2px;font-size:11.5px;min-width:0}
+.tgrid button i{font-style:normal;font-size:1.25rem;line-height:1.1}.tgrid button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tgrid button.on{border-color:var(--acc);color:var(--acc);background:rgba(255,122,26,.12)}
+.colorrow{flex:none;display:flex;gap:8px;align-items:center}
+.colorrow input[type=color]{width:46px;height:46px;flex:none;border-radius:10px;cursor:pointer}
+.swatches{flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(17px,1fr));gap:3px}
+.swatches i{display:block;aspect-ratio:1;border-radius:4px;border:1px solid #0006;cursor:pointer}.swatches i:hover{outline:2px solid var(--snow)}
+.swatches.pal{flex:none;grid-template-columns:repeat(16,minmax(0,1fr));min-height:15px}
+.palh{flex:none;margin:0;font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;color:var(--ice);font-weight:700}
+.szrow{flex:none;display:flex;gap:8px;align-items:center;font-size:.85rem;color:var(--mut)}.szrow input{flex:1;min-width:60px}
+.fitbox{position:relative;flex:1;min-height:90px;overflow:hidden;border-radius:10px;background:rgba(10,22,38,.5)}
+#tex{position:absolute;left:0;top:0;image-rendering:pixelated;border:1px solid var(--line);background:repeating-conic-gradient(#1c2838 0 25%,#243246 0 50%) 0 0/16px 16px;cursor:crosshair;touch-action:none}
+.texhelp{position:absolute;right:6px;bottom:4px;margin:0;font-size:10.5px;color:var(--mut);pointer-events:none;text-shadow:0 1px 2px #000}
+.trow{flex:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.trow .sp{flex:1}
+details.adv{position:relative;margin-left:auto}
+details.adv summary{list-style:none;cursor:pointer;padding:7px 12px;border-radius:9px;border:1px solid var(--line2);background:var(--panel2);font:600 13px var(--body)}
+details.adv summary::-webkit-details-marker{display:none}details.adv[open] summary{border-color:var(--acc);color:var(--acc)}
+.advp{position:absolute;right:0;bottom:calc(100% + 6px);z-index:15;width:min(300px,80vw);display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;border:1px solid var(--line2);background:#0e1d31;box-shadow:0 18px 40px rgba(0,0,0,.55)}
+.tcol .go{flex:none;margin:0;padding:12px}
+.tcol>.sp{flex:1}
+/* boards: the two faces, as large as the column allows */
+.bcenter{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:12px}
+.faces{width:var(--fw,100%);display:flex;flex-direction:column;gap:12px}
+.face .fhead{display:flex;gap:10px;align-items:baseline;margin-bottom:5px}.face .fhead b{font-size:12px;color:var(--ice);letter-spacing:.12em}.face .fhead .mut{font-size:12px}.face .fhead label.btn{margin-left:auto;padding:4px 10px;font-size:12px}
+.fwrap{border-radius:999px;overflow:hidden;border:2px solid var(--line2);background:#0e1d31}
+.fwrap canvas{display:block;width:100%;aspect-ratio:540/78;image-rendering:pixelated;touch-action:none;cursor:crosshair}
+.fwrap.hov{outline:2px dashed var(--ice);outline-offset:3px}.fwrap.placing{border-color:var(--acc)}.fwrap.placing canvas{cursor:move}
+.faces>p{margin:0;text-align:center}
+#bPlace{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;border:1px solid var(--acc);border-radius:12px;padding:10px 12px;background:rgba(14,29,49,.95);box-shadow:0 12px 30px rgba(0,0,0,.5)}
+#bPlace p{margin:0 0 6px;font-size:13px}#bPlace .szrow{flex:1;min-width:180px}
+/* « and now? »: the board's name, style, type; the memory card (PlayStation) */
+.bmeta{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:center;align-items:center}
+.bmeta label{display:flex;gap:6px;align-items:center;font-size:.88rem;color:var(--mut)}
+.bmeta input{width:16em;max-width:60vw;padding:6px 8px;border-radius:8px;border:1px solid var(--line2);background:rgba(10,22,38,.6);color:var(--txt);font:inherit}
+.bpsx{display:flex;flex-direction:column;gap:6px;align-items:center;padding:10px 14px;border:1px solid var(--line2);border-radius:14px;background:rgba(10,22,38,.6);max-width:900px}
+.bpsx p{margin:0;text-align:center}
+.small{font-size:.8rem;margin:0}
+/* music and progress (the old « Tools ») */
+.xdisc{flex:none;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.xdisc .gstat{flex-basis:100%}
+#discline{display:none;gap:8px}#discline .pill{padding:4px 12px;border-radius:999px;font-weight:700;font-size:.85rem;border:1px solid var(--line2)}
+#discline .pill.ok{border-color:rgba(95,211,141,.6);color:var(--ok)}#discline .pill.warn{border-color:rgba(255,122,26,.6);color:var(--acc)}
+#music{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.mhead{flex:none;display:flex;gap:10px;align-items:center;flex-wrap:wrap}#mAudio{height:34px;max-width:360px}
+#mList{flex:1;min-height:0;display:grid;gap:6px;align-content:start;overflow:hidden}
+.mrow{display:grid;grid-template-columns:2em minmax(0,1fr) 3.2em 6.5em auto auto;gap:8px;align-items:center;padding:4px 10px;border:1px solid var(--line);border-radius:10px;background:rgba(10,22,38,.4);min-width:0}
+.mrow.on{border-color:var(--acc)}.mrow .mn,.mrow .md,.mrow .mp{color:var(--mut);font-variant-numeric:tabular-nums;font-size:.85rem}
+.mrow b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}.mrow button{padding:4px 10px}
+#prog{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+#progOut{flex:1;min-height:0;columns:3 300px;column-gap:14px;column-fill:auto;overflow:hidden}
+#progOut>*{break-inside:avoid}#progOut .pgrp{margin:0 0 8px;padding:8px 12px}#progOut .pitem{padding:3px 0}#progOut .pitem p{font-size:.76rem;line-height:1.25}
+#progOut .pitem b{font-size:.86rem}#progOut .ptab{font-size:.76rem}#progOut .ptab th,#progOut .ptab td{padding:2px 4px}#progOut .phead{margin:0 0 8px}#progOut .pbig{font-size:1.8rem}
+#progOut>p{font-size:.76rem;margin:0 0 8px}#progOut h4{margin:6px 0 2px;font-size:.78rem;color:var(--mut)}
+@media (max-width:1100px){.ebtn .tx{display:none}.ebtn .tx2{display:inline}}
+@media (max-width:900px){
+  #work,#bwork{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+  #edit #texwrap,#edit .texhelp,.vhelp,.palh,.swatches.pal{display:none}
+  .tcol{gap:6px;padding:8px}.tgrid button{padding:4px 2px}.colorrow input[type=color]{width:36px;height:36px}
+  .crumbs li:not(.on):not(:nth-last-child(2)){display:none}
+  #progOut{overflow:auto;columns:auto}
+}
+@media (max-width:640px){
+  .ebtns{gap:4px}.ebtn{padding:7px 9px;font-size:.78rem;gap:5px}.ebtn svg{width:16px;height:16px}.appbar .wide{display:none}
+  .pane.ed{padding:8px 10px 6px}.etitle{display:none}
+  .eqhead h3{font-size:1.2rem}.eqhead p{font-size:.8rem}
+  .mrow{grid-template-columns:2em minmax(0,1fr) auto;row-gap:2px}.mrow .md,.mrow .mp{display:none}
+}
+@media (max-height:700px){.eqhead p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.vhelp{display:none}}
 </style>
 </head>
 <body class="app">
@@ -434,20 +480,22 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
   <a class="logo" href="#accueil">CB2 <b>Remix</b></a>
   <nav class="hbar" aria-label="site">
     <button type="button" class="hb" data-mode="wizard" data-i18n="hbInstall"></button>
-    <button type="button" class="hb" data-mode="studio" data-i18n="hbRemix" data-i18n-title="hbRemixTip"></button>
     <div class="menu"><button type="button" class="hb" id="aboutBtn" aria-haspopup="true" aria-expanded="false"><span class="ic" aria-hidden="true">☰</span><span class="tx" data-i18n="hbAbout"></span></button>
       <div class="drop" id="aboutMenu" hidden>
         <button type="button" data-go="decompilation" data-i18n="home_n1"></button><button type="button" data-go="portage" data-i18n="home_n2"></button>
         <button type="button" data-go="remix" data-i18n="home_n3"></button><button type="button" data-go="touches" data-i18n="home_n4"></button>
         <button type="button" data-go="chantier" data-i18n="home_n5"></button><button type="button" data-go="jouer" data-i18n="home_n6"></button>
-        <hr><button type="button" data-studio="costumes" data-i18n="sCostumes"></button><button type="button" data-studio="boards" data-i18n="sBoards"></button>
-        <hr><button type="button" data-open="news" data-i18n="barNews"></button><button type="button" data-open="more" data-i18n="barTools"></button>
+        <hr><button type="button" data-tool="music" data-i18n="mnMusic"></button><button type="button" data-tool="progress" data-i18n="mnProg"></button>
+        <hr><button type="button" data-open="news" data-i18n="barNews"></button>
         <a href="https://github.com/soaresden/Cb2Remix" data-i18n="home_b_src"></a>
       </div></div>
   </nav>
   <span class="sp"></span>
+  <div class="ebtns">
+    <button type="button" class="ebtn" data-studio="costumes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3 3 6l2 5 2-1v11h10V10l2 1 2-5-5-3c-.5 1.7-2.1 3-4 3S8.5 4.7 8 3z" fill="currentColor"/></svg><span class="tx" data-i18n="cosTitle"></span><span class="tx2" data-i18n="cosShort"></span></button>
+    <button type="button" class="ebtn" data-studio="boards"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="8.5" width="20" height="7" rx="3.5" fill="currentColor"/><path d="M7 8.5v-2M17 8.5v-2M7 15.5v2M17 15.5v2" stroke="currentColor" stroke-width="2"/></svg><span class="tx" data-i18n="brdTitle"></span><span class="tx2" data-i18n="brdShort"></span></button>
+  </div>
   <button type="button" class="ghost wide" data-open="news" data-i18n="barNews"></button>
-  <button type="button" class="ghost wide" data-open="more" data-i18n="barTools"></button>
   <div class="lang"><button data-lang="fr">FR</button><button data-lang="en">EN</button></div>
 </header>
 <main id="assistant">
@@ -559,110 +607,130 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
         </div>
       </section>
     </section>
-    <section class="pane" id="p-costumes" data-step="costumes" hidden>
-      <div class="phead ehead"><div class="et"><h2 data-i18n="cosTitle"></h2><p class="mut" id="cosText"></p></div><div class="gbar"><button type="button" class="gfold" data-i18n="gFolder" data-i18n-title="gFolderTip"></button><label class="gdrop" data-i18n-title="gDropTip"><span data-i18n="gDrop"></span><input type="file" class="sfile" multiple hidden></label><p class="gstat" aria-live="polite"></p></div></div>
-  <input type="file" id="gDirIn" webkitdirectory multiple hidden>
-  <section id="work">
-    <div class="col" id="riders"><div id="gCos" class="glist" hidden></div></div>
-    <div class="col" id="view">
-      <div id="title"></div>
-      <canvas id="gl"></canvas>
-      <div class="bar">
-        <span class="seg"><button id="vRace" class="on" data-i18n="vRace">En course</button><button id="vMenu" data-i18n="vMenu">Menu du jeu</button></span>
-        <button id="rotL">⟲</button><button id="rotR">⟳</button><button id="rotF" data-i18n="front">Face</button><button id="rotB" data-i18n="back">Dos</button>
-        <label class="chk"><input type="checkbox" id="paint3d" checked> <span data-i18n="paint3d"></span></label>
-        <label class="chk"><input type="checkbox" id="spin"> <span data-i18n="spin"></span></label>
-        <span class="mut" style="font-size:12px" data-i18n="viewHelp"></span>
-        <span class="sp"></span>
-        <button id="btnBuild" class="pri" disabled data-i18n="build"></button>
-      </div>
-    </div>
-    <div class="col" id="edit">
-      <div id="tools">
-        <button class="t on" data-tool="brush" data-i18n="tBrush">✎ Pinceau</button>
-        <button class="t" data-tool="tint" data-i18n="tTint" data-i18n-title="tTintTip">◐ Teinte</button>
-        <button class="t" data-tool="fill" data-i18n="tFill" data-i18n-title="tFillTip">▧ Remplir</button>
-        <button class="t" data-tool="pick" data-i18n="tPick">⦿ Pipette</button>
-        <button class="t" data-tool="erase" data-i18n="tErase" data-i18n-title="tEraseTip">⌫ Gomme</button>
-        <input type="color" id="color" value="#e07a2e">
-        <label class="mut"><span data-i18n="size"></span> <input type="range" id="size" min="1" max="12" value="2" style="width:70px"></label>
-        <label class="mut"><span data-i18n="tol"></span> <input type="range" id="tol" min="0" max="200" value="60" style="width:60px"></label>
-        <label class="chk mut" data-i18n-title="shadeTip"><input type="checkbox" id="filltint" checked> <span data-i18n="shade"></span></label>
-        <label class="chk mut"><input type="checkbox" id="uvs"> UV</label>
-      </div>
-      <div id="swatches"></div>
-      <div id="texwrap"><canvas id="tex" width="128" height="256"></canvas></div>
-      <div class="row">
-        <button id="undo" data-i18n="undo">Annuler</button>
-        <button id="reset" data-i18n="reset">Tout effacer</button>
-        <button id="tpl" data-i18n="tpl">Exporter le gabarit PNG</button>
-        <label class="btn"><span data-i18n="imp"></span><input id="imp" type="file" accept="image/png,image/*" hidden></label>
-      </div>
-      <div class="row">
-        <button id="saveSkin" data-i18n="saveSkin">Enregistrer le skin…</button>
-        <label class="btn"><span data-i18n="loadSkin"></span><input id="loadSkin" type="file" accept=".json,.cb2skin" hidden></label>
-        <button id="gallery" data-i18n="gallery">Galerie</button>
-      </div>
-      <div class="row pconly"><button id="skinPC" class="pri"></button><span class="mut small" id="skinWhere"></span>
-      </div>
-    </div>
-  </section>
-    </section>
-    <section class="pane" id="p-boards" data-step="boards" hidden>
-      <div class="phead ehead"><div class="et"><h2 data-i18n="brdTitle"></h2><p class="mut" id="brdText"></p></div><div class="gbar"><button type="button" class="gfold" data-i18n="gFolder" data-i18n-title="gFolderTip"></button><label class="gdrop" data-i18n-title="gDropTip"><span data-i18n="gDrop"></span><input type="file" class="sfile" multiple hidden></label><p class="gstat" aria-live="polite"></p></div></div>
-  <section id="boards">
-    <div id="bwork">
-      <div class="col bpanel">
-        <div id="gBrd" class="glist" hidden></div>
-        <h3 data-i18n="board">Planche</h3>
-        <label class="mut pconly"><span data-i18n="bName"></span> <input type="text" id="bName" maxlength="40" spellcheck="false"></label>
-        <div class="rowb"><label class="mut">Style <select id="bStyle"><option value="0">Free Style</option><option value="1">All-Around</option><option value="2">Alpine</option></select></label>
-          <label class="mut">Type <select id="bType"><option value="0">Type-1</option><option value="1">Type-2</option><option value="2">Type-3</option></select></label></div>
-        <p class="mut bhelp" data-i18n="boardHelp"></p>
-        <div class="pconly bout"><h3 data-i18n="bPCTitle"></h3><div class="rowb"><button id="bPC" class="pri"></button></div><p class="mut small" id="brdWhere"></p><p class="mut small" id="bPCInfo"></p></div>
-        <div class="psxonly bout"><h3 data-i18n="mcTitle">Carte mémoire</h3>
-          <div class="rowb"><label class="btn"><span data-i18n="mcOpen"></span><input id="mcFile" type="file" accept=".srm,.mcd,.mcr,.mc" hidden></label><button id="mcNew" data-i18n="mcNew">Carte vierge</button></div>
-          <div class="rowb"><label class="mut" id="bRegRow"><span data-i18n="bReg"></span> <select id="bReg"><option value="eu">PAL</option><option value="us">NTSC-U</option></select></label>
-            <label class="mut"><span data-i18n="bFmt"></span> <select id="bFmt"><option value=".srm">.srm (RetroArch, Batocera)</option><option value=".mcd">.mcd (DuckStation…)</option></select></label></div>
-          <div class="rowb"><button id="bSave" class="pri" data-i18n="bSave">Écrire dans la carte et télécharger</button></div>
-          <p id="mcInfo" class="mut small"></p>
-          <details class="mchelp"><summary data-i18n="mcWhere"></summary><p class="mut small" data-i18n-html="mcText"></p></details></div>
-      </div>
-      <div class="col">
-        <div id="btools">
-          <button class="bt on" data-tool="brush" data-i18n="tBrush">✎ Pinceau</button><button class="bt" data-tool="fill" data-i18n="tFill">▧ Remplir</button><button class="bt" data-tool="pick" data-i18n="tPick">⦿ Pipette</button>
-          <input type="color" id="bColor" value="#2e86de"><label class="mut"><span data-i18n="size"></span> <input type="range" id="bSize" min="1" max="10" value="2" style="width:70px"></label>
-          <button id="bUndo" data-i18n="undo">Annuler</button><button id="bClear" data-i18n="bClear">Tout remplir</button>
-          <select id="bEx"><option value="" data-i18n="examples"></option><option value="xmas" data-i18n="exXmas"></option><option value="flames" data-i18n="exFlames"></option><option value="peak" data-i18n="exPeak"></option></select>
-          <button id="bExport" data-i18n="bExport">Exporter PNG</button>
-        </div>
-        <div class="faces">
-          <div class="face" data-face="0">
-            <div class="fhead"><b data-i18n="top"></b><span class="mut" data-i18n="bNose"></span><label class="btn sm"><span data-i18n="bImp"></span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label></div>
-            <div class="fwrap"><canvas width="128" height="32"></canvas></div>
-          </div>
-          <div class="face" data-face="1">
-            <div class="fhead"><b data-i18n="bottom"></b><span class="mut" data-i18n="bNose"></span><label class="btn sm"><span data-i18n="bImp"></span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label></div>
-            <div class="fwrap"><canvas width="128" height="32"></canvas></div>
-          </div>
-          <div id="bPlace" hidden>
-            <p class="mut" data-i18n="bPlaceHelp"></p>
-            <div class="rowb">
-              <label class="mut"><span data-i18n="bZoom"></span> <input type="range" id="bZoom" min="-300" max="300" value="0"></label>
-              <label class="mut"><span data-i18n="bRot"></span> <input type="range" id="bRot" min="-180" max="180" value="0"></label>
+    <section class="pane ed" id="p-costumes" data-step="costumes" hidden>
+      <div class="ebar"><h2 class="etitle" data-i18n="cosTitle"></h2><ol class="crumbs" id="cCrumbs"></ol></div>
+      <div class="eq" id="cQ"><div class="eqhead"><h3></h3><p class="mut"></p></div><div class="cards"></div><div class="eqfoot"><div class="pager"><button type="button" class="pp">◀</button><span></span><button type="button" class="pn">▶</button></div><div class="eqx"></div></div></div>
+      <div class="ews" id="cWS" hidden>
+        <section id="work">
+          <div class="col" id="view">
+            <div id="title"></div>
+            <canvas id="gl"></canvas>
+            <div class="vtools">
+              <span class="seg"><button type="button" id="vRace" class="on" data-i18n="vRace"></button><button type="button" id="vMenu" data-i18n="vMenu"></button></span>
+              <span class="seg"><button type="button" id="rotL" data-i18n-title="rotLTip">⟲</button><button type="button" id="rotF" data-i18n="front"></button><button type="button" id="rotB" data-i18n="back"></button><button type="button" id="rotR" data-i18n-title="rotRTip">⟳</button></span>
+              <button type="button" id="spin" class="on" data-i18n="spin" data-i18n-title="spinTip"></button>
             </div>
-            <div class="rowb"><button id="bCover" data-i18n="bCover"></button><button id="bContain" data-i18n="bContain"></button><button id="bFlip" data-i18n="bFlip"></button><button id="bPlaceCancel" data-i18n="cancel"></button><button id="bPlaceOk" class="pri" data-i18n="bOk"></button></div>
+            <p class="vhelp" data-i18n="viewHelp"></p>
           </div>
-          <p class="mut" style="font-size:12px;margin:0" data-i18n="bDrop"></p>
-          <div id="bOrig" hidden>
-            <h3 data-i18n="bOrigTitle"></h3>
-            <p class="mut" style="font-size:12px;margin:0 0 8px" data-i18n="bOrigHelp"></p>
-            <div id="bOrigList"></div>
+          <div class="col tcol" id="edit">
+            <div class="tgrid" id="tools">
+              <button type="button" class="t on" data-tool="brush" data-i18n-title="tBrushTip"><i>✎</i><span data-i18n="tBrush"></span></button>
+              <button type="button" class="t" data-tool="fill" data-i18n-title="tFillTip"><i>▧</i><span data-i18n="tFill"></span></button>
+              <button type="button" class="t" data-tool="tint" data-i18n-title="tTintTip"><i>◐</i><span data-i18n="tTint"></span></button>
+              <button type="button" class="t" data-tool="pick" data-i18n-title="tPickTip"><i>⦿</i><span data-i18n="tPick"></span></button>
+              <button type="button" class="t" data-tool="erase" data-i18n-title="tEraseTip"><i>⌫</i><span data-i18n="tErase"></span></button>
+            </div>
+            <div class="colorrow"><input type="color" id="color" value="#e07a2e" data-i18n-title="colorTip"><div class="swatches" id="swatches"></div></div>
+            <label class="szrow"><span data-i18n="size"></span><input type="range" id="size" min="1" max="12" value="3"></label>
+            <div id="texwrap" class="fitbox"><canvas id="tex" width="128" height="256"></canvas><p class="texhelp" data-i18n="texHelp"></p></div>
+            <div class="trow"><button type="button" id="undo" data-i18n="undo"></button><label class="btn"><span data-i18n="imp"></span><input id="imp" type="file" accept="image/png,image/*" hidden></label>
+              <details class="adv"><summary data-i18n="advanced"></summary><div class="advp">
+                <label class="chk"><input type="checkbox" id="paint3d" checked> <span data-i18n="paint3d"></span></label>
+                <label class="chk" data-i18n-title="shadeTip"><input type="checkbox" id="filltint" checked> <span data-i18n="shade"></span></label>
+                <label class="chk"><input type="checkbox" id="uvs"> <span data-i18n="uvShow"></span></label>
+                <label class="szrow"><span data-i18n="tol"></span><input type="range" id="tol" min="0" max="200" value="60"></label>
+                <div class="trow"><button type="button" id="tpl" data-i18n="tpl"></button><button type="button" id="reset" data-i18n="reset"></button></div>
+                <div class="trow"><label class="btn"><span data-i18n="loadSkin"></span><input id="loadSkin" type="file" accept=".json,.cb2skin" hidden></label></div>
+              </div></details></div>
+            <button type="button" class="go" id="cDone" data-i18n="edDone"></button>
           </div>
-        </div>
+        </section>
       </div>
-    </div>
-  </section>
+      <div class="park" hidden><input type="file" id="gDirIn" webkitdirectory multiple hidden><button id="btnBuild" disabled></button><p class="mut small" id="skinWhere"></p></div>
+    </section>
+    <section class="pane ed" id="p-boards" data-step="boards" hidden>
+      <div class="ebar"><h2 class="etitle" data-i18n="brdTitle"></h2><ol class="crumbs" id="bCrumbs"></ol></div>
+      <div class="eq" id="bQ"><div class="eqhead"><h3></h3><p class="mut"></p></div><div class="cards"></div><div class="eqfoot"><div class="pager"><button type="button" class="pp">◀</button><span></span><button type="button" class="pn">▶</button></div><div class="eqx"></div></div></div>
+      <div class="ews" id="bWS" hidden>
+        <section id="boards"><div id="bwork">
+          <div class="col bcenter">
+            <div class="faces" id="faces">
+              <div class="face" data-face="0">
+                <div class="fhead"><b data-i18n="top"></b><span class="mut" data-i18n="bNose"></span><label class="btn sm"><span data-i18n="bImp"></span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label></div>
+                <div class="fwrap"><canvas width="128" height="32"></canvas></div>
+              </div>
+              <div class="face" data-face="1">
+                <div class="fhead"><b data-i18n="bottom"></b><span class="mut" data-i18n="bNose"></span><label class="btn sm"><span data-i18n="bImp"></span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label></div>
+                <div class="fwrap"><canvas width="128" height="32"></canvas></div>
+              </div>
+              <p class="mut small" data-i18n="bDrop"></p>
+            </div>
+            <div id="bPlace" hidden>
+              <p class="mut" data-i18n="bPlaceHelp"></p>
+              <div class="trow">
+                <label class="szrow"><span data-i18n="bZoom"></span><input type="range" id="bZoom" min="-300" max="300" value="0"></label>
+                <label class="szrow"><span data-i18n="bRot"></span><input type="range" id="bRot" min="-180" max="180" value="0"></label>
+              </div>
+              <div class="trow"><button type="button" id="bCover" data-i18n="bCover"></button><button type="button" id="bContain" data-i18n="bContain"></button><button type="button" id="bFlip" data-i18n="bFlip"></button><span class="sp"></span><button type="button" id="bPlaceCancel" data-i18n="cancel"></button><button type="button" id="bPlaceOk" class="pri" data-i18n="bOk"></button></div>
+            </div>
+          </div>
+          <div class="col tcol" id="bedit">
+            <div class="tgrid" id="btools">
+              <button type="button" class="bt on" data-tool="brush" data-i18n-title="tBrushTip"><i>✎</i><span data-i18n="tBrush"></span></button>
+              <button type="button" class="bt" data-tool="fill" data-i18n-title="tFillTip"><i>▧</i><span data-i18n="tFill"></span></button>
+              <button type="button" class="bt" data-tool="tint" data-i18n-title="tTintTip"><i>◐</i><span data-i18n="tTint"></span></button>
+              <button type="button" class="bt" data-tool="pick" data-i18n-title="tPickTip"><i>⦿</i><span data-i18n="tPick"></span></button>
+              <button type="button" class="bt" data-tool="erase" data-i18n-title="bEraseTip"><i>⌫</i><span data-i18n="tErase"></span></button>
+            </div>
+            <div class="colorrow"><input type="color" id="bColor" value="#2e86de" data-i18n-title="colorTip"><div class="swatches" id="bSw"></div></div>
+            <p class="palh" data-i18n="bPalTitle" data-i18n-title="bPalTip"></p>
+            <div class="swatches pal" id="bPal"></div>
+            <label class="szrow"><span data-i18n="size"></span><input type="range" id="bSize" min="1" max="10" value="2"></label>
+            <div class="trow"><button type="button" id="bUndo" data-i18n="undo"></button>
+              <details class="adv"><summary data-i18n="advanced"></summary><div class="advp">
+                <label class="szrow"><span data-i18n="tol"></span><input type="range" id="bTol" min="0" max="200" value="40"></label>
+                <div class="trow"><button type="button" id="bClear" data-i18n="bClear"></button><button type="button" id="bExport" data-i18n="bExport"></button></div>
+              </div></details></div>
+            <span class="sp"></span>
+            <button type="button" class="go" id="bDone" data-i18n="edDone"></button>
+          </div>
+        </div></section>
+      </div>
+      <div class="park" hidden>
+        <div class="bmeta" id="bMeta">
+          <label><span data-i18n="bName"></span><input type="text" id="bName" maxlength="40" spellcheck="false"></label>
+          <label>Style <select id="bStyle"><option value="0">Free Style</option><option value="1">All-Around</option><option value="2">Alpine</option></select></label>
+          <label>Type <select id="bType"><option value="0">Type-1</option><option value="1">Type-2</option><option value="2">Type-3</option></select></label>
+        </div>
+        <div class="bpsx" id="bPsx">
+          <div class="trow"><label class="btn"><span data-i18n="mcOpen"></span><input id="mcFile" type="file" accept=".srm,.mcd,.mcr,.mc" hidden></label><button type="button" id="mcNew" data-i18n="mcNew"></button>
+            <label class="mut" id="bRegRow"><span data-i18n="bReg"></span> <select id="bReg"><option value="eu">PAL</option><option value="us">NTSC-U</option></select></label>
+            <label class="mut"><span data-i18n="bFmt"></span> <select id="bFmt"><option value=".srm">.srm (RetroArch, Batocera)</option><option value=".mcd">.mcd (DuckStation…)</option></select></label></div>
+          <div class="trow"><button type="button" id="bSave" class="pri" data-i18n="bSave"></button></div>
+          <p id="mcInfo" class="mut small"></p>
+          <p class="mut small" data-i18n-html="mcText"></p>
+        </div>
+        <p class="mut small" id="brdWhere"></p><p class="mut small" id="bPCInfo"></p>
+      </div>
+    </section>
+    <section class="pane" id="p-music" data-step="music" hidden>
+      <div class="phead"><h2 data-i18n="tabMusic"></h2><p class="mut" data-i18n="tabMusicSub"></p></div>
+      <div class="xdisc"><div id="discline"><span class="pill" id="discname"></span><span class="pill" id="discstate"></span></div>
+        <button type="button" class="gfold" data-i18n="gFolder" data-i18n-title="gFolderTip"></button><label class="btn"><span data-i18n="xPickDisc"></span><input type="file" class="sfile" multiple accept=".chd,.bin,.img,.iso,.cue" hidden></label><p class="gstat" aria-live="polite"></p></div>
+      <section id="music">
+        <div class="mhead"><label class="mut"><span data-i18n="mFormat"></span> <select id="mFmt"><option value="mp3-320">MP3 320 kb/s</option><option value="mp3-192">MP3 192 kb/s</option><option value="mp3-128">MP3 128 kb/s</option><option value="wav" data-i18n="mWav"></option></select></label><button id="mAll" class="pri" data-i18n="mAll"></button><audio id="mAudio" controls hidden></audio><span id="mStatus" class="mut" aria-live="polite"></span></div>
+        <div id="mList"></div>
+        <div class="pager" id="mPager"><button type="button" class="pp">◀</button><span></span><button type="button" class="pn">▶</button></div>
+        <p class="mut small" data-i18n="mNote"></p>
+      </section>
+    </section>
+    <section class="pane" id="p-progress" data-step="progress" hidden>
+      <div class="phead"><h2 data-i18n="tabProg"></h2><p class="mut" id="progLead"></p></div>
+      <section id="prog">
+        <div class="xdisc"><label class="btn pri"><span id="progPickTxt"></span><input type="file" id="progFile" accept=".srm,.mcr,.mcd,.mc,.mem,.gme,.vmp,.mcs,.psx,.ps1,.psv,.bin,.sav" hidden></label><p class="mut small" id="progWhere"></p></div>
+        <h3 class="ph" id="progTitle" hidden></h3>
+        <div id="progOut"></div>
+      </section>
     </section>
     <section class="pane" id="p-result" data-step="result" hidden>
       <div class="phead"><h2 id="w4Title"></h2></div>
@@ -769,29 +837,6 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
     <article class="fr rev" id="f-unlock"><figure class="scr"><img src="screens/mod_unlock.png" alt="" width="320" height="240" loading="lazy"></figure><div class="cp"><p class="fk"><span>20</span><b data-i18n="fk_unlock"></b></p><h3 data-i18n="ft_unlock"></h3><p class="fp" data-i18n="fp_unlock"></p><p class="fd" data-i18n="fd_unlock"></p></div></article>
     <p class="show-cta"><a class="cta" href="#assistant" data-i18n="showCta"></a></p>
   </section>
-  <section class="step" id="more">
-    <h2><span data-i18n="toolsTitle"></span></h2>
-    <p class="mut" data-i18n="toolsText"></p>
-    <div id="discline"><span class="pill" id="discname"></span><span class="pill" id="discstate"></span></div>
-    <div class="tabs" role="tablist">
-      <button class="tab" data-tab="music" role="tab"><svg viewBox="0 0 36 36"><path d="M14 26V8l16-3v18" fill="none" stroke="#8fd3ff" stroke-width="2.5" stroke-linejoin="round"/><circle cx="10" cy="26" r="4.5" fill="#ff7a1a"/><circle cx="26" cy="23" r="4.5" fill="#ff7a1a"/></svg><div><b data-i18n="tabMusic"></b><span data-i18n="tabMusicSub"></span></div></button>
-      <button class="tab" data-tab="prog" role="tab"><svg viewBox="0 0 36 36"><path d="M10 6h16v6a8 8 0 0 1-16 0z" fill="#ffd25e"/><path d="M10 8H5c0 5 2 7 6 7M26 8h5c0 5-2 7-6 7" fill="none" stroke="#ffd25e" stroke-width="2"/><path d="M15 20h6v5h-6zM11 30h14" stroke="#8fd3ff" stroke-width="3" stroke-linecap="round"/></svg><div><b data-i18n="tabProg"></b><span data-i18n="tabProgSub"></span></div></button>
-    </div>
-    <p class="needdisc" id="needdisc" data-i18n="needDisc"></p>
-    <section id="music" class="panel-ws">
-      <div class="mhead"><label class="mut"><span data-i18n="mFormat"></span> <select id="mFmt"><option value="mp3-320">MP3 320 kb/s</option><option value="mp3-192">MP3 192 kb/s</option><option value="mp3-128">MP3 128 kb/s</option><option value="wav" data-i18n="mWav"></option></select></label><button id="mAll" class="pri" data-i18n="mAll"></button><span id="mStatus" class="mut" aria-live="polite"></span></div>
-      <audio id="mAudio" controls hidden></audio>
-      <div id="mList"></div>
-      <p class="mut" style="font-size:12px" data-i18n="mNote"></p>
-    </section>
-    <section id="prog" class="panel-ws">
-      <h3 class="ph" id="progTitle"></h3>
-      <p id="progLead"></p>
-      <label class="btn pri"><span id="progPickTxt"></span><input type="file" id="progFile" accept=".srm,.mcr,.mcd,.mc,.mem,.gme,.vmp,.mcs,.psx,.ps1,.psv,.bin,.sav" hidden></label>
-      <p class="mut" id="progWhere"></p>
-      <div id="progOut"></div>
-    </section>
-  </section>
   <footer data-i18n-html="footer"></footer>
 </div>
 </div>
@@ -818,6 +863,7 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 <script src="app.js"></script>
 <script src="wizard.js"></script>
 <script src="studio.js"></script>
+<script src="editors.js"></script>
 <script src="home.js"></script>
 <script src="music.js"></script>
 <script src="progress.js"></script>
