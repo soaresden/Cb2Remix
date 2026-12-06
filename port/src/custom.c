@@ -138,6 +138,7 @@ static u8 *disc_file(const char *path, u32 *size, u32 *lba) {   /* fichier du di
     for (u32 k = 0; k < (s + 2047) / 2048; k++) if (!cd_read_sector_user(l + k, d + (size_t)k * 2048)) { free(d); return 0; }
     *size = s; if (lba) *lba = l; return d;
 }
+u8 *custom_disc_file(const char *path, u32 *size) { return disc_file(path, size, 0); }   /* visages.c : portraits du menu */
 
 /* ------------------------------------------------------------------ riders et tenues (cb2.js : RIDERS) */
 enum { COMBO, HIDDEN, COLOR };

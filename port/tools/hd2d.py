@@ -304,6 +304,10 @@ CATALOGUE += [
          force=dict(orad=1.0, sdx=1, sdy=1, shadow=(9, 2, 0)), fam='titre/remix'),
     dict(text='©', font='liberation', pieces=TITRE, zone=(83, 209, 14, 14), fond=('lum', 8), fam='titre/texte'),
     dict(text='1997 1998 UEP Systems,inc.', font='liberation', pieces=TITRE, zone=(100, 211, 142, 12), fond=('lum', 8), fam='titre/texte'),
+    # signature du Remix (mod sign, cb2-remix remix/title.py) : rendue par police au moment où le paquet du Remix est
+    # fait, ses texels changent avec la machine qui l'a fait (v98 : ea234e1e ; v103 à v108 : c935ded7, lettres
+    # décalées d'un texel par endroits) ; chaque rendu a sa recette : vidage de l'écran titre de chaque disque Remix
+    # (absente du disque d'origine : la zone y est noire)
     dict(text='Mod by soaresden - 11-2026', font='liberation', pieces=TITRE, zone=(93, 226, 134, 14), fond=('lum', 8), fam='titre/texte'),
     # READY chromé (dégradé bleu-blanc, contour sombre) : fond = les texels sombres ; contour imposé
     dict(text='READY', font=['kaushan', 'caveat', 'marker', 'knewave'], pieces=READY, zone=(0, 0, 128, 32), fond=lambda c: c.max(-1) < 12,
@@ -1534,7 +1538,8 @@ def lire_c(path, nouveaux, remplace):
     # glyphes à chasse fixe : sans eux, une fusion d'une seule famille (HD2D_SEULEMENT=boutons) vidait la liste et la petite
     # police n'était plus recomposée (« C o n t i n u e » du menu de pause)
     ch = [int(v, 16) for v in re.findall(r'0x([0-9a-f]{8})u', src.split('hd2d_chasse[] = {')[1].split('};')[0])] if 'hd2d_chasse[] = {' in src else []
-    return dict(recs=out, cols=cols, chasse=ch)
+    ch8 = [int(v, 16) for v in re.findall(r'0x([0-9a-f]{8})u', src.split('hd2d_chasse8[] = {')[1].split('};')[0])] if 'hd2d_chasse8[] = {' in src else []
+    return dict(recs=out, cols=cols, chasse=ch, chasse8=ch8)
 
 
 def write_c(recs, path, anciens=None):
@@ -1587,6 +1592,13 @@ def write_c(recs, path, anciens=None):
     L += ['    %s' % ', '.join('0x%08xu' % v for v in ch[k:k + 8]) + ',' for k in range(0, len(ch), 8)] or ['    0']
     L.append('};')
     L.append('const int hd2d_nchasse = %d;' % len(ch))
+    ch = sorted(set(R['sum'] for R in recs if R.get('fam') == 'systeme' and R['w'] == 8 and R['h'] == 8 and len(R['text']) == 1 and not R.get('calque')) | set((anciens or {}).get('chasse8', [])))
+    L.append('')
+    L.append('/* Glyphes de la police système (cases 8 x 8, chasse fixe du jeu) : valeurs des étiquettes du HUD recomposées à l\'affichage (gpu.c). */')
+    L.append('const unsigned hd2d_chasse8[] = {')
+    L += ['    %s' % ', '.join('0x%08xu' % v for v in ch[k:k + 8]) + ',' for k in range(0, len(ch), 8)] or ['    0']
+    L.append('};')
+    L.append('const int hd2d_nchasse8 = %d;' % len(ch))
     open(path, 'w', encoding='utf-8', newline=NL).write(NL.join(L) + NL)
     print(path, len(recs), 'recettes')
 

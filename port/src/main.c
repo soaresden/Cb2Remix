@@ -83,6 +83,7 @@
 #include "record.h"
 #include "vitesse.h"
 #include "custom.h"
+#include "visages.h"
 #include "manettes.h"
 #include "journal.h"
 #include <stdio.h>
@@ -1595,6 +1596,7 @@ int main(int argc, char **argv) {
     if (cfg.music && !version_music_apply()) fprintf(stderr, "musiques : autre version introuvable (%s)\n", cfg_music_path[0] ? cfg_music_path : "pas de chemin");
     regions_apply();                                  /* écran titre, panneaux, musique de chargement de l'autre version */
     custom_init(perso_dir ? perso_dir : headless < 0 ? dir : 0);   /* tenues et planches perso (custom.c) */
+    visages_init();                                   /* têtes des riders redessinées : portraits du menu (visages.c) */
     if (perso_dump && !custom_dump(perso_dump)) fprintf(stderr, "--perso-dump %s : écriture impossible\n", perso_dump);
     if (scale_opt) cfg.res = (scale_opt < 1 ? 1 : scale_opt > 4 ? 4 : scale_opt) - 1;
     else if (headless >= 0) cfg.res = 0;
