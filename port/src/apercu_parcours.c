@@ -137,7 +137,7 @@ static const ApcVue APC_VUES[] = {
     { "railroadtrip",     1,  3,  450,  540, { 0, 300, 350, 0, 4  } },
     { "takeiteasy",       1,  4,  750,  920, { 0, 300, 350, 0, 4  } },
     { "pipelinecanyon",   1,  5, 1050, 1300, { 0, 300, 350, 0, 4  } },
-    { "freezingpoint",    1,  6,  600,  780, { 0, 300, 350, 0, 4  } },
+    { "freezingpoint",    1,  6,  640,  780, { 0, 300, 350, 0, 4  } },   /* Europe : 600 trop sombre (ciel noir) */
     { "windingriver",     1,  7, 1500, 1500, { 0, 200, 150, 0, 8  } },
     { "snowruins",        1,  8, 1500,  660, { 0, 200, 150, 0, 8  } },
     { "diveintothecave",  1,  9, 1300, 1600, { 0, 150, 300, 0, 6  } },
@@ -517,11 +517,14 @@ static u16 *apc_compose(int k, int p, const u16 *tex, int fr) {
     for (int y = 0; y < OH; y++) for (int x = 0; x < OW; x++) {
         u16 t = tex[(y / APC_F) * APC_W + x / APC_F]; int r = t & 31, g = (t >> 5) & 31, b = (t >> 10) & 31;
         u16 c;
-        if (!t) c = 0;                                                     /* transparent du jeu */
+        if (!t) { o[y * OW + x] = 0; continue; }                           /* transparent du jeu */
         else if (g > r + 3 && g > b + 3) c = t;                            /* cadre peint (vert) */
         else c = v[y * OW + x];
-        if (c && tc) {                                                     /* titre : halo clair (plus fort sur une vue
-                                                                            * sombre : nuit, grotte), puis lettres */
+        if (tc) {                                                          /* titre : halo clair (plus fort sur une vue
+                                                                            * sombre : nuit, grotte), puis lettres ; aussi
+                                                                            * sur le noir pur de la vue (0 : ciel de nuit,
+                                                                            * fond de grotte), sinon les lettres s'y
+                                                                            * trouent (fin de FREEZING POINT en Europe) */
             int a = tc[y * OW + x], h = hc[y * OW + x];
             int R = c & 31, G = (c >> 5) & 31, B = (c >> 10) & 31, L = (R + G + B) / 3;
             int hl = h * (L < 20 ? 120 + (20 - L) * 7 : 120) / 255;
