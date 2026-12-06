@@ -36,7 +36,8 @@ version : **`docs/modular.md`** (branche `remix` ; à lire avant de toucher un m
 2. `CB2_CHD=/chemin/pal.chd python3 tools/dev/build_package.py` → `remix/cb2remix_mods.json.gz`
    (rejoue les `ops()` / `merge()` de chaque module ; idempotent).
 3. Tester dans l'émulateur (`tools/dev/mkcfg.py` + `tools/dev/lr.py`, voir plus bas).
-4. Monter `remix/VERSION`, puis embarquer le paquet dans le site :
+4. Monter `remix/VERSION`, **refaire les ops `sign` / `sign_r`** (`titlesign.ops` : le numéro « vNN » est dessiné en bas
+   à droite de l'écran titre, v101), puis embarquer le paquet dans le site :
    `site/remix/patches.js` → regex `window.REMIX_MODS={version:'NN',pkg:'<base64 du .json.gz>'}`.
 5. Vérifier JS = Python : `node tools/dev/jsmods.js > js.out; python3 tools/dev/pymd5.py > py.out; diff js.out py.out`
    (doit être identique ; env `CB2_SITE` = `site/remix`, `CB2_CHD`).
