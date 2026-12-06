@@ -398,10 +398,22 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 #work,#bwork{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,27vw,400px);gap:10px}
 #work,#bwork{grid-template-columns:clamp(180px,15vw,240px) minmax(0,1fr) clamp(300px,27vw,400px)}
 #bwork{grid-template-columns:clamp(220px,18vw,280px) minmax(0,1fr) clamp(300px,27vw,400px)}
-.bprev{flex:none;display:flex;justify-content:center;align-items:center;padding:14px 4px 10px;perspective:600px}
-.bprev canvas{width:100%;max-width:240px;height:auto;image-rendering:pixelated;filter:drop-shadow(0 10px 8px rgba(0,0,0,.45));animation:bob 2.6s ease-in-out infinite}
-@keyframes bob{0%,100%{transform:translateY(-7px) rotateX(18deg) rotateZ(-2deg)}50%{transform:translateY(7px) rotateX(-10deg) rotateZ(2deg)}}
-@media (prefers-reduced-motion:reduce){.bprev canvas{animation:none}}
+.bshow{flex:none;display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:8px}
+.bshow canvas{width:150px;height:150px;flex:none}
+.bstats{display:flex;flex-direction:column;gap:5px;min-width:200px}
+.bban{align-self:flex-start;background:var(--sc);color:#f0f000;font:400 1.05rem var(--display);padding:2px 16px;border-radius:999px;border:2px solid #000;text-shadow:1px 1px 0 #000,-1px 1px 0 #000,1px -1px 0 #000,-1px -1px 0 #000}
+.btyp{font:700 .85rem var(--body);color:var(--snow);letter-spacing:.08em}
+.bsr{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:8px;font:700 .68rem var(--body);letter-spacing:.06em;color:var(--ice)}
+.bsb{display:grid;grid-template-columns:repeat(10,1fr);height:12px;border-radius:3px;overflow:hidden;background:linear-gradient(90deg,var(--a),var(--b))}
+.bsb i{border-right:2px solid #10213a}.bsb i:not(.f){background:#1b2d45}
+.blist{display:flex;flex-direction:column;gap:2px;background:rgba(10,22,38,.55);border:1px solid var(--line2);border-radius:10px;padding:4px;overflow-y:auto;min-height:0}
+.brow{display:flex;align-items:center;gap:8px;padding:4px 8px;border:0;border-radius:7px;background:none;color:var(--txt);font:600 .9rem var(--body);text-align:left;min-height:28px;flex:none}
+.brow:hover{background:rgba(143,211,255,.12)}.brow.on{background:var(--acc);color:#1a0d02}
+.bth{flex:none;width:64px;height:16px;border-radius:8px;image-rendering:pixelated;background:#0e1d31;box-shadow:0 0 0 1px #0008}img.bth{object-fit:cover}
+.bnm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bgh{font:700 .7rem var(--body);color:var(--mut);text-transform:uppercase;letter-spacing:.05em;padding:4px 6px 2px;flex:none}
+#bpick{min-height:0;overflow:hidden}#bpick .pblk.mine{flex:1 1 auto;min-height:0}
+.fends{display:flex;justify-content:space-between;font:700 .68rem var(--body);color:var(--ice);letter-spacing:.08em;margin-top:3px;padding:0 12px}
 .pblk.mine{padding:8px;border-radius:12px;background:rgba(255,122,26,.08);border:1px dashed rgba(255,122,26,.55)}.pblk.mine .plab{color:var(--acc)}
 .lbox optgroup{font:700 .74rem var(--body);color:var(--mut);text-transform:uppercase;letter-spacing:.05em}.lbox optgroup option{font:600 .95rem var(--body);color:var(--txt);text-transform:none;letter-spacing:0}
 /* the Costume Editor's lists (rider, top, bottom) and « Partir de… », left of the rider */
@@ -431,6 +443,7 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 .vtools button{background:rgba(10,22,38,.78);backdrop-filter:blur(4px);padding:5px 10px;font-size:12px}
 .bseg{display:flex;margin:2px 0 6px}.bseg button{flex:1;padding:5px 2px;font-size:.72rem;white-space:nowrap}
 .seg{display:inline-flex;border:1px solid var(--line2);border-radius:9px;overflow:hidden}.seg button{border:0;border-radius:0}.seg button.on,.vtools>button.on{background:var(--acc);color:#1a0d02;border-color:var(--acc)}
+#bpick .bseg button{background:color-mix(in srgb,var(--sc) 30%,#0e1d31);color:#cfe3f5}#bpick .bseg button.on{background:var(--sc);color:#f0f000;border-color:var(--sc);text-shadow:1px 1px 0 #000,-1px 1px 0 #000,1px -1px 0 #000,-1px -1px 0 #000}
 .vhelp{position:absolute;left:12px;bottom:12px;margin:0;font-size:11px;color:var(--mut);pointer-events:none;max-width:40%}
 .tcol{display:flex;flex-direction:column;gap:8px;padding:10px}
 .tgrid{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
@@ -492,7 +505,7 @@ details.adv summary::-webkit-details-marker{display:none}details.adv[open] summa
 @media (max-width:1100px){.ebtn .tx{display:none}.ebtn .tx2{display:inline}}
 @media (max-width:900px){
   #work,#bwork{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
-  #work,#bwork{grid-template-rows:auto minmax(0,1fr) auto}.bprev{display:none}
+  #work,#bwork{grid-template-rows:auto minmax(0,1fr) auto}.bshow{display:none}
   .pcol{flex-direction:row;flex-wrap:wrap;gap:6px;padding:6px}.ricons{max-width:240px}#cpick .pblk:first-child{flex-basis:100%}.pblk{flex:1 1 0}.plab{font-size:.8rem}
   .pacts{flex-basis:100%;flex-direction:row;margin-top:0}.pacts h4{display:none}.pacts button{flex:1;padding:6px;font-size:.78rem;text-align:center}.pacts .crewnote{flex-basis:100%}
   #edit #texwrap,#edit .texhelp,.vhelp,.palh,.swatches.pal{display:none}
@@ -700,10 +713,12 @@ details.adv summary::-webkit-details-marker{display:none}details.adv[open] summa
               <div class="face" data-face="0">
                 <div class="fhead"><b data-i18n="top"></b><span class="mut" data-i18n="bNose"></span><label class="btn sm"><span data-i18n="bImp"></span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label></div>
                 <div class="fwrap"><canvas width="128" height="32"></canvas></div>
+                <div class="fends"><span data-i18n="bFront"></span><span data-i18n="bBack"></span></div>
               </div>
               <div class="face" data-face="1">
                 <div class="fhead"><b data-i18n="bottom"></b><span class="mut" data-i18n="bNose"></span><label class="btn sm"><span data-i18n="bImp"></span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label></div>
                 <div class="fwrap"><canvas width="128" height="32"></canvas></div>
+                <div class="fends"><span data-i18n="bFront"></span><span data-i18n="bBack"></span></div>
               </div>
               <p class="mut small" data-i18n="bDrop"></p>
             </div>

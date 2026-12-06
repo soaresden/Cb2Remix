@@ -546,7 +546,8 @@
     // the two faces as large as the centre column allows (no scroll bar)
     function fitFaces() {
       const c = $('.bcenter'), W2 = c.clientWidth - 24, H2 = c.clientHeight - 24; if (W2 <= 0 || H2 <= 0) return;
-      const fw = Math.max(200, Math.min(W2, (H2 - 2 * 30 - 12 * 2 - 22) / 2 * 540 / 78, 1100)); $('#faces').style.setProperty('--fw', fw + 'px');
+      const sh = document.querySelector('.bshow'), shH = sh && sh.offsetParent ? sh.offsetHeight + 8 : 0;   // the showcase above the faces
+      const fw = Math.max(200, Math.min(W2, (H2 - shH - 2 * 30 - 2 * 18 - 12 * 2 - 22) / 2 * 540 / 78, 1100)); $('#faces').style.setProperty('--fw', fw + 'px');
     }
     new ResizeObserver(fitFaces).observe($('.bcenter'));
     const BSW = ['#000000', '#ffffff', '#3a3a3a', '#8a8a8a', '#c8102e', '#ff8a3d', '#f2c14e', '#4fd18b', '#2e86de', '#1b3a6b', '#8e44ad', '#f4a6c0', '#0a1626', '#ff7a1a', '#8fd3ff', '#2f7a5a', '#6b3b1a', '#e8f4ff'];

@@ -197,7 +197,7 @@
   function lists() { document.dispatchEvent(new CustomEvent('cb2:folderlists')); }
   // ---------- one status line in every zone: the folder, the disc, the card; or what to drop
   function status() {
-    const d = S.disc ? S.file.name : '';
+    const d = S.disc && S.file ? S.file.name : '';
     for (const p of $$('.gstat')) p.textContent = '';
     const line = (p) => {
       const add = (txt, cls, bold) => { if (p.childNodes.length) p.append(' · '); const e = mk('span', cls); if (bold) e.append(mk('b', null, bold), ' '); e.append(txt); p.append(e); };

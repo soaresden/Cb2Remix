@@ -333,62 +333,101 @@
     if (B.step === 'paint') { park(); ED.b.box.hidden = true; ED.b.ws.hidden = false; fillBoards(); requestAnimationFrame(BD.fitFaces); return; }
     ({ game: () => gameQ('b'), done: bDone })[B.step]();
   }
-  // ---------- the lists left of the board: the game's boards, then YOURS apart (your files, the card, the Remix's
-  // examples, the community's), and the board being painted on top, floating up and down like in the game
+  // ---------- the lists left of the board (a little picture of each board next to its name): the game's boards, one
+  // style at a time, then YOURS apart (your files, the card, the Remix's examples, the community's). Above the two
+  // faces, the showcase of the game's BOARD screen: the board upright and leaning, turning on its length (top, then
+  // bottom), with its stats.
+  const STC = ['#6888a8', '#70a888', '#988088'];   // the style banners of the game's BOARD screen (FREESTYLE ALL-AROUND ALPINE)
   const BK = (() => {
     const col = mk('div', 'col pcol bpcol'); col.id = 'bpick';
-    const prev = mk('div', 'bprev'), pc = mk('canvas'); pc.width = 256; pc.height = 64; prev.append(pc); col.append(prev);
-    const blk = (id, k) => { const d = mk('div', 'pblk'), h = mk('label', 'plab'), s = mk('select', 'lbox'); s.id = id; h.htmlFor = id; h.dataset.k = k; s.size = 6; d.append(h, s); col.append(d); return { d, h, s }; };
-    const G = blk('bkG', 'bListGame'), M = blk('bkM', 'bListMine'); M.d.classList.add('mine');
+    const blk = (k) => { const d = mk('div', 'pblk'), h = mk('div', 'plab'), l = mk('div', 'blist'); l.setAttribute('role', 'listbox'); h.dataset.k = k; d.append(h, l); col.append(d); return { d, h, l }; };
+    const G = blk('bListGame'), M = blk('bListMine'); M.d.classList.add('mine');
     G.seg = mk('span', 'seg bseg'); G.h.after(G.seg);   // the 3 styles, one at a time (like the game's BOARD screen)
-    Board.STYLES.forEach((n, i) => { const b = mk('button', null, n); b.type = 'button'; b.dataset.s = i; b.onclick = () => { B.gs = i; fillBoards(); }; G.seg.append(b); });
+    Board.STYLES.forEach((n, i) => { const b = mk('button', null, n); b.type = 'button'; b.dataset.s = i; b.style.setProperty('--sc', STC[i]); b.onclick = () => { B.gs = i; fillBoards(); }; G.seg.append(b); });
     const acts = mk('div', 'pacts'); col.append(acts);
     $('#bwork').prepend(col);
-    return { pc, G, M, acts };
+    const show = mk('div', 'bshow'), pc = mk('canvas'), info = mk('div', 'bstats'); pc.width = 190; pc.height = 190; show.append(pc, info); $('#faces').prepend(show);
+    return { pc, info, G, M, acts };
   })();
-  let BITEMS = [], bLast = -1;
-  (function bob() {   // the preview follows the board being painted
-    if (BD.ver !== bLast && !BK.pc.closest('[hidden]')) { bLast = BD.ver; const src = mk('canvas'); src.width = Board.W; src.height = Board.H;
-      src.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(BD.rgba), Board.W, Board.H), 0, 0);
-      const x = BK.pc.getContext('2d'); x.clearRect(0, 0, 256, 64); x.imageSmoothingEnabled = false; x.save(); x.beginPath(); x.roundRect(2, 4, 252, 56, 28); x.clip(); x.drawImage(src, 0, 0, 128, 32, 2, 4, 252, 56); x.restore();
-      x.strokeStyle = 'rgba(0,0,0,.35)'; x.lineWidth = 2; x.beginPath(); x.roundRect(2, 4, 252, 56, 28); x.stroke(); }
-    requestAnimationFrame(bob);
+  // the stats of the game (MAXSPEED, RESPONSE, STABILITY for each style and type, SPECIAL = type 4), read from
+  // MAIN_SEL.BIN of the player's disc: 72 bytes at a place of each version, checked by their CRC
+  const STAT_AT = [128852, 128752], STAT_CRC = 0x18592bf9;
+  let statP = null, statG = -1;
+  function stats() {
+    if (!S.disc) return null;
+    if (statG !== S.discGen) { statG = S.discGen; statP = S.disc.readFile('/MAIN_SEL.BIN').then((m) => {
+      for (const o of STAT_AT) { const t6 = m.subarray(o, o + 72); if (t6.length === 72 && S.disc.crc32(t6) === STAT_CRC) { const v = new DataView(t6.buffer, t6.byteOffset, 72); return (s, ty, n) => v.getInt16(s * 24 + ty * 6 + n * 2, true); } }
+      return null; }).catch(() => null); }
+    return statP;
+  }
+  const BAR = [['#80feff', '#0000fe'], ['#c0fec0', '#00fe00'], ['#ff8080', '#fe0000']];   // bar gradients, as on that screen
+  async function showStats() {
+    const I = BK.info, st = +($('#bStyle') || {}).value || 0, pk = B.pick && /^g\d+$/.test(B.pick.k || '') && BD.origs[+B.pick.k.slice(1)];
+    const ty = pk && pk.special ? 3 : +($('#bType') || {}).value || 0;
+    I.innerHTML = ''; const ban = mk('div', 'bban', Board.STYLES[st].toUpperCase()); ban.style.setProperty('--sc', STC[st]); I.append(ban, mk('div', 'btyp', ty === 3 ? '★ SPECIAL' : 'TYPE-' + (ty + 1)));
+    const f = await stats(); if (+($('#bStyle') || {}).value !== st && $('#bStyle')) return;
+    if (!f) { I.append(mk('p', 'mut small', t(S.disc ? 'bStatsNo' : 'bStatsDisc'))); return; }
+    ['MAXSPEED', 'RESPONSE', 'STABILITY'].forEach((lab, n) => { const v = Math.max(0, Math.min(10, f(st, ty, n))), row = mk('div', 'bsr'), bar = mk('div', 'bsb');
+      bar.style.setProperty('--a', BAR[n][0]); bar.style.setProperty('--b', BAR[n][1]); bar.style.setProperty('--v', v);
+      for (let k = 0; k < 10; k++) bar.append(mk('i', k < v ? 'f' : null)); row.append(mk('span', null, lab), bar); I.append(row); });
+  }
+  for (const id of ['bStyle', 'bType']) { const e = $('#' + id); if (e) e.addEventListener('change', showStats); }
+  // the board turning: one face at a time, its width following the cosine of the angle (a turn on its length)
+  let BF = null, bLast = -1;
+  const faceC = (rgba, k) => { const c = mk('canvas'); c.width = Board.W; c.height = Board.H / 2; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.slice(k * Board.W * Board.H * 2, (k + 1) * Board.W * Board.H * 2)), Board.W, Board.H / 2), 0, 0); return c; };
+  (function spin(now) {
+    const pc = BK.pc;
+    if (pc.offsetParent) {
+      if (BD.ver !== bLast) { bLast = BD.ver; BF = [faceC(BD.rgba, 0), faceC(BD.rgba, 1)]; }
+      const x = pc.getContext('2d'), Wc = pc.width, Hc = pc.height, L = 168, Wd = 46, a = (now || 0) / 1000 * Math.PI * 2 / 4.5, s = Math.cos(a), w = Math.max(1.5, Wd * Math.abs(s));
+      x.clearRect(0, 0, Wc, Hc); x.save(); x.translate(Wc / 2, Hc / 2); x.rotate(-0.36); x.rotate(Math.PI / 2);   // upright, leaning left, nose up
+      x.fillStyle = 'rgba(0,0,0,.35)'; x.beginPath(); x.roundRect(-L / 2 + 3, -w / 2 + 4, L, w, w / 2); x.fill();     // its shadow
+      x.beginPath(); x.roundRect(-L / 2, -w / 2, L, w, w / 2); x.save(); x.clip(); x.imageSmoothingEnabled = false;
+      x.drawImage(BF[s >= 0 ? 0 : 1], -L / 2, -w / 2, L, w);
+      x.fillStyle = `rgba(0,0,0,${(1 - Math.abs(s)) * 0.45})`; x.fillRect(-L / 2, -w / 2, L, w); x.restore();
+      x.strokeStyle = 'rgba(0,0,0,.5)'; x.lineWidth = 1.5; x.stroke(); x.restore();
+      x.font = '700 10px ' + getComputedStyle(document.body).fontFamily; x.fillStyle = 'rgba(232,244,255,.75)'; x.textAlign = 'center';
+      x.fillText(t(s >= 0 ? 'top' : 'bottom'), Wc / 2, Hc - 4);
+    }
+    requestAnimationFrame(spin);
   })();
   const paint = (pick) => { B.pick = pick; B.step = 'paint'; bRender(); };
+  const thumb = (rgba) => { const c = faceC(rgba, 0), o = mk('canvas'); o.width = 64; o.height = 16; const x = o.getContext('2d'); x.imageSmoothingEnabled = false;
+    x.beginPath(); x.roundRect(0, 0, 64, 16, 8); x.clip(); x.drawImage(c, 0, 0, 64, 16); o.className = 'bth'; return o; };
   function fillBoards() {
     const G = BK.G, M = BK.M; G.h.textContent = t('bListGame'); M.h.textContent = t('bListMine');
-    BITEMS = [];
-    const add = (sel, grp, name, go, on) => { const o = mk('option', null, name); o.value = BITEMS.length; o.selected = !!on; BITEMS.push(go); (grp || sel).append(o); };
-    G.s.innerHTML = ''; G.s.disabled = !BD.origs.length;
+    const add = (list, name, pic, go, on) => { const b = mk('button', 'brow' + (on ? ' on' : '')); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', !!on); b.title = name;
+      if (pic instanceof HTMLElement) b.append(pic); else { const e = mk('span', 'bth'); b.append(e); if (pic) { const im = new Image(); im.alt = ''; im.className = 'bth'; im.src = pic; e.replaceWith(im); } }
+      b.append(mk('span', 'bnm', name)); b.onclick = () => { for (const l of [BK.G.l, BK.M.l]) l.querySelectorAll('.brow.on').forEach((r) => { r.classList.remove('on'); r.setAttribute('aria-selected', false); }); b.classList.add('on'); b.setAttribute('aria-selected', true); Promise.resolve(go()).catch((e) => App.say(e.message)); };
+      list.append(b); };
+    const grp = (list, k) => list.append(mk('div', 'bgh', t(k)));
+    G.l.innerHTML = '';
     if (B.gs == null) B.gs = B.pick && /^g\d+$/.test(B.pick.k) && BD.origs[+B.pick.k.slice(1)] ? BD.origs[+B.pick.k.slice(1)].style : 0;
     G.seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', +x.dataset.s === B.gs));
     BD.origs.forEach((o, idx) => { if (o.style !== B.gs) return;   // its 6 boards, then its SPECIAL board
-      const name = o.special ? '★ SPECIAL ' + Board.STYLES[o.style] : Board.STYLES[o.style] + ' ' + (o.n + 1);
-      add(G.s, null, name, () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name, k: 'g' + idx }); }, B.pick && B.pick.k === 'g' + idx); });
-    if (!BD.origs.length) { const o = mk('option', null, t(S.disc ? 'bListWait' : 'bListNoDisc')); o.disabled = true; G.s.append(o); }
-    M.s.innerHTML = '';
-    const og = (k) => { const g = mk('optgroup'); g.label = t(k); M.s.append(g); return g; };
+      const name = o.special ? '★ SPECIAL' : Board.STYLES[o.style] + ' ' + (o.n + 1);
+      add(G.l, name, thumb(o.rgba), () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name: o.special ? 'SPECIAL ' + Board.STYLES[o.style] : name, k: 'g' + idx }); }, B.pick && B.pick.k === 'g' + idx); });
+    if (!BD.origs.length) G.l.append(mk('p', 'mut small', t(S.disc ? 'bListWait' : 'bListNoDisc')));
+    M.l.innerHTML = '';
     const own = (x, k) => () => { const name = x.name || t('bNameDef'); BD.load(x, !x.file); paint({ name, mine: true, b: x, copy: !x.file, k }); };
     // the folder's copies of the Remix examples (same pixels, give or take the canvas's anti-aliasing of another
     // browser) stay in « Exemples du Remix » only
     const exPx = BD.EX.map((k) => BD.exRGBA(k));
     const same = (a, b) => { if (!a || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]); return d < a.length * 2; };
     const mine = (St.G ? St.G.boards : []).filter((x) => !exPx.some((e) => same(x.rgba, e))), cb = cardBoard();
-    if (mine.length || cb) { const g = og('bGrpMine'); mine.forEach((x, i) => add(M.s, g, x.name || x.file || t('bNameDef'), own(x, 'm' + i), B.pick && B.pick.k === 'm' + i)); if (cb) add(M.s, g, (cb.name || t('bNameDef')) + ' · ' + t('tagCard'), own(cb, 'card'), B.pick && B.pick.k === 'card'); }
-    const ge = og('bGrpEx');
-    BD.EX.forEach((k) => { const name = t('ex' + k[0].toUpperCase() + k.slice(1)); add(M.s, ge, name, () => { BD.load({ rgba: BD.exRGBA(k), style: 0, type: 0, name }); paint({ name, k: 'x' + k }); }, B.pick && B.pick.k === 'x' + k); });
-    if (COMM.planche.length) { const gc = og('tagComm'); COMM.planche.forEach((c, i) => add(M.s, gc, c.name + ' · ' + c.author, async () => {
+    if (mine.length || cb) { grp(M.l, 'bGrpMine'); mine.forEach((x, i) => add(M.l, x.name || x.file || t('bNameDef'), x.rgba ? thumb(x.rgba) : null, own(x, 'm' + i), B.pick && B.pick.k === 'm' + i));
+      if (cb) add(M.l, (cb.name || t('bNameDef')) + ' · ' + t('tagCard'), cb.rgba ? thumb(cb.rgba) : null, own(cb, 'card'), B.pick && B.pick.k === 'card'); }
+    grp(M.l, 'bGrpEx');
+    BD.EX.forEach((k, j) => { const name = t('ex' + k[0].toUpperCase() + k.slice(1)); add(M.l, name, thumb(exPx[j]), () => { BD.load({ rgba: BD.exRGBA(k), style: 0, type: 0, name }); paint({ name, k: 'x' + k }); }, B.pick && B.pick.k === 'x' + k); });
+    if (COMM.planche.length) { grp(M.l, 'tagComm'); COMM.planche.forEach((c, i) => add(M.l, c.name + ' · ' + c.author, c.vignette, async () => {
       const { rgba } = await Galerie.chargerCalque(c), m = /^original:(\d+)$/.exec(c.base || ''), o = m && BD.origs[+m[1]];
       BD.load({ rgba: Galerie.recomposer(o ? o.rgba : Galerie.fondNeutre('planche'), rgba), style: c.style || 0, type: c.boardType || 0, name: c.name, origIdx: o ? +m[1] : null }); paint({ name: c.name, k: 'c' + i }); }, B.pick && B.pick.k === 'c' + i)); }
-    const fit = (s) => { if (narrow.matches) { s.size = 1; return; } const n = s.options.length + s.querySelectorAll('optgroup').length; s.size = Math.max(3, Math.min(n, 14)); };
-    fit(G.s); fit(M.s);
-    if (!G.s.selectedOptions.length) G.s.selectedIndex = -1; if (!M.s.selectedOptions.length) M.s.selectedIndex = -1;
     const A = BK.acts; A.innerHTML = '';
     const btn = (txt, tip, f) => { const b = mk('button', null, txt); b.type = 'button'; b.title = tip; b.onclick = f; A.append(b); };
-    btn('＋ ' + t('bNew'), t('bNewSub'), () => { BD.blank(); G.s.selectedIndex = -1; M.s.selectedIndex = -1; paint({ name: t('bNewShort'), k: 'new' }); });
+    btn('＋ ' + t('bNew'), t('bNewSub'), () => { BD.blank(); paint({ name: t('bNewShort'), k: 'new' }); });
     if (B.pick && B.pick.mine && B.pick.b && B.pick.b.file && !B.pick.copy) btn('⧉ ' + t('bCopy'), t('bCopySub'), () => { BD.load(B.pick.b, true); B.pick.copy = true; B.pick.name = t('bCopyOf', B.pick.name); bRender(); });
+    showStats();
   }
-  for (const k of ['G', 'M']) { BK[k].s.onchange = () => { const go = BITEMS[+BK[k].s.value]; (k === 'G' ? BK.M : BK.G).s.selectedIndex = -1; if (go) Promise.resolve(go()).catch((e) => App.say(e.message)); }; }
   narrow.addEventListener('change', () => B.step === 'paint' && fillBoards());
   function bDone() {
     const G = St.G, inst = Wz.W.mode === 'wizard', psx = $('#bPsx');
