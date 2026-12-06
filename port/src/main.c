@@ -700,8 +700,8 @@ static void present(void) {
 }
 /* ------------------------------------------------------------------ qualité automatique (CONFORT, qualite_auto=1)
  * Budget du fil principal : 16,7 ms par image affichée (émulation comprise) en mode fluide, 90 % d'un VBlank (18 ms en
- * PAL) sinon. Au-dessus pendant 2 s : un cran de moins, dans l'ordre éclairage, images intermédiaires, neige, rendu
- * x4 -> x3 (seuls les réglages activés comptent). Nettement en dessous (moitié du budget) pendant 5 s : un cran de
+ * PAL) sinon. Au-dessus pendant 2 s : un cran de moins, dans l'ordre éclairage, rendu x4 -> x3, images
+ * intermédiaires, neige (seuls les réglages activés comptent). Nettement en dessous (moitié du budget) pendant 5 s : un cran de
  * plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min) et revient à 10 s quand un cran rétabli
  * tient 30 s ; jamais pendant une course : un cran coupé l'était parce que la course est trop lourde, et le rétablir
  * au milieu (moins de travail une fois coupé) faisait un va-et-vient visible (neige qui disparaît et revient, cadence
@@ -712,7 +712,9 @@ static int aq_mask;                           /* crans appliqués */
 static double aq_t0, aq_bad, aq_good, aq_up_t, aq_cool = 10000, aq_cool_until; static int aq_units;
 static const char *aq_name(int b) { return b == AQ_INTERP ? "images intermédiaires coupées" : b == AQ_LIGHT ? "éclairage coupé" : b == AQ_SNOW ? "neige coupée" : "rendu x3"; }
 static int aq_next(int down) {                /* cran suivant à appliquer (down) ou le dernier appliqué, 0 si aucun */
-    static const int order[4] = { AQ_LIGHT, AQ_INTERP, AQ_SNOW, AQ_RES };
+    /* ordre des coupes : éclairage, x4 -> x3 (peu visible, et allège tout le reste), images intermédiaires, neige en
+     * dernier (l'effet le plus visible) */
+    static const int order[4] = { AQ_LIGHT, AQ_RES, AQ_INTERP, AQ_SNOW };
     int avail = (cfg.interp ? AQ_INTERP : 0) | (cfg.light ? AQ_LIGHT : 0) | (cfg.snow ? AQ_SNOW : 0) | (cfg.res == 3 ? AQ_RES : 0);
     if (down) { for (int i = 0; i < 4; i++) if ((avail & order[i]) && !(aq_mask & order[i])) return order[i]; }
     else for (int i = 3; i >= 0; i--) if (aq_mask & order[i]) return order[i];

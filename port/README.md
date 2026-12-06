@@ -45,11 +45,15 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   *Neige* : polygones reconnus à leurs texels (blancs, gris ou bleutés, peu saturés) et à leurs couleurs de sommets ;
   grands triangles seulement (pas le casque du rider), le ciel (dôme centré sur la caméra) écarté. Par triangle, la
   normale, la caméra et le soleil sont ramenés dans les coordonnées du modèle ; en chaque pixel, la position exacte
-  sur la surface donne un relief (bruit de gradient, 3 tailles tournées : mottes, grains, grain fin) éclairé par le
-  soleil et le ciel, un grain de blancheur et des paillettes (un cristal par cellule, avec sa facette au hasard : il
+  sur la surface donne un relief de poudreuse (bruit de gradient, 2 tailles tournées : grains, grain fin ; pentes
+  faibles, ombrage borné à 0,94..1,05 : jamais de vagues ni de taches grises) éclairé par le soleil et le ciel, un
+  grain de blancheur et des paillettes (un cristal par cellule, avec sa facette au hasard : il
   brille quand elle renvoie le soleil vers l'œil, donc selon le regard, pas au hasard). L'ombrage *module la couleur
   du jeu* (neige blanche du White Resort, bleu-gris de Freezing Point… : la teinte moyenne d'une zone reste la même à
-  1 ou 2 près sur 255) ; un creux tire à peine vers le bleu ; paillettes au-dessus du blanc avec un petit halo. Le
+  1 ou 2 près sur 255, exposition 1,05 : blanc lumineux) ; les taches grises de la texture d'origine (gros carrés
+  gris) sont ramenées au quart de leur écart à la teinte moyenne de la texture (`fx_snow_moy`, gpu.c) : le relief les
+  remplace ; un creux tire à peine vers le bleu ; paillettes au-dessus du blanc avec un petit halo (calculé avec
+  elles, pas dans la retouche). Le
   bruit est collé à la surface (pas de « nage » quand la caméra bouge) ; chaque détail s'efface avant d'être plus fin
   que 2 pixels (pas de scintillement) ; le tramage de la neige est fait au pixel agrandi (la grille 4 x 4 de la console
   disparaît). Les morceaux du décor ont chacun leur repère : un triangle à cheval sur deux morceaux (sommets dans deux
@@ -122,8 +126,8 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   x2 69 / 76 / 123. Le dessin logiciel x4
   (1 200 primitives, 1,3 million de pixels) reste le mur sur ce processeur chargé, d'où la **qualité automatique**
   (onglet CONFORT, clé `qualite_auto`, activée par défaut) : quand le fil principal dépasse son budget (16,7 ms par image
-  affichée en mode fluide, 90 % d'un VBlank sinon) pendant 2 s, un cran de moins dans l'ordre éclairage, images
-  intermédiaires, neige, rendu x4 → x3 (seuls les réglages activés comptent) ; nettement en dessous (moitié du budget)
+  affichée en mode fluide, 90 % d'un VBlank sinon) pendant 2 s, un cran de moins dans l'ordre éclairage, rendu
+  x4 → x3, images intermédiaires, neige en dernier (l'effet le plus visible) (seuls les réglages activés comptent) ; nettement en dessous (moitié du budget)
   pendant 5 s, un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min), et **jamais pendant
   une course** : le rétablir au milieu (moins de travail une fois coupé) faisait un va-et-vient visible, la neige qui
   disparaît et revient, la cadence qui passe de 60 à 25 images/s et retour (« ça disparaît tout le temps et ça saute
@@ -251,6 +255,11 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   remplacé par les particules de `vitesse.c`, qui reprennent sa teinte (moyenne de sa texture : neige blanche, terre
   brune) et son rythme lissé sur un quart de seconde (débit régulier, plus de clignotement). La mémoire vidéo d'origine
   n'est pas touchée (`--hash` identique) ;
+- **pas de lissage sur la neige** : « Textures lissées (essai) » (`textures_hd`) laisse les textures de neige
+  reconnues (même classement que la neige poudreuse, fait dès que l'un des deux réglages est actif) telles qu'à
+  l'origine : lissées, leurs carrés gris devenaient de grosses taches grises floues (surtout quand la qualité
+  automatique avait coupé la neige). Coût de la neige en x4 (piste 1, machine chargée, mesure `FX_PROF=2` : neige
+  coupée une image sur deux dans le même processus) : environ 2 ms de dessin et 1,3 ms de retouche par image ;
 - **parois** (`src/fx.c`, réglage `wall` de `FX_TUNE`) : la neige poudreuse ne s'applique qu'aux surfaces dont la normale
   a une composante verticale d'au moins 0,5 (pente de 60 degrés au plus) : la roche grise des canyons, prise pour de
   la neige à ses texels, n'a plus ni relief ni paillettes ;
