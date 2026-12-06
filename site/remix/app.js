@@ -295,7 +295,7 @@
     const c = document.createElement('canvas'); c.width = TW; c.height = TH; c.getContext('2d').putImageData(new ImageData(S.cur.over.slice(), TW, TH), 0, 0);
     const j = { format: 'cb2skin', version: 1, name, author, rider: S.cur.r.id, slot: S.cur.s.id, replaces: S.cur.r.name + ' — ' + slotLabel(S.cur.s), png: c.toDataURL('image/png') };
     const file = meta.file && meta.name === name ? meta.file : name.replace(/[^\w\- ]+/g, '_') + '.cb2skin.json';   // reopened from the game's folder: same file
-    const blob = new Blob([JSON.stringify(j, null, 1)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(j, null, 2) + "\n"], { type: 'application/json' });
     const r = pc ? await S.out(blob, file, 'customcostumes') : (dl(blob, file), { how: 'dl', name: file });
     if (r.how !== 'cancel') S.cur.meta = { name, author, file };
     if (pc) $('#skinWhere').textContent = r.how === 'game' ? t('gSaved', file, 'customcostumes') : r.how === 'dl' ? t('pcSkinWhere') + (r.err ? ' (' + r.err + ')' : '') : $('#skinWhere').textContent;

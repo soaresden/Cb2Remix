@@ -129,6 +129,30 @@
     if (!TC.has(k)) TC.set(k, App.thumb(r, s, over).catch(() => null));
     return TC.get(k);
   }
+  // each rider's colour (behind his icon) and his portrait of the BOARDER screen, read from the player's disc
+  // (MAIN_SEL.FBD, 8-bit, the places of crew.py's FACE_* tables: Yaggi Jin Cindy Irin Boss Gray Snowman)
+  const RCOL = { yaggi: '#e5383b', jin: '#ff8a1a', cindy: '#d6409f', irin: '#2f7bff', boss: '#d4a24a', gray: '#5fa89a', snow: '#36cfe6' };   // their clothes in the portraits
+  const FACE = { x: [320, 352, 352, 320, 352, 320, 384], v: [80, 80, 160, 160, 0, 0, 176], cy: [0x1C8, 0x1C9, 0x1CB, 0x1CA, 0x1CD, 0x1CC, 0x1CE] };
+  let faceP = null, faceG = -1;
+  function faces() {   // promise of [picture URL or null] x 7, null without a disc
+    if (!S.disc) return null;
+    if (faceG !== S.discGen) {
+      faceG = S.discGen;
+      faceP = S.disc.readFile('/TITLE/MAIN_SEL.FBD').then((d) => {
+        const vo = (x, y) => 20 + (y * 704 + x - 320) * 2, rd = (o) => d[o] | (d[o + 1] << 8);
+        return RIDERS.map((r, i) => {
+          const c0 = vo(0x300, FACE.cy[i]), y0 = 256 + FACE.v[i] + 4; if (vo(FACE.x[i] + 32, y0 + 64) > d.length || c0 + 512 > d.length) return null;
+          const cv = mk('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), im = cx.createImageData(64, 64); let n = 0;
+          for (let y = 0; y < 64; y++) { const row = vo(FACE.x[i], y0 + y);
+            for (let x = 0; x < 64; x++) { const v = rd(c0 + 2 * d[row + x]), o = (y * 64 + x) * 4; if (!v) continue; n++;
+              im.data[o] = (v & 31) << 3; im.data[o + 1] = ((v >> 5) & 31) << 3; im.data[o + 2] = ((v >> 10) & 31) << 3; im.data[o + 3] = 255; } }
+          if (n < 64 * 64 * 0.15) return null;   // not a portrait (another disc): the letter stays
+          cx.putImageData(im, 0, 0); return cv.toDataURL();
+        });
+      }).catch(() => null);
+    }
+    return faceP;
+  }
   function syncC() {   // the answers from the outfit being edited (a skin opened, an example applied)
     if (!S.cur) return; const s = S.cur.s; C.r = S.cur.r;
     if (isCombo(s)) { C.top = { j: s.lab[1] }; C.bot = s.lab[2]; } else { C.top = { s }; C.bot = 1; }
@@ -183,7 +207,8 @@
     const opt = (s, v, txt, on) => { const o = mk('option', null, txt); o.value = v; o.selected = on; s.append(o); };
     PK.R.h.textContent = t('crRider') + ' · ' + r.name; PK.R.icons.innerHTML = '';
     RIDERS.forEach((x) => { const b = mk('button', 'ricon' + (x === r ? ' on' : '')); b.type = 'button'; b.title = x.name; b.setAttribute('aria-label', x.name); b.setAttribute('aria-pressed', x === r);
-      b.innerHTML = riderSvg(x); const u = pic(x, x.slots[0]); if (u) Promise.resolve(u).then((src) => { if (!src) return; const im = new Image(); im.alt = ''; im.src = src; b.innerHTML = ''; b.append(im); }).catch(() => {});
+      b.style.setProperty('--rc', RCOL[x.id] || '#8fd3ff'); b.append(mk('span', 'rlet', x.name[0]));
+      const F = faces(), k = RIDERS.indexOf(x); if (F) F.then((L) => { const src = L && L[k]; if (!src) return; const im = new Image(); im.alt = ''; im.src = src; b.querySelector('.rlet').replaceWith(im); });
       if (x.slots.some(painted)) b.append(mk('span', 'qdot')); b.onclick = () => pickRider(x); PK.R.icons.append(b); });
     const combo = r.slots.some(isCombo);
     PK.T.h.textContent = t(combo ? 'crTop' : 'crOutfit'); PK.T.s.innerHTML = ''; tops(r).forEach((tp, i) => opt(PK.T.s, i, topLab(tp) + (topDot(r, tp) ? '  •' : ''), sameTop(tp, C.top)));
