@@ -124,6 +124,16 @@ void gpu_flush(void);                /* dessine le lot en attente dans la mémoi
 void gpu_display_rect(int *x, int *y, int *w, int *h, int *is24);
 void gpu_draw_offset(int *x, int *y);   /* décalage du dessin (commande E5) */
 void gpu_vblank(void);
+/* rendu des images fluides dans un autre fil, pendant l'émulation du VBlank suivant (main.c) : ce que le rendu lit de
+ * l'émulation est figé au lancement (gpu_fige_prendre, fil de l'émulation), vu par le fil de rendu (gpu_fige) et rendu
+ * à l'émulation après la fin du rendu (gpu_fige_rendre) ; gpu_attente (main.c) attend la fin du rendu en cours */
+typedef struct { int on, x, y, w, h, is24, rl, rp; u32 frames; float hproj; } GpuFige;
+void gpu_fige_prendre(GpuFige *f);
+void gpu_fige(const GpuFige *f);
+void gpu_fige_rendre(void);
+u32  gpu_frames(void);                 /* VBlank vu par le rendu (figé dans le fil de rendu) */
+float gpu_hproj(void);                /* gte_hproj vu par le rendu (idem) */
+extern void (*gpu_attente)(void);
 
 /* CD-ROM */
 int  cd_open(const char *path);         /* .chd, .cue (un ou plusieurs .bin), .bin seul, .iso (cdrom.c) */

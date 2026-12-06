@@ -111,12 +111,16 @@ static double ti[NT]; static float du[NT]; static int nt;   /* instants et duré
 static double j_last; static u32 jg_f[64]; static double jg_t[64]; static int ng;
 static long n_img, n_lag; static double t_first;
 static int lag_sec; static double lag_t;
+/* régularité, après les 3 premières secondes (chargement) : écarts entre deux images affichées, plus de 20 ms (un
+ * rafraîchissement manqué à 60 Hz), le pire, la moyenne */
+static long r_n, r_late; static double r_sum, r_max;
 void journal_options(const char *txt) { lock(); snprintf(j_opts, sizeof j_opts, "%s", txt); unlock(); }
 void journal_image(double t, int pause) {
     if (!t_first) t_first = t;
     if (pause || !j_last) { j_last = pause ? 0 : t; return; }
     float d = (float)(t - j_last); j_last = t;
     ti[nt % NT] = t; du[nt % NT] = d; nt++; n_img++;
+    if (t - t_first > 3000) { r_n++; r_sum += d; if (d > r_max) r_max = d; if (d > 20.0f) r_late++; }
     jg_f[ng % 64] = gpu_flips; jg_t[ng % 64] = t; ng++;
     if (d > 33.0f) {
         n_lag++;
@@ -145,6 +149,8 @@ void journal_ferme(void) {
     if (!jf) return;
     double t = now_ms(), s = (t - j_t0) / 1000, sv = t_first ? (t - t_first) / 1000 : 0;
     journal("fin : %.0f s, %u VBlank, %ld images affichées (%.1f par seconde en moyenne), %ld lags (> 33 ms)", s, P ? P->frames : 0, n_img, sv > 0 ? n_img / sv : 0.0, n_lag);
+    if (r_n) journal("régularité (après 3 s) : %ld images, écart moyen %.2f ms, pire %.1f ms, %ld écarts de plus de 20 ms (%.1f par 10 s)",
+                     r_n, r_sum / r_n, r_max, r_late, r_sum > 0 ? r_late * 10000.0 / r_sum : 0.0);
     lock(); fclose(jf); jf = 0; unlock();
 }
 

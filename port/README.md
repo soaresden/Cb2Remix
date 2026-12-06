@@ -128,10 +128,12 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   rafraîchissement 5,4), sans retenir le fil principal. Mêmes scènes, mêmes effets : x3 49 / 66 / 117 images/s,
   x2 69 / 76 / 123. Le dessin logiciel x4
   (1 200 primitives, 1,3 million de pixels) reste le mur sur ce processeur chargé, d'où la **qualité automatique**
-  (onglet CONFORT, clé `qualite_auto`, activée par défaut) : quand le fil principal dépasse son budget (16,7 ms par image
-  affichée en mode fluide, 90 % d'un VBlank sinon) pendant 2 s, un cran de moins dans l'ordre éclairage, rendu
-  x4 → x3, images intermédiaires, neige en dernier (l'effet le plus visible) (seuls les réglages activés comptent) ; nettement en dessous (moitié du budget)
-  pendant 5 s, un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min), et **jamais pendant
+  (onglet CONFORT, clé `qualite_auto`, activée par défaut) : quand les images les plus lentes (95e centile de chaque
+  seconde, pas la moyenne : une image sur deux trop lente fait une saccade qu'une moyenne cachait) dépassent le budget
+  (16,7 ms par image affichée en mode fluide, émulation ou dessin par le fil de rendu ; 90 % d'un VBlank sinon) pendant
+  2 s, un cran de moins dans l'ordre éclairage, rendu x4 → x3, sensation de vitesse, images intermédiaires, neige en
+  dernier (l'effet le plus visible) (seuls les réglages activés comptent) ; nettement en dessous (95e centile sous 60 %
+  du budget) pendant 5 s, un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min), et **jamais pendant
   une course** : le rétablir au milieu (moins de travail une fois coupé) faisait un va-et-vient visible, la neige qui
   disparaît et revient, la cadence qui passe de 60 à 25 images/s et retour (« ça disparaît tout le temps et ça saute
   l'image »). En x4 16:9 interpolé (16 cœurs chargés par d'autres programmes), neige + vitesse coûtent environ 10 ms par
@@ -139,6 +141,21 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   intermédiaires et ne les rend qu'au menu. Les réglages du
   joueur ne changent pas ; chaque pas est noté dans `cb2native.log` et affiché en bas du menu F1 (« Réglage
   automatique en cours : … ») ;
+- **image fluide dessinée pendant l'émulation** (mode fluide, Windows) : l'image interpolée agrandie (et ses effets :
+  neige, éclairage, vitesse, 16:9) est dessinée par un fil de rendu pendant que le fil principal émule les VBlank
+  suivants, puis montrée au tour d'après (une image de retard, environ 16 ms). Le fil de rendu travaille sur un état
+  figé au lancement (rectangle d'affichage, deux images enregistrées réservées parmi quatre, numéro d'image,
+  projection du GTE, état de la sensation de vitesse) ; tout ce qui touche la VRAM agrandie depuis le fil principal
+  attend d'abord la fin du dessin (`gpu_attente`). Le dessin agrandi est découpé en tranches de lignes contiguës
+  (4 par cœur, prises à tour de rôle) au lieu de lignes entrelacées : mêmes pixels. Vérifié : `--hash` identique à la
+  référence, et 30 vues sur 30 identiques au pixel près (titre, hub, Free Style 1 et 3, Board Park ; x4, tous les
+  effets, 16:9) entre l'ancien dessin direct (`--ishot`) et le nouveau dessin en parallèle (`--pshot F:alpha:img`,
+  lancé à l'image F, enregistré à F+1 pendant que l'émulation a continué). Mesures en fenêtre (x4, réglages du
+  propriétaire, 16 cœurs chargés par d'autres programmes, environ 25 s de course, journal « régularité ») : sans qualité automatique,
+  Free Style 1 passe de 33 à 44 images/s, Free Style 3 de 27 à 36, Board Park de 28 à 33 ; avec, la qualité
+  automatique garde les images intermédiaires et la neige (coupe éclairage, x3, vitesse) et les écarts de plus de
+  20 ms tombent de 56 % à 7 % des images (Board Park) et de 57 % à 6 % (Free Style 1) ; Free Style 3, la plus
+  lourde, finit sans images intermédiaires ni neige dans les deux cas (52 % → 34 %) ;
 - son : SPU (24 voix ADPCM, enveloppes ADSR), musique des pistes CD, audio XA des vidéos ;
 - carte mémoire (`carte_memoire_1.mcd` à côté de l'exe ; une carte `.srm` / `.mcd` de Batocera s'y copie telle quelle) ;
 - fenêtre Windows, cadence PAL 50 Hz (NTSC 60 Hz pour le disque américain), plein écran (Alt+Entrée ou F11), accéléré (Tab maintenu) ;
