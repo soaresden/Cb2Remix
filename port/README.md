@@ -146,8 +146,11 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   image du jeu est reprise sous forme de primitives et redessinée plus large, le fond est prolongé (un mur en carreaux
   est répété dans sa grille, un aplat ou un dégradé sans texture est étendu, une image — sol de neige, porte, photo de
   l'écran titre américain — est continuée d'après ses bords : couleur et grain de chaque ligne, lissés entre lignes
-  voisines, jamais étirée ni en miroir) ; les éléments posés dessus restent où ils sont (un groupe collé à un bord suit
-  le nouveau bord). Les vidéos et les images 24 bits posées telles quelles (écrans « Now Loading ») restent en 4:3 avec
+  voisines, jamais étirée ni en miroir ; une ligne dont le bord est d'une seule couleur, comme le noir de l'écran titre,
+  est prolongée de cette couleur, et sur un fond lisse aucun morceau d'objet — ™, lettre, flèche — n'est recopié) ; les
+  éléments posés dessus restent où ils sont (un groupe collé à un bord par un de ses grands éléments suit le nouveau
+  bord, et le garde d'une image à l'autre tant qu'il reste en place, même si un élément de passage le relie au reste).
+  Les vidéos et les images 24 bits posées telles quelles (écrans « Now Loading ») restent en 4:3 avec
   des bandes noires. Le jeu ne voit rien de tout cela et rien du jeu n'est stocké : le contenu vient de la mémoire
   vidéo du joueur au moment de l'image ;
 - **sous-titres du commentateur** (onglet AFFICHAGE, désactivés par défaut ; `sous_titres_commentateur=1` dans l'ini,
