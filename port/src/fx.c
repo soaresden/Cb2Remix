@@ -59,6 +59,8 @@ static struct { const char *n; float v; } T[] = {
     { "lx", -0.40f }, { "ly", -0.75f }, { "lz", 0.55f },   /* direction du soleil (vers le soleil), par rapport à la caméra */
     { "aor", 130.0f },  /* occlusion : rayon (unités de la caméra) */
     { "aok", 0.50f },   /* occlusion : force */
+    { "aos", 0.35f },   /* occlusion : pente (hauteur au-dessus du plan / distance le long du plan) au-dessous de laquelle
+                         * un occultant ne compte pas (pli du sol entre deux triangles ; un objet posé sur la neige compte) */
     { "fz0", 2500.0f }, /* brume : profondeur où elle commence */
     { "fzs", 9000.0f }, /* brume : distance caractéristique */
     { "fmx", 0.35f },   /* brume : part maximale */
@@ -69,7 +71,7 @@ static struct { const char *n; float v; } T[] = {
     { "dbg", 0.0f },    /* 1 : neige repérée ; 2 : statistiques (à partir de l'image dbf) */
     { "dbf", 0.0f },
 };
-enum { GS, GA, H1, P1, H2, P2, H3, P3, H4, P4, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, FZ0, FZS, FMX, EMIN, SCO, WALL, SMN, SMX, DBG, DBF, NT };
+enum { GS, GA, H1, P1, H2, P2, H3, P3, H4, P4, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, AOS, FZ0, FZS, FMX, EMIN, SCO, WALL, SMN, SMX, DBG, DBF, NT };
 static int tuned;
 static void tune(void) {
     if (tuned) return; tuned = 1;
@@ -335,7 +337,24 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
             d[i] = sqrt((double)v[i]->vx * v[i]->vx + (double)v[i]->vy * v[i]->vy + (double)v[i]->vz * v[i]->vz);
         }
         double dmn = fmin(d[0], fmin(d[1], d[2])), dmx = fmax(d[0], fmax(d[1], d[2]));
-        if (dmx < dmn * 1.03 && e > dmn * dmn * 0.04) { t->mode = 3; t->info = FX_SKY; return; }
+            if (dmx < dmn * 1.03 && e > dmn * dmn * 0.04) { t->mode = 3; t->info = FX_SKY; return; }
+        /* dôme du ciel vu d'ailleurs que son centre (replay du Big Air : caméra sous le rider) : sommets à la même distance
+         * de l'origine de leur modèle (sphère de rayon 4096), triangle tangent à la sphère ; vu de l'intérieur, ses plis
+         * faisaient des losanges sombres (occlusion) */
+        double mr[3], em = 0;
+        for (int i = 0; i < 3; i++) {
+            int j = (i + 1) % 3; double dx = v[i]->m[0] - v[j]->m[0], dy = v[i]->m[1] - v[j]->m[1], dz = v[i]->m[2] - v[j]->m[2];
+            em = fmax(em, dx * dx + dy * dy + dz * dz);
+            mr[i] = sqrt((double)v[i]->m[0] * v[i]->m[0] + (double)v[i]->m[1] * v[i]->m[1] + (double)v[i]->m[2] * v[i]->m[2]);
+        }
+        double mmn = fmin(mr[0], fmin(mr[1], mr[2])), mmx = fmax(mr[0], fmax(mr[1], mr[2]));
+        if (mmn > 1000 && mmx < mmn * 1.01 && em > mmn * mmn * 0.01) {
+            double a[3], b[3], nm[3];
+            for (int c = 0; c < 3; c++) { a[c] = v[1]->m[c] - v[0]->m[c]; b[c] = v[2]->m[c] - v[0]->m[c]; }
+            cross3(a, b, nm);
+            double ln = sqrt(dot3(nm, nm)), cm[3] = { v[0]->m[0], v[0]->m[1], v[0]->m[2] };
+            if (ln > 1e-9 && fabs(dot3(nm, cm)) > 0.95 * ln * mr[0]) { t->mode = 3; t->info = FX_SKY; return; }
+        }
     }
     if (P_(DBG) == 4 && mat != 1) t->info = FX_3D | FX_SNOW | 0x20;
     if (P_(DBG) == 6 && P->frames >= (u32)P_(DBF) && (z[0] > 12000 || z[1] > 12000 || z[2] > 12000) && v[0]->ok && v[1]->ok && v[2]->ok) {
@@ -579,7 +598,7 @@ static void ao_init(void) {
     }
 }
 static void ao_part(int t, int N) {
-    int a = pp.a; float Rv = P_(AOR), H = gte_hproj > 1 ? gte_hproj : 300;
+    int a = pp.a; float Rv = P_(AOR), H = gte_hproj > 1 ? gte_hproj : 300, aos = P_(AOS);
     static const int bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     for (int gy = t; gy < pp.gh; gy += N) for (int gx = 0; gx < pp.gw; gx++) {
         int i = gx * a + a / 2, j = gy * a + a / 2;
@@ -592,17 +611,36 @@ static void ao_part(int t, int N) {
             float r = Rv * H * pp.S * q; r = clampf(r, 2.0f * a, 40.0f * pp.S);
             const float (*dr)[3] = aodir[bayer[(gx & 3) + (gy & 3) * 4]];
             float z = 1 / q;
+            /* le point, le plan de la surface (pentes de 1/z) et les échantillons en 3D, dans la caméra (centre de
+             * l'image pour axe) : la pente se mesure sur la surface ; à l'écran, un sol vu de biais est raccourci et un
+             * simple pli entre deux triangles du sol comptait comme un occultant (traits sombres le long des arêtes) */
+            float fo = H * pp.S, cxp = pp.W * 0.5f, cyp = pp.H * 0.5f, ifo = 1 / fo;
+            float P0[3] = { (i - cxp) * z * ifo, (j - cyp) * z * ifo, z }, nn[3];
+            {
+                float qx1 = q + dqx * a, qy1 = q + dqy * a;
+                float zx = qx1 > 0 ? 1 / qx1 : z, zy = qy1 > 0 ? 1 / qy1 : z;
+                float Tx[3] = { (i + a - cxp) * zx * ifo - P0[0], (j - cyp) * zx * ifo - P0[1], zx - z };
+                float Ty[3] = { (i - cxp) * zy * ifo - P0[0], (j + a - cyp) * zy * ifo - P0[1], zy - z };
+                nn[0] = Tx[1] * Ty[2] - Tx[2] * Ty[1]; nn[1] = Tx[2] * Ty[0] - Tx[0] * Ty[2]; nn[2] = Tx[0] * Ty[1] - Tx[1] * Ty[0];
+                float ln = sqrtf(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]);
+                if (ln < 1e-12f) { nn[0] = nn[1] = 0; nn[2] = -1; ln = 1; }
+                if (nn[0] * P0[0] + nn[1] * P0[1] + nn[2] * P0[2] > 0) ln = -ln;   /* vers la caméra */
+                nn[0] /= ln; nn[1] /= ln; nn[2] /= ln;
+            }
             for (int k = 0; k < NS; k++) {
-                float ox = dr[k][0] * r, oy = dr[k][1] * r, rad = r * dr[k][2];
-                float qs = wat(i + (int)ox, j + (int)oy);
+                int ox = (int)(dr[k][0] * r), oy = (int)(dr[k][1] * r);
+                float qs = wat(i + ox, j + oy);
                 if (qs <= 0) continue;
-                float pred = q + dqx * (int)ox + dqy * (int)oy;
+                float pred = q + dqx * ox + dqy * oy;
                 if (qs <= pred * 1.002f) continue;
-                /* hauteur de l'occultant au-dessus du plan, rapportée à sa distance sur le plan (pente) : une
-                 * courbure douce du terrain ne compte pas, un objet posé sur la neige oui */
-                float dz = (pred > 0 ? 1 / pred : z * 4) - 1 / qs, dl = rad * z / (H * pp.S) + 1;
-                float wr = clampf(2 - dz / Rv, 0, 1);
-                occ += wr * clampf((dz / dl - 0.15f) * 1.6f, 0, 1);
+                /* hauteur de l'occultant au-dessus du plan, rapportée à sa distance le long du plan (pente) : un pli
+                 * doux du terrain ne compte pas, un objet posé sur la neige oui */
+                float zs = 1 / qs, v[3] = { (i + ox - cxp) * zs * ifo - P0[0], (j + oy - cyp) * zs * ifo - P0[1], zs - z };
+                float h = v[0] * nn[0] + v[1] * nn[1] + v[2] * nn[2];
+                if (h <= 0) continue;
+                float d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - h * h;
+                float wr = clampf(2 - h / Rv, 0, 1);
+                occ += wr * clampf((h / sqrtf(d2 > 0 ? d2 + 1 : 1) - aos) * 1.6f, 0, 1);
             }
             occ /= NS;
         }
