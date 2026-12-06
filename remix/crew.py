@@ -120,9 +120,12 @@ ALIASV, ACUR, AB, ASTP, BASEV, MODESV, IDX, STATS, PARAMS, ENT, VPITCH = (DATA +
 ENT3, IDX3, ALIAS2 = DATA + 0xB4, DATA + 0xCC, DATA + 0xD4   # 2 players: player 2's models (files, indices), player 2's alias
 PENDING, DUMMY = DATA + 0xDC, DATA + 0xE0                       # menu model being loaded; the load's (unused) pointer
 TEN = DATA + 0xD8; MAX_FLAG = 0x8002957C                        # a stat of 10 (MAX on the WEAR screen); mod max's on/off flag
-# voices: the base rider's, played higher or lower (SPU pitch, 0x5CE = the game's own): Jicchi -1.5, Nick -4, Kelly +3 semitones
-PLAY = 0x80015D18; VOICE_CH, VOICE_PITCH = 0x100000, 0x5CE
-VOICE_SITES = {'/FREE.BIN': 0x8007EBA4, '/TM.BIN': 0x8007E420, '/HP.BIN': 0x8007DCE8, '/BP.BIN': 0x8007C700, '/OMT.BIN': 0x8007CD70, '/COMB.BIN': 0x8007E51C}
+# voices: the base rider's, played higher or lower: Jicchi -1.5, Nick -4, Kelly +3 semitones. The rider's shouts
+# (free_say and the others -> cmdq_add_bank1(0x10000, n)) are played on SPU voice 16 by cmdq_process (exe 0x80016B78)
+# at the pitch SFX_PITCH (0x80058300, the sound set's own: 0x22D = 6 kHz); VOICE_AT is its "lui v1 / lhu v1" of that
+# pitch, k (the entry's voices) in v1 and at 0x10(sp). v99: until v98 the hooks were in the race overlays' wind noise
+# (voice 22), so the aliases kept their base rider's voice.
+VOICE_AT, SFX_PITCH, VOICE16 = 0x80016CF8, 0x80058300, 0x10000
 VOICE_SEMI = [-1.5, -4, 3]
 BASE = [0, 1, 2]
 MODES = (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 8)   # Free Style (1P, 2P), Big Air, Halfpipe, Board Park (Big Air Master: Yaggi only)
@@ -244,16 +247,18 @@ def routines(race_regs):
           f'lui at, {H(ALIASV)}', 'beqz a1, ci1', f'lw a1, {L(ALIASV)}(at)', 'lui at, 0x8005', 'lh a0, 0x7412(at)', f'lui at, {H(ALIAS2)}',
           f'lw a1, {L(ALIAS2)}(at)', 'ci1:', 'jal aval', 'nop', 'jal setcur', 'move a0, v0',
           'move ra, t4', 'move a0, t5', 'move a1, t6', 'move v0, t3', f'j {CINIT + 8}', 'nop']
-    # play function of the exe (a0 pitch, a1 SPU voice bit, a2 sample, a3 volume): the rider's voice in a race
-    # (voice 20, pitch 0x5CE) with an alias -> its own pitch. Replaces "lui v0 / lhu v0" at the entry. Not aval: its
+    # vp16 (v99), called from cmdq_process (VOICE_AT) with v1 = the entry's voices -> v1 = SFX_PITCH, times the
+    # alias's factor (4.12, VPITCH) for voice 16 (the rider's shouts) when the alias is the chosen rider in an allowed
+    # mode. Only t registers (v0 holds the volume, a1 the queue index; none of t0..t9 is live there). Not aval: its
     # 'unlock' test reads MAIN_SEL, gone in a race.
-    # apitch -> v0: the pitch of the rider's voice channel (each race overlay stores 0x5CE in its voice block at its
-    # start: VOICE_SITES) -- the alias's pitch when it is the chosen rider in an allowed mode (v55; until v54 `vp` changed
-    # voice 20 of the exe's sound function: the crowd and the noises, not the rider)
-    S += ['apitch:', f'lui t0, {H(ALIASV)}', f'lw t0, {L(ALIASV)}(t0)', f'addiu v0, zero, {VOICE_PITCH}', 'beqz t0, ap9',
-          f'lui t1, {H(BASEV)}', 'addu t1, t1, t0', f'lbu t1, {L(BASEV)}(t1)', 'lui t2, 0x8005', 'lh t3, 0x7408(t2)', 'lw t4, 0x7420(t2)',
-          'bne t1, t3, ap9', f'lui t5, {H(MODESV)}', f'lw t5, {L(MODESV)}(t5)', 'nop', 'srlv t5, t5, t4', 'andi t5, t5, 1', 'beqz t5, ap9',
-          'sll t3, t0, 1', f'lui t6, {H(VPITCH - 2)}', 'addu t6, t6, t3', f'lhu v0, {L(VPITCH - 2)}(t6)', 'ap9:', 'jr ra', 'nop']
+    # (in two pieces, vp16 then vpm, to fit in the caves)
+    S += ['vp16:', 'lui t0, 0x8006', f'lhu t0, {L(SFX_PITCH)}(t0)', f'lui t1, {VOICE16 >> 16}', 'bne v1, t1, vpa9',
+          f'lui t1, {H(ALIASV)}', f'lw t1, {L(ALIASV)}(t1)', f'lui t2, {H(BASEV)}', 'beqz t1, vpa9', 'addu t2, t2, t1',
+          f'lbu t2, {L(BASEV)}(t2)', 'lui t3, 0x8005', 'lh t4, 0x7408(t3)', 'lw t5, 0x7420(t3)',
+          'bne t2, t4, vpa9', f'lui t6, {H(MODESV)}', 'j vpm', f'lw t6, {L(MODESV)}(t6)', 'vpa9:', 'jr ra', 'move v1, t0']
+    S += ['vpm:', 'sll t3, t1, 1', 'srlv t6, t6, t5', 'andi t6, t6, 1',
+          'beqz t6, vpb9', f'lui t7, {H(VPITCH - 2)}', 'addu t7, t7, t3', f'lhu t7, {L(VPITCH - 2)}(t7)', 'nop',
+          'mult t0, t7', 'mflo t0', 'srl t0, t0, 12', 'vpb9:', 'jr ra', 'move v1, t0']
     S += ['ccom:', 'sh v0, 0x7408(at)', f'lui at, {H(ACUR)}', f'lw t9, {L(ACUR)}(at)', 'bnez s6, cc2', f'lui at, {H(ALIASV)}', f'j {CCOM + 8}',
           f'sw t9, {L(ALIASV)}(at)', 'cc2:', f'lui at, {H(ALIAS2)}', f'j {CCOM + 8}', f'sw t9, {L(ALIAS2)}(at)']
     # race parameters: replaces "sll v0, R, 4" (delay slot: lui v1, hi); the next instruction (at ra) is addiu v1, v1, lo
@@ -442,7 +447,7 @@ def place(S):
 
 
 # block starts for place(); nx and mdq are not fallen into (an unconditional jump comes before them)
-TOP = bossout.TOP | {'ldg', 'ldq', 'rcol', 'rclut', 'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'mstart', 'mcan', 'mpq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'apitch', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
+TOP = bossout.TOP | {'ldg', 'ldq', 'rcol', 'rclut', 'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'mstart', 'mcan', 'mpq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'vp16', 'vpm', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
 
 
 # ---------------------------------------------------------------------------------------------------- disc layout
@@ -492,7 +497,7 @@ def patches(fs_read, placed):
             + struct.pack('<6h', idx[0], idx[2], idx[4], idx[1], idx[3], idx[5])
             + b''.join(struct.pack('<6h', *s) for s in STAT_BARS) + params)
     data += bytes(ENT - DATA - len(data)) + ent
-    data += b''.join(struct.pack('<H', round(VOICE_PITCH * 2 ** (k / 12))) for k in VOICE_SEMI)
+    data += b''.join(struct.pack('<H', round(4096 * 2 ** (k / 12))) for k in VOICE_SEMI)     # pitch factors, 4.12
     # 2 players: player 2's models (files 9..11 of placed), their indices, player 2's alias
     data += bytes(ENT3 - DATA - len(data)) + b''.join(msf_bcd(l) + struct.pack('<I', len(b)) for l, b in placed[9:12])
     data += struct.pack('<3h', *[(ENT3 + 8 * k - G_FILES) // 8 for k in range(3)]) + bytes(2) + struct.pack('<I', 0)
@@ -528,9 +533,9 @@ def patches(fs_read, placed):
     for f, a in RACE.items(): P.append((f, a - 12, J(3, lb['rpv' if f == '/VS.BIN' else 'rp_' + race_regs[f]])))
     for a in MDL_SITES: assert w_ms(a) == J(3, FN_MDL), hex(a); P.append(('/MAIN_SEL.BIN', a, J(3, lb['mdl'])))
     for a in WEAR_UPLOADS: assert w_ms(a) == J(3, UPLOAD), hex(a); P.append(('/MAIN_SEL.BIN', a, J(3, lb['wup'])))
-    for f, a in VOICE_SITES.items():            # addiu v0, zero, 0x5CE -> jal apitch (sw v0 to the voice block follows)
-        d = fs_read(f); assert struct.unpack_from('<I', d, a - OVL)[0] == 0x240205CE, (f, hex(a))
-        P.append((f, a, J(3, lb['apitch'])))
+    # cmdq_process: lui v1, 0x8006 / lhu v1, SFX_PITCH (k in v1, already at 0x10(sp)) -> jal vp16 / nop
+    assert w_ex(VOICE_AT) == 0x3C038006 and w_ex(VOICE_AT + 4) == 0x94638300 and w_ex(VOICE_AT - 4) == 0xAFA30010
+    P += [('/SCES_009.92', VOICE_AT, J(3, lb['vp16'])), ('/SCES_009.92', VOICE_AT + 4, 0)]
     return P
 
 

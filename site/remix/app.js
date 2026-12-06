@@ -125,7 +125,7 @@
   // ---------- texture composite & 2D editor
   const ZOOM = 3, tex = $('#tex'); tex.width = TW * ZOOM; tex.height = TH * ZOOM;
   const tctx = tex.getContext('2d');
-  const small = document.createElement('canvas'); small.width = TW; small.height = TH; const sctx = small.getContext('2d');
+  const small = document.createElement('canvas'); small.width = TW; small.height = TH; const sctx = small.getContext('2d'); S.texCanvas = small;   // also the ride's (ride.js)
   function composite(sl = S.cur, over = sl.over) {
     const out = new Uint8ClampedArray(sl.orig);
     for (let i = 0; i < TW * TH; i++) if (over[i * 4 + 3] && sl.m.pm[i] >= 0) { out[i * 4] = over[i * 4]; out[i * 4 + 1] = over[i * 4 + 1]; out[i * 4 + 2] = over[i * 4 + 2]; out[i * 4 + 3] = 255; }
@@ -163,6 +163,7 @@
       else glCanvasCtx.drawImage(small, 0, 0);
       glTex.needsUpdate = true;
     }
+    if (S.onTex) S.onTex();   // ride.js: the same picture on the rider going down
   }
   $('#uvs').onchange = redraw;
   // ---- an image laid on the pattern as a layer: drag = move, wheel = size, a transparent colour; Valider bakes it
@@ -417,7 +418,7 @@
       if (spinOn && performance.now() > hold) yaw += 0.006;
       const [ty, th] = FOC[S.focus]; fy += (ty - fy) * 0.12; fh += (th - fh) * 0.12;
       camAt(camera, yaw, radius, zoom, fy, fh);
-      if (w && h) renderer.render(scene, camera); requestAnimationFrame(loop);
+      if (w && h && !S.rideFull) renderer.render(scene, camera); requestAnimationFrame(loop);   // not under the ride enlarged (ride.js)
     };
     loop();
   }
@@ -905,5 +906,5 @@
   I18N.apply();
 
   window.CB2App = { S, modsPkg, useDisc, setUS, renderMods, patchState, discState, cfgChanged, MODS, BD, applySkin, importTex, noDisc, dl, configuredSectors,
-    selectSlot, getSlot, thumb, skinOver, copyFrom, blankSlot, applyOver, composite: () => composite(), saveSkin, slotLabel, openBuild: () => $('#btnBuild').onclick(), say };
+    selectSlot, getSlot, thumb, mannequinGeo, skinOver, copyFrom, blankSlot, applyOver, composite: () => composite(), saveSkin, slotLabel, openBuild: () => $('#btnBuild').onclick(), say };
 })();

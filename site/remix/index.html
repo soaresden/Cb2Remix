@@ -443,6 +443,14 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 #view{position:relative}
 .rstats{position:absolute;right:12px;top:10px;z-index:1;display:flex;flex-direction:column;gap:4px;width:210px;padding:8px 10px;border-radius:10px;background:rgba(10,22,38,.62);pointer-events:none}.rstats[hidden]{display:none}
 #view canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+.ride{position:absolute;left:12px;top:36px;z-index:2;width:min(38%,340px);aspect-ratio:4/3;border-radius:10px;overflow:hidden;border:1px solid var(--line2);box-shadow:0 4px 14px rgba(0,0,0,.45);background:#dce9f5}
+.ride canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:pointer}
+.rbar{position:absolute;left:0;right:0;top:0;display:flex;gap:3px;align-items:center;padding:3px;background:linear-gradient(rgba(10,22,38,.72),rgba(10,22,38,0));pointer-events:none}.rbar>*{pointer-events:auto}
+.rlab{margin-right:auto;padding-left:4px;font-size:11px;font-weight:800;color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.rbar button{padding:2px 7px;font-size:11px;background:rgba(10,22,38,.75);white-space:nowrap}
+.ride.big{left:0;top:0;width:100%;height:100%;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none}
+.ridepill{position:absolute;left:12px;top:36px;z-index:2;padding:4px 10px;font-size:12px;background:rgba(10,22,38,.78)}
+.ride[hidden],.ridepill[hidden]{display:none}
 #title{position:absolute;left:12px;top:10px;z-index:1;font-weight:800;text-shadow:0 1px 3px #000;pointer-events:none;max-width:calc(100% - 24px)}
 .vtools{position:absolute;right:10px;bottom:10px;z-index:1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100% - 20px)}
 .vtools button{background:rgba(10,22,38,.78);backdrop-filter:blur(4px);padding:5px 10px;font-size:12px}
@@ -939,6 +947,7 @@ details.adv summary::-webkit-details-marker{display:none}details.adv[open] summa
 <script src="studio.js"></script>
 <script src="galerie.js"></script>
 <script src="editors.js"></script>
+<script src="ride.js"></script>
 <script src="home.js"></script>
 <script src="music.js"></script>
 <script src="progress.js"></script>

@@ -513,7 +513,8 @@ est jouée par chaque overlay de course sur sa propre voix SPU (0x400000), avec 
 au début de la course (`addiu v0, zero, 0x5CE` puis `sw` : FREE 0x8007EBA4, TM 0x8007E420, HP 0x8007DCE8, BP 0x8007C700,
 OMT 0x8007CD70, COMB 0x8007E51C). Ces mots deviennent `jal apitch`, qui rend la hauteur de l'alias quand il est le rider
 choisi dans un mode permis (sinon 0x5CE) ; le crochet de 0x80015D18 est retiré (la foule retrouve sa hauteur). Vérifié
-dans l'émulateur : Nick en Free Style 1179, Kelly en half-pipe 1767.
+dans l'émulateur : Nick en Free Style 1179, Kelly en half-pipe 1767. (Faux : c'était le bruit du vent, voix 22 ;
+remplacé en v99.)
 
 v56 : **Big Air Master réservé à Yaggi** : ce mode n'a pas d'écran de choix du rider (le jeu y met Yaggi). Le mode 6
 était dans `MODES` de `crew` : si Jicchi, Nick ou Kelly restait choisi d'un autre mode, le chargement du Big Air Master
@@ -1156,3 +1157,22 @@ v98 : **Corrections de la recette du 6 décembre** (`recette/remix.md`, rapports
 - Paquet : ops de `hardmirror`, `skipq`, `options` et les 2 mots changés de `crew` repris de la reconstruction sous
   Windows (lettres de `crew`, `max`, `sign` gardées) ; `options` recalculé sur ce paquet. JS = Python vérifié.
   Captures avant / après : `recette/remix/0N_*_v98.png`.
+
+v99 : **Voix de Jicchi, Nick et Kelly, pour de bon** (`crew`). Les crochets `apitch` de la v55 changeaient la hauteur
+de la voix 22 des overlays de course : le bruit du vent, pas le rider (les alias gardaient la voix de leur rider de
+base). Les cris du rider (`free_say` et les autres → `cmdq_add_bank1(0x10000, n)`) partent sur la voix SPU 16 par la file
+de sons de l'exe (`cmdq_process`, 0x80016B78), à la hauteur commune du jeu de sons `SFX_PITCH` (0x80058300 ; 0x22D =
+6 kHz). Son `lui v1, 0x8006` / `lhu v1, -0x7D00(v1)` (`VOICE_AT` = 0x80016CF8) devient `jal vp16` / `nop` : `vp16` rend
+`SFX_PITCH`, multipliée par le facteur 4.12 de `VPITCH` (DATA + 0xAC : Jicchi 3756, Nick 3251, Kelly 4871, soit -1,5,
+-4 et +3 demi-tons) seulement pour la voix 16 seule, quand l'alias est le rider choisi (`BASEV[alias]` = g_rider) dans
+un mode permis (`MODESV`). Les crochets des 6 overlays sont retirés (le vent retrouve sa hauteur).
+- Mesuré dans le portage (journal SPU temporaire, riders choisis à l'écran BOARDER) : voix 16 à 0x1FE (Jicchi), 0x1BA
+  (Nick), 0x296 (Kelly), 0x22D pour Yaggi, Jin, Cindy ; bruitages (0x5CE), commentateur, vent, voix 21 et 23 inchangés.
+- **Table des interrupteurs** (`options` : `toggles.ops(pkg)`) recalculée après le déplacement des routines de `crew` :
+  avec l'ancienne, l'écran REMIX réécrivait à chaque scène de mauvais `jal` à 0x8001D55C / 0x8001D644 / 0x8001D938
+  (Jin et Nick : plantage au chargement d'une course, lecture à l'adresse 5 depuis 0x800204EC ; Jicchi et Kelly : veste
+  d'une autre couleur en course). **À refaire après chaque changement des ops `w` d'un mod de `toggles.BITS`.**
+- Constaté : en course, Jicchi a la planche de sa propre texture (lignes 192..255), quelle que soit la planche choisie
+  à l'écran BOARD.
+- Paquet : ops de `crew` reprises de la reconstruction sous Windows (ops `b`, lettres, gardées du paquet), début de
+  `options` (padto, bloc des interrupteurs, mot du tas) recalculé, le reste de `options` gardé.
