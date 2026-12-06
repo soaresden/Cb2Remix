@@ -1123,6 +1123,7 @@ static void quit_now(void) {
 }
 static void win_vblank(void) {
     remix_hide_tick(); remix_wide_tick();
+    apercu_parcours_tick(race_now());
     LARGE_INTEGER now;
     if (perf_on) { double t = now_ms(); if (!pf_t0) pf_t0 = t; if (pf_out) pf[0] += t - pf_out; pf_n++; if (pf_n >= 250) perf_report(); }
     wl_note(); scene_tick(); jauge_tick(); etat_pending_tick(etat_req || menu_action); journal_vblank();

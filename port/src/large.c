@@ -725,7 +725,10 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
         if (p->kind == 2) { cls[i] = C_BG; continue; }
         if (p->textured || p->kind > 1) continue;
         int bw = bx[i].x1 - bx[i].x0, bh = bx[i].y1 - bx[i].y0, l = bx[i].x0 <= 1, r = bx[i].x1 >= w - 1;
-        if (bw < 8 || bh < 4) continue;
+        /* étroit (moins d'un dixième de la largeur) : un élément, pas un bandeau ni un fondu. Les flèches bleues du
+         * classement (RANKING, triangles en dégradé qui vont et viennent devant TIME) touchaient le bord gauche sur
+         * certains parcours (Pipeline Canyon) : leurs sommets poussés y faisaient une traînée bleue jusqu'au bord. */
+        if (bw < w / 10 || bh < 4) continue;
         /* presque pleine largeur sans toucher les deux bords : bandeau mince semi-transparent à quelques pixels des bords (« Now
          * loading! ») -> traverse l'écran large, à son rang ; panneau haut posé de travers sur un seul bord (PROGRESS du
          * Remix, de -8 à 312) -> ni prolongé ni fond : dessiné à son rang, sa partie hors de l'écran 4:3 montrée */

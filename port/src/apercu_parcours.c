@@ -357,6 +357,7 @@ void apercu_parcours_init(const char *exe_dir, const char *disque, const char *b
     if (!apc_dir[0]) apercu_parcours_cache(d);
 }
 #ifdef _WIN32
+static int apc_suite;
 static HANDLE apc_proc; static int apc_proc_k, apc_proc_mode; static DWORD apc_proc_t0;
 static void apc_suivi(void) {
     if (!apc_proc || WaitForSingleObject(apc_proc, 0) != WAIT_OBJECT_0) return;
@@ -380,11 +381,28 @@ static void apc_lance(int k) {
     }
     CloseHandle(pi.hThread);
     apc_proc = pi.hProcess; apc_proc_k = k; apc_proc_mode = apc_mode; apc_proc_t0 = GetTickCount();
+    apc_suite = 1;
     journal("aperçu des parcours : fabrication de %s%s (processus %lu, %s)", APC_VUES[k].fichier, apc_mode == 2 ? " (survol)" : "", (unsigned long)pi.dwProcessId, apc_dir);
+}
+/* Toutes les vues : dès qu'une photo de parcours a été vue (écran COURSE, ROUND), les vues qui manquent dans le mode
+ * choisi sont fabriquées l'une après l'autre en fond, et jamais lancées pendant une course (le jeu d'abord) : sans
+ * cela, seules les vues des photos montrées assez longtemps (une minute chacune) existaient. */
+void apercu_parcours_tick(int en_course) {
+    static unsigned t;
+    if (!apc_suite || !apc_actif || ++t % 50) return;
+    apc_suivi();
+    if (apc_proc || en_course) return;
+    for (int k = 0; k < APC_NV; k++) {
+        char path[600]; snprintf(path, sizeof path, "%s/%s%s.apc", apc_dir, APC_VUES[k].fichier, apc_mode == 2 ? "_survol" : "");
+        FILE *f; if (apc[k].echec || ((f = fopen(path, "rb")) && !fclose(f))) continue;
+        apc_lance(k); return;
+    }
+    apc_suite = 0; journal("aperçu des parcours : toutes les vues (%s) sont prêtes", apc_mode == 2 ? "survol" : "image");
 }
 #else
 static void apc_suivi(void) {}
 static void apc_lance(int k) { (void)k; }
+void apercu_parcours_tick(int en_course) { (void)en_course; }
 #endif
 
 #ifdef _WIN32
@@ -551,7 +569,9 @@ const u16 *apercu_parcours_image(const u16 *tex, int w, int h, int *F) {
         vu = s;
         if (getenv("APC_LOG")) fprintf(stderr, "aperçu : élément %dx%d empreinte %08x (image %u, parcours %d, manche %d, épreuve %d)\n", w, h, s, P->frames,
                                      (s16)LH(0x8005741C - (cb2_version == CB2_USA) * 0x340), (s16)LH(0x80057458 - (cb2_version == CB2_USA) * 0x340), (s16)LH(0x8005745C - (cb2_version == CB2_USA) * 0x340));
-        if (p < 0 && apc_devine(tex, s) < 0) journal("aperçu des parcours : photo inconnue (empreinte %08x), gardée telle quelle", s);
+        static u32 dejavu[64]; static int nd;   /* une ligne du journal par élément inconnu (transitions des écrans) */
+        int vu2 = 0; for (int i = 0; i < nd; i++) vu2 |= dejavu[i] == s;
+        if (p < 0 && apc_devine(tex, s) < 0 && !vu2) { journal("aperçu des parcours : photo inconnue (empreinte %08x), gardée telle quelle", s); if (nd < 64) dejavu[nd++] = s; }
     }
     if (p < 0) p = apc_devine(tex, s);
     if (p < 0) return 0;
