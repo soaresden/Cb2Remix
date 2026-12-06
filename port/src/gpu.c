@@ -890,30 +890,29 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
                 u16 *d = buf + (size_t)Y * stride + xl;
                 int ny = Y / S, nx = xl / S, sub = xl % S;
                 for (int X = xl; X <= xr; X++, d++) {
-                    int r = fr, g = fg, b = fb, u = 0, v = 0, got = 0; u16 tx = 0;
+                    int r = fr, g = fg, b = fb, u = 0, v = 0, got = 0; u16 tx = 0; double fu = 0, fv = 0;
                     if (gouraud) {
                         r = (int)val[0]; g = (int)val[1]; b = (int)val[2];
                         if (expand) { r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b; }   /* points hors du triangle */
                     }
                     if (persp) {
-                        double iq = 1.0 / val[ia_u], fu = val[ia_u + 1] * iq + 0.0001, fv = val[ia_u + 2] * iq + 0.0001;
+                        double iq = 1.0 / val[ia_u]; fu = val[ia_u + 1] * iq + 0.0001; fv = val[ia_u + 2] * iq + 0.0001;
                         fu = fu < umin ? umin : fu > umax ? umax : fu; fv = fv < vmin ? vmin : fv > vmax ? vmax : fv;
                         u = (int)fu; v = (int)fv;
                         if (hd) got = p->ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
                     } else if (textured) {
-                        double fu = val[ia_u], fv = val[ia_u + 1];
+                        fu = val[ia_u]; fv = val[ia_u + 1];
                         if (clampuv) { fu = fu < umin ? umin : fu > umax ? umax : fu; fv = fv < vmin ? vmin : fv > vmax ? vmax : fv; }
                         u = (int)fu; v = (int)fv;
                         if (hd) got = p->ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
                     }
                     if (textured && !got) tx = texel(tsrc, s, u, v);
-                    if (p->mat && p->neige > 0x8000 && tx) {   /* neige : taches grises de la texture atténuées (le relief de fx.c les remplace) */
-                        int m = p->neige, r5 = m & 31, g5 = m >> 5 & 31, b5 = m >> 10 & 31;
-                        r5 += ((tx & 31) - r5) >> 2; g5 += ((tx >> 5 & 31) - g5) >> 2; b5 += ((tx >> 10 & 31) - b5) >> 2;
-                        tx = (u16)((tx & 0x8000) | r5 | g5 << 5 | b5 << 10);
-                    }
-                    u16 c; int sm;
-                    if (shade_t(s, p->mat ? X : nx, p->mat ? Y : ny, r, g, b, tx, textured, raw, semi, dth, &c, &sm)) {
+                    u16 c; int sm, ok;
+                    if (p->mat && p->neige > 0x8000 && tx) {   /* neige : carrés gris atténués, modelé de la texture gardé (fx.c) */
+                        c = fx_neige_tx(p->neige, tx, fu, fv, gouraud ? (float)val[0] : r, gouraud ? (float)val[1] : g, gouraud ? (float)val[2] : b, raw, X, Y);
+                        sm = 0; ok = 1;
+                    } else ok = shade_t(s, p->mat ? X : nx, p->mat ? Y : ny, r, g, b, tx, textured, raw, semi, dth, &c, &sm);
+                    if (ok) {
                         u16 old = *d;
                         plot(s, d, c, sm);
                         if (p->spray && S > 1) {                 /* poudre du jeu : nuage aux bords doux (ellipse, tramé) */
