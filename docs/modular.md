@@ -1332,3 +1332,56 @@ de bord garde TIME, TOTAL TRICK et le RECORD (TOTAL, TRICK), sans les trois lign
 - Vérifié dans le portage (Free Style, disque v107) : TIME seul à gauche, RECORD avec TOTAL et TRICK, la barre de
   boost toujours là. Pas vu en 1re épreuve de Compétition ni à deux joueurs (mêmes fonctions, adresses retrouvées
   par motif).
+
+v108 : nos planches à la place de celles du jeu, plus d'éditeur de planches dans le jeu. Demande du propriétaire :
+remplacer l'édition du jeu d'origine par l'outil du site ; choix A : une planche se pose sur l'une des 21 places du jeu (style
++ design 1..6, ou la SPECIAL du style) et sert à tous les types de ce style et au MAX.
+- BOARD.DAT (/DATA/CHR, identique EU / US, 227 980 octets) : en-tête « TIM* », mot 1 = offset du 1er TIM en mots (43),
+  puis les offsets des suivants (en mots) ; 42 TIM. 0-2 : petits 4 bpp (pas des planches). 3-23 : les 21 designs (8 bpp
+  128 × 64, CLUT 256 en (768, 491 + k), image en (768 + 64 (k % 4), 64 (k / 4)), k = place : 0-5 FREESTYLE, 6-11 ALL
+  AROUND, 12-17 ALPINE, 18-20 SPECIAL). 24-41 : 9 paires de faces 4 bpp 128 × 32 (CLUT 16 en (864, 502) dessus /
+  (880, 502) dessous, image (480, 192) / (480, 224)) qui recopient les designs 1-3 de chaque style (paire = style × 3 +
+  design). Le contour d'une planche est sa couleur 0x0000 (transparente).
+- Les menus ne lisent pas BOARD.DAT : /TITLE/MAIN_SEL.FBD (720 916 octets) est l'image brute de leur VRAM (en-tête
+  « FB », rectangle de CLUT vide, image 320, 0, 704 × 512 mots) et contient déjà les 21 designs et leurs CLUT aux mêmes
+  places (sauf la SPECIAL ALL AROUND, différente de celle de BOARD.DAT). D'où un premier essai raté : course changée,
+  menus d'origine.
+- Site (`board.js`) : `placeBoards(dat, [{ slot, rgba }])` réécrit le design (et la paire 4 bpp pour un design 1-3) en
+  gardant les texels transparents de la place d'origine ; palette exacte si elle tient (255 couleurs, 15 pour une face),
+  sinon médiane + k-moyennes (`quant`) ; noir écrit 0x0400. `placeMenu(fbd, dat, slots)` recopie image et CLUT dans
+  MAIN_SEL.FBD. Aller-retour des 21 designs d'origine : pixels identiques. Ni op ni Python : comme les tenues de
+  l'atelier, c'est le site qui l'écrit au patch (`placeLaid` d'app.js, aussi pour le Remix US après `applyDelta`).
+- Éditeur de planches du site : onglet « Éditeur » avec les 32 modèles de base de BOARD EDIT, lus dans
+  /EDIT/DESIGN.FBD (en-tête « FB », 32 CLUT de 256 couleurs en (768, 471), image 8 bpp 512 × 512 = 4 × 8 modèles
+  128 × 64, modèle k avec la CLUT k ; pas de contour). Étape « Terminé » : la carte « Dans le jeu (Remix) » ouvre la
+  grille des 21 places (clic = poser, ↺ = remettre l'originale) ; les planches posées sont gardées dans le navigateur
+  (localStorage `cb2placed`, PNG). La carte « Pour la PlayStation » (carte mémoire) disparaît.
+- Portage : export PC avec tEXt `cb2slot` (0..20) dans le PNG de customboards/ ; le portage refait placeBoards /
+  placeMenu en C et sert les deux fichiers (sans cb2slot : ancien chemin de la carte mémoire).
+- Jeu, mod `boardlist` (session à part, branche sans-bdedit) :
+- Écran OPTIONS (MODE_SEL, `func_80064C10`) : grille de deux colonnes, curseur 0 VOLUME, 1 BOARD EDIT, 2 RANKING,
+  3 YOUR NAME, 4 AUTO SAVE ; X saute par la table 0x800702C0 (case 1 : l'écran renvoie 2, la boucle de MODE_SEL
+  sort alors par `func_8001C6F4`, son seul appel, vraisemblablement le lancement de BDEDIT). L'étiquette n'est plus dessinée : 0x80064EA8 `jal func_80065878` (son seul appel, dans
+  `func_80064E5C`, aussi utilisé par l'écran YOUR NAME) -> `nop`. Le curseur (`func_8006617C`, seul appel 0x80064D3C)
+  est réécrit à sa place (~50 mots + table de 32 octets en fin de fonction) : mêmes sons et mêmes bits (X -> | 0x8000,
+  Triangle / Rond -> | 0x4000), flèches par une table : Droite depuis VOLUME ou RANKING -> YOUR NAME, Gauche depuis
+  YOUR NAME -> RANKING, Haut / Bas depuis YOUR NAME -> VOLUME / AUTO SAVE, la colonne de gauche boucle comme avant.
+  Cases 1 et 5 de la table de X -> 0x80064C54 (rien). Pas de trou : YOUR NAME reste en face de RANKING (il sert au
+  classement), le haut de la colonne de droite est vide comme le bas.
+- Tableau BOARD (`blist`, MAIN_SEL) : CST = CTY = -1 dès l'entrée, plus de lecture de 0x80057452 / 0x80057454 ; la
+  ligne ORIGINAL et le motif 23 ne sont plus jamais proposés.
+- Motif 23 en course : impossible. 0x80057452 est mis à -1 par INIT et seul BDEDIT l'écrivait (recherche des `sh`
+  vers 0x7452 dans tous les programmes) ; il n'est pas dans la sauvegarde (0x80057434..0x8005744D) ; MAIN_SEL ne
+  charge le modèle 23 que s'il vaut autre chose que -1. Les autres écritures du motif 0x80057410 : le carrousel
+  de MAIN_SEL (mort avec boardlist ; type + 18 ou motif du style, jamais 23), INIT et MODE_SEL (0), et une copie
+  depuis un tampon dans l'exe (0x800198A8, sans doute l'échange du câble de liaison ; pas étudiée plus loin).
+- Vérifié dans Beetle (tous les mods) : OPTIONS sans BOARD EDIT, navigation (12 appuis), VOLUME et YOUR NAME
+  s'ouvrent et se referment, Triangle revient à l'écran des modes ; tableau BOARD en Free Style avec une planche
+  perso simulée (0x80057452 = 1, 0x80057454 = 2 écrits avant d'ouvrir BOARD) : la v107 montre ORIGINAL dans
+  ALL AROUND, la nouvelle version non (Haut depuis TYPE-1 boucle sur MAX) ; planche ALPINE TYPE-3 motif 13 choisie,
+  course White Resort lancée.
+- Vérifié dans Beetle (tous les mods, disque v108 + BOARD.DAT / MAIN_SEL.FBD réécrits par `placeBoards` /
+  `placeMenu`) : « v108 » sur l'écran titre, planche posée dans le hub, dans la mosaïque FREESTYLE, ALL AROUND design 2
+  et SPECIAL ALPINE, en course (White Resort) ; tableau sans ligne ORIGINAL. Site : grille, modèles de l'éditeur,
+  patch EU et US (secteurs vérifiés avant l'assemblage), cb2slot écrit et relu. Non vérifié : les faces 4 bpp en jeu
+  (on ne sait pas encore où le jeu s'en sert), le mode 2 joueurs.

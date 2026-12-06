@@ -54,7 +54,7 @@
   S.dialog = dialog;
 
   // ---------- the outfit being edited (editors.js asks which one: rider, top, bottom)
-  function markList() { $('#btnBuild').disabled = !S.disc || !Object.values(S.slots).some((x) => x.dirty); }
+  function markList() { $('#btnBuild').disabled = !S.disc || !(Object.values(S.slots).some((x) => x.dirty) || (BD && BD.placedList().length)); }
   // ---------- the mannequin (no disc): our own figure (no game data), its UVs laid out in named areas of the 128 x 256
   // outfit texture. The .cb2skin.json keeps the painted texels as they are: on the game's model they land where the
   // game's own texture puts them (the 3D view shows it as soon as a disc is there).
@@ -498,8 +498,9 @@
   // ---------- build the modified game
   $('#btnBuild').onclick = () => {
     if (!S.disc) return;
-    const mods = Object.values(S.slots).filter((x) => x.dirty);
-    $('#buildInfo').innerHTML = t('buildInfo', mods.length, mods.map((x) => '• ' + x.r.name + ' — ' + slotLabel(x.s)).join('<br>'), S.disc.kind.toUpperCase(), S.disc.kind === 'bin');
+    const mods = Object.values(S.slots).filter((x) => x.dirty), esc = (x) => x.replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';');
+    const lines = mods.map((x) => '• ' + x.r.name + ' — ' + slotLabel(x.s)).concat(BD.placedList().map((x) => '• ' + Board.slotName(x.slot) + ' — ' + esc(x.name || t('bNameDef'))));
+    $('#buildInfo').innerHTML = t('buildInfo', lines.length, lines.join('<br>'), S.disc.kind.toUpperCase(), S.disc.kind === 'bin');
     $('#buildLog').textContent = ''; $('#buildGo').disabled = false; $('#build').style.display = 'flex'; $('#withRemixRow').hidden = S.state !== 'original';
   };
   $('#buildClose').onclick = () => ($('#build').style.display = 'none');
@@ -568,6 +569,7 @@
       header = null; regUI();
       S.disc.bootExe().then((p) => { region = p === '/SCUS_943.58' ? 'us' : 'eu'; regUI(); return S.disc.readFile(p); }).then((exe) => { header = Board.header(exe); if (card) setCard(card, cardName, true); }).catch((e) => ($('#mcInfo').textContent = t('error', e.message)));
       S.disc.readFile('/DATA/CHR/BOARD.DAT').then((dat) => { origs = Board.originals(dat); showOrig(); }).catch(() => { origs = []; showOrig(); });
+      editor = []; S.disc.readFile('/EDIT/DESIGN.FBD').then((f) => { editor = Board.editorDesigns(f); showOrig(); }).catch(() => {});   // the base designs of the game's own editor
       // Jicchi, Nick, Kelly: their board is the last 64 rows of their texture (outfit 1, the one their model wears in
       // race): top rows 192-223 in sub-palette 22 (CLUT 494, x 864), bottom 224-255 in 23 (x 880), nose on the left
       const disc0 = S.disc; cpu = [];
@@ -583,7 +585,19 @@
       draw();
     }
     // the game's own designs (from the player's disc): editors.js shows them as cards
-    let origs = [], cpu = [];   // cpu: the boards of Jicchi, Nick and Kelly (their texture)
+    let origs = [], cpu = [], editor = [];   // cpu: the boards of Jicchi, Nick and Kelly (their texture); editor: the 32 base designs of BOARD EDIT
+    // ---- our boards laid on the game's places (Board.placeBoards at the patch): slot -> { name, rgba }, kept in the
+    // browser (PNG data URLs) until the player takes them back
+    const placed = new Map(), PKEY = 'cb2placed';
+    function savePlaced() { try { const o = {}; for (const [k, v] of placed) { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(v.rgba), W, H), 0, 0); o[k] = { name: v.name, png: c.toDataURL('image/png') }; }
+      localStorage.setItem(PKEY, JSON.stringify(o)); } catch (e) {} }
+    (async () => { try { const o = JSON.parse(localStorage.getItem(PKEY) || '{}');
+      for (const [k, v] of Object.entries(o)) { const im = await loadImg(v.png), c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+        if (+k >= 0 && +k < Board.SLOTS) placed.set(+k, { name: v.name || '', rgba: new Uint8ClampedArray(x.getImageData(0, 0, W, H).data) }); }
+      if (placed.size) { markList(); document.dispatchEvent(new CustomEvent('cb2:placed')); } } catch (e) {} })();
+    function place(slot, rgba, name) { placed.set(slot, { name: name || '', rgba: new Uint8ClampedArray(rgba) }); savePlaced(); markList(); document.dispatchEvent(new CustomEvent('cb2:placed')); }
+    function unplace(slot) { placed.delete(slot); savePlaced(); markList(); document.dispatchEvent(new CustomEvent('cb2:placed')); }
+    const placedList = () => [...placed].sort((a, b) => a[0] - b[0]).map(([slot, v]) => ({ slot, name: v.name, rgba: v.rgba }));
     function showOrig() { document.dispatchEvent(new CustomEvent('cb2:boards')); }
     // the version decides the save's name: the disc's, or without a disc the one chosen here (or the card's own board)
     function regUI() { $('#bRegRow').hidden = !!S.disc; $('#bReg').value = region; }
@@ -602,12 +616,15 @@
     let baseIdx = null;   // index in origs of the game's board started from (the gallery's « base »), or null
     function load(b, copy) {   // copy: a new board from this one (its file is not replaced when saving)
       endPlace(false); hist.push(img.slice()); if (hist.length > 40) hist.shift(); baseIdx = b.origIdx != null ? b.origIdx : null;
-      img = new Uint8ClampedArray(b.rgba); $('#bStyle').value = b.style || 0; $('#bType').value = b.type || 0;
+      img = new Uint8ClampedArray(b.rgba); $('#bStyle').value = b.style || 0; $('#bType').value = b.type || 0; $('#bSlot').value = b.slot != null ? b.slot : '';
       if (b.name != null) $('#bName').value = copy && b.file ? t('bCopyOf', b.name) : b.name; src = b.file && !copy ? { file: b.file, name: b.name || '' } : null; draw();
       $('#mcInfo').textContent = t('gBoardLoaded', b.file || b.name || '');
       document.dispatchEvent(new CustomEvent('cb2:board'));
     }
-    function blank() { endPlace(false); hist.push(img.slice()); baseIdx = null; fillAll([245, 245, 245]); $('#bName').value = ''; src = null; draw(); }
+    function blank() { endPlace(false); hist.push(img.slice()); baseIdx = null; fillAll([245, 245, 245]); $('#bName').value = ''; $('#bSlot').value = ''; src = null; draw(); }
+    // the place in the game (cb2slot of the PC file, 0-20 as Board.placeBoards): its style follows
+    for (let k = 0; k < Board.SLOTS; k++) { const o = document.createElement('option'); o.value = k; o.textContent = Board.slotName(k).toUpperCase(); $('#bSlot').append(o); }
+    $('#bSlot').onchange = (e) => { if (e.target.value !== '') { const s = +e.target.value; $('#bStyle').value = s < 18 ? (s / 6) | 0 : s - 18; $('#bStyle').dispatchEvent(new Event('change')); } };
     $('#mcFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const c = new Uint8Array(await f.arrayBuffer()); if (!Board.cardOK(c)) return S.dialog('Cool Boarders 2 Remix', t('notCard'), [[t('ok'), true, true]]); setCard(c, f.name); };
     $('#mcNew').onclick = () => setCard(Board.newCard(), 'carte' + $('#bFmt').value, true);
     document.querySelectorAll('#btools .bt').forEach((b) => (b.onclick = () => { document.querySelectorAll('#btools .bt').forEach((x) => x.classList.remove('on')); b.classList.add('on'); tool = b.dataset.tool; }));
@@ -744,7 +761,8 @@
       const name = $('#bName').value.trim() || t('bNameDef'), style = Board.STYLES[+$('#bStyle').value] || Board.STYLES[0], type = 'Type-' + (+$('#bType').value + 1);
       const png = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer());
       const file = src && src.name === name && /\.png$/i.test(src.file) ? src.file : name.replace(/[^\w\- ]+/g, '_') + '.cb2board.png';   // reopened from the folder: same file
-      const r = await S.out(new Blob([pngText(png, { cb2name: name, cb2style: style, cb2type: type })], { type: 'image/png' }), file, 'customboards');
+      const kv = { cb2name: name, cb2style: style, cb2type: type }; if ($('#bSlot').value !== '') kv.cb2slot = String(+$('#bSlot').value);   // cb2slot: the port lays it on that place
+      const r = await S.out(new Blob([pngText(png, kv)], { type: 'image/png' }), file, 'customboards');
       if (r.how === 'cancel') return;
       src = { file, name };
       $('#bPCInfo').textContent = r.how === 'game' ? t('gSaved', file, 'customboards') : t('pcBoardSaved', file) + (r.err ? ' (' + r.err + ')' : '');
@@ -764,6 +782,7 @@
     if (document.fonts) document.fonts.load('22px Bungee').then(showOrig, () => {});   // the examples' logo font
     regUI(); draw();
     return { init, redraw: draw, lang: () => { showOrig(); palette(); }, setCard, load, blank, importImage, png: pngText, savePC, exRGBA, EX: Object.keys(EX), fitFaces,
+      place, unplace, placedList, get editor() { return editor; },
       get origs() { return origs; }, get cpu() { return cpu; }, get baseIdx() { return baseIdx; }, get card() { return card; }, get cardName() { return cardName; }, get rgba() { return img; }, get ver() { return ver; } };
   })();
 
@@ -849,6 +868,7 @@
     for (const i of skins || []) { const k = S.skinIdx[i]; if (!k) continue; L(t('skinApplying', k.name)); await applySkin(await (await fetch('skins/' + k.file)).json()); slots.push(S.cur); }
     slots = [...new Set(slots)];
     if (!crew && crewOff()) throw crewOff();
+    await placeLaid(d, sec, L);
     for (const x of slots) {
       const nf = CB2.fromRGBA(x.f, x.m.pm, composite(x), (() => { const ch = new Uint8Array(TW * TH); for (let i = 0; i < TW * TH; i++) ch[i] = x.over[i * 4 + 3] ? 1 : 0; return ch; })());
       const bytes = CB2.writeFBD(nf); await putFile(x.s.crew ? crew[x.s.crew[0]].tex[x.s.crew[1]].lba : d.files[x.s.file].lba, bytes); L('✓ ' + x.r.name + ' — ' + slotLabel(x.s));
@@ -868,6 +888,18 @@
     }
     return sec;
   }
+  // our boards on the game's places (Board Editor, « Dans le jeu »): BOARD.DAT (races), then the menus' video memory
+  // picture (MAIN_SEL.FBD), over the sectors already changed (sec: lba -> 2048 bytes or { sub, data }, changed in place)
+  async function placeLaid(d, sec, L) {
+    const laid = BD.placedList(); if (!laid.length || !d.files['/DATA/CHR/BOARD.DAT']) return;
+    const user = async (l) => (sec[l] ? (sec[l] instanceof Uint8Array ? sec[l] : sec[l].data) : d.user(l));
+    const readF = async (p) => { const e = d.files[p], out = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < out.length / 2048; k++) out.set(await user(e.lba + k), k * 2048); return out.subarray(0, e.size); };
+    const putFile = async (lba, bytes) => { for (let k = 0; k < Math.ceil(bytes.length / 2048); k++) { const u = (await user(lba + k)).slice(); u.set(bytes.subarray(k * 2048, Math.min(bytes.length, (k + 1) * 2048)));
+      sec[lba + k] = sec[lba + k] && !(sec[lba + k] instanceof Uint8Array) ? { sub: sec[lba + k].sub, data: u } : u; } };
+    const nd = Board.placeBoards(await readF('/DATA/CHR/BOARD.DAT'), laid); await putFile(d.files['/DATA/CHR/BOARD.DAT'].lba, nd);
+    if (d.files['/TITLE/MAIN_SEL.FBD']) await putFile(d.files['/TITLE/MAIN_SEL.FBD'].lba, Board.placeMenu(await readF('/TITLE/MAIN_SEL.FBD'), nd, laid.map((x) => x.slot)));
+    for (const x of laid) L('✓ ' + Board.slotName(x.slot) + ' : ' + (x.name || t('bNameDef')));
+  }
   // the browser ran out of memory (phones, tablets: a 300 to 700 MB disc), or lost access to the file
   const lowMemory = (e) => e instanceof RangeError || /memory|allocation|array buffer|quota/i.test(String(e && e.message)) || (e && (e.name === 'NotReadableError' || e.name === 'QuotaExceededError'));
   $('#patchGo').onclick = async () => {
@@ -876,7 +908,7 @@
       st(t('patchApplying')); const d = S.disc;
       const isUS = S.state === 'original-us', withUS = !isUS && S.cfg.usMusic && S.us, code = Seed.encode(S.cfg);
       let mods;
-      if (isUS) mods = await d.applyDelta(await remixPatch(true), (x) => st(t('patchApplying') + ' ' + x));
+      if (isUS) { mods = await d.applyDelta(await remixPatch(true), (x) => st(t('patchApplying') + ' ' + x)); await placeLaid(d, mods, st); }
       else { mods = await configuredSectors(d, { mods: S.cfg.mods, skins: S.cfg.skins, slots: S.target === 'psx' ? Object.values(S.slots).filter((y) => y.dirty) : [] }, st); await d.markConfig(mods, code); }
       st(t('assembling'));
       const r = withUS ? await d.composeSoundtrack(S.us, mods, US_MUSIC, (x) => st(t('assembling') + ' ' + x)) : await d.build(mods, (x) => st(t('assembling') + ' ' + x));

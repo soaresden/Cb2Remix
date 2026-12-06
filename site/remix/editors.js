@@ -377,13 +377,13 @@
   // style at a time, then YOURS apart (your files, the card, the Remix's examples, the community's). Above the two
   // faces, the showcase of the game's BOARD screen: the board upright and leaning, turning on its length (top, then
   // bottom), with its stats.
-  const STC = ['#6888a8', '#70a888', '#988088', '#a8905a'];   // + the riders' tab   // the style banners of the game's BOARD screen (FREESTYLE ALL-AROUND ALPINE)
+  const STC = ['#6888a8', '#70a888', '#988088', '#a8905a', '#9a7ab8'];   // + the riders' tab   // the style banners of the game's BOARD screen (FREESTYLE ALL-AROUND ALPINE)
   const BK = (() => {
     const col = mk('div', 'col pcol bpcol'); col.id = 'bpick';
     const blk = (k) => { const d = mk('div', 'pblk'), h = mk('div', 'plab'), l = mk('div', 'blist'); l.setAttribute('role', 'listbox'); h.dataset.k = k; d.append(h, l); col.append(d); return { d, h, l }; };
     const G = blk('bListGame'), M = blk('bListMine'); M.d.classList.add('mine');
     G.seg = mk('span', 'seg bseg'); G.h.after(G.seg);   // the 3 styles, one at a time (like the game's BOARD screen)
-    [...Board.STYLES, 'Riders'].forEach((n, i) => { const b = mk('button', null, n); b.type = 'button'; b.dataset.s = i; b.style.setProperty('--sc', STC[i]); b.onclick = () => { B.gs = i; fillBoards(); }; G.seg.append(b); });   // 4th: the boards of Jicchi, Nick, Kelly
+    [...Board.STYLES, 'Riders', 'Edit'].forEach((n, i) => { const b = mk('button', null, n); b.type = 'button'; b.dataset.s = i; b.style.setProperty('--sc', STC[i]); b.onclick = () => { B.gs = i; fillBoards(); }; G.seg.append(b); });   // 4th: the boards of Jicchi, Nick, Kelly
     const acts = mk('div', 'pacts'); col.append(acts);
     $('#bwork').prepend(col);
     const show = mk('div', 'bshow'), pc = mk('canvas'), info = mk('div', 'bstats'); pc.width = 190; pc.height = 190; show.append(pc, info); $('#faces').prepend(show);
@@ -444,11 +444,13 @@
     G.l.innerHTML = '';
     if (B.gs == null) B.gs = B.pick && /^g\d+$/.test(B.pick.k) && BD.origs[+B.pick.k.slice(1)] ? BD.origs[+B.pick.k.slice(1)].style : 0;
     G.seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', +x.dataset.s === B.gs));
+    const edTab = G.seg.querySelector('[data-s="4"]'); edTab.textContent = t('bTabEd'); edTab.title = t('bTabEdTip');
     BD.origs.forEach((o, idx) => { if (o.style !== B.gs) return;   // its 6 boards, then its SPECIAL board
       const name = o.special ? '★ SPECIAL' : Board.STYLES[o.style] + ' ' + (o.n + 1);
       add(G.l, name, thumb(o.rgba), () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name: o.special ? 'SPECIAL ' + Board.STYLES[o.style] : name, k: 'g' + idx }); }, B.pick && B.pick.k === 'g' + idx); });
     if (B.gs === 3) BD.cpu.forEach((o, k) => add(G.l, o.name, thumb(o.rgba), () => { BD.load({ rgba: o.rgba, style: 0, type: 0, name: o.name }); paint({ name: o.name, k: 'r' + k }); }, B.pick && B.pick.k === 'r' + k));
-    if (B.gs === 3 ? !BD.cpu.length : !BD.origs.length) G.l.append(mk('p', 'mut small', t(S.disc ? 'bListWait' : 'bListNoDisc')));
+    if (B.gs === 4) BD.editor.forEach((o) => add(G.l, 'BASE DESIGN No.' + o.n, thumb(o.rgba), () => { BD.load({ rgba: o.rgba, style: 0, type: 0, name: '' }); paint({ name: 'BASE DESIGN No.' + o.n, k: 'e' + o.n }); }, B.pick && B.pick.k === 'e' + o.n));   // the base designs of the game's BOARD EDIT
+    if (!(B.gs === 3 ? BD.cpu : B.gs === 4 ? BD.editor : BD.origs).length) G.l.append(mk('p', 'mut small', t(S.disc ? 'bListWait' : 'bListNoDisc')));
     M.l.innerHTML = '';
     const own = (x, k) => () => { const name = x.name || t('bNameDef'); BD.load(x, !x.file); paint({ name, mine: true, b: x, copy: !x.file, k }); };
     // the folder's copies of the Remix examples (same pixels, give or take the canvas's anti-aliasing of another
@@ -474,13 +476,38 @@
     const G = St.G, inst = Wz.W.mode === 'wizard', psx = $('#bPsx');
     const cards = [];
     if (!inst || Wz.W.target === 'pc') cards.push({ svg: I.pc, rec: true, tag: t('tagPC'), title: t('doPCb'), sub: G && G.handle ? t('doPCDirB', G.name) : t('doPCSubB'), go: () => BD.savePC() });
-    if (!inst || Wz.W.target === 'psx') cards.push({ svg: I.card, tag: 'PlayStation', title: t('doCard'), sub: t('doCardSub'), go: () => { psx.hidden = false; layout('b'); } });
+    if (!inst || Wz.W.target === 'psx') cards.push({ svg: I.psx, rec: inst, tag: 'Remix', title: t('doSlot'), sub: t('doSlotSub'), go: () => { SL.hidden = false; slotGrid(); layout('b'); } });
     cards.push({ svg: I.file, title: t('doPng'), sub: t('doPngSub'), go: () => $('#bExport').click() });
     if (window.Galerie) cards.push({ svg: I.share, tag: t('tagComm'), title: t('doShare'), sub: t('doShareSub'), go: shareB });
-    psx.hidden = true;
+    psx.hidden = true; SL.hidden = !BD.placedList().length; slotGrid();
     q('b', { h: t('qDoneB'), p: t('qDonePB'), kind: 'big', cards, head: [$('#bMeta')],
-      foot: [psx, $('#bPCInfo'), link('◀ ' + t('backPaint'), () => bGo('paint')), link(t('anotherB'), () => bGo('paint'))] });
+      foot: [SL, $('#bPCInfo'), link('◀ ' + t('backPaint'), () => bGo('paint')), link(t('anotherB'), () => bGo('paint'))] });
   }
+  // ---------- our boards in the game: the 21 places of the game's BOARD screen (3 styles x 6 designs, then the SPECIAL
+  // of each style; a design serves the three types and MAX of its style). A click lays the board being edited there;
+  // at the patch (Créer le Remix), app.js writes them into BOARD.DAT and the menus' picture (Board.placeBoards).
+  const SL = mk('div', 'bslots'); SL.hidden = true;
+  function slotGrid() {
+    SL.innerHTML = ''; const g = mk('div', 'bsgrid'); g.append(mk('span'));
+    Board.STYLES.forEach((n, i) => { const h = mk('b', 'bsh', ['FREESTYLE', 'ALL AROUND', 'ALPINE'][i]); h.style.setProperty('--sc', STC[i]); g.append(h); });
+    const laid = new Map(BD.placedList().map((x) => [x.slot, x]));
+    for (let r = 0; r < 7; r++) {
+      g.append(mk('b', 'bsr', r < 6 ? t('bDesign', r + 1) : 'SPECIAL'));
+      for (let st = 0; st < 3; st++) {
+        const slot = r < 6 ? st * 6 + r : 18 + st, mine = laid.get(slot), o = BD.origs[slot], cell = mk('div', 'bscell' + (mine ? ' on' : ''));
+        const b = mk('button'); b.type = 'button'; b.title = t('bSlotPut', Board.slotName(slot));
+        const px = mine ? mine.rgba : o && o.rgba; if (px) b.append(thumb(px)); else b.append(mk('span', 'bth'));
+        b.append(mk('small', null, mine ? mine.name || t('bNameDef') : t('bSlotOrig')));
+        b.onclick = () => { if (!BD.origs.length) return App.say(t('bListNoDisc')); $('#bSlot').value = slot; $('#bSlot').dispatchEvent(new Event('change')); BD.place(slot, BD.rgba, $('#bName').value.trim() || (B.pick && B.pick.name) || t('bNameDef')); };
+        cell.append(b);
+        if (mine) { const x = mk('button', 'bsx', '↺'); x.type = 'button'; x.title = t('bSlotBack'); x.onclick = () => BD.unplace(slot); cell.append(x); }
+        g.append(cell);
+      }
+    }
+    const n = laid.size;
+    SL.append(mk('p', 'mut small', t('bSlotHelp')), g, mk('p', 'small' + (n ? '' : ' mut'), n ? t('bSlotN', n) : t('bSlotNone')));
+  }
+  for (const ev of ['cb2:placed', 'cb2:boards']) document.addEventListener(ev, () => { if (!SL.hidden) slotGrid(); });
   $('#bDone').onclick = () => bGo('done');
   document.addEventListener('cb2:boards', () => { if (B.step === 'paint') fillBoards(); });
 

@@ -45,7 +45,7 @@
       const tx = ext(f.name) === 'png' ? pngText(u8) : {}, im = await loadImg(f), c = mk('canvas'); c.width = Board.W; c.height = Board.H; const x = c.getContext('2d');
       const sc = Math.max(Board.W / im.width, Board.H / im.height); x.imageSmoothingEnabled = im.width !== Board.W || im.height !== Board.H;
       x.drawImage(im, (Board.W - im.width * sc) / 2, (Board.H - im.height * sc) / 2, im.width * sc, im.height * sc);
-      return { rgba: x.getImageData(0, 0, Board.W, Board.H).data, style: styleOf(tx.cb2style), type: typeOf(tx.cb2type), name: tx.cb2name || base, board: !!tx.cb2name || (im.width === Board.W && im.height === Board.H) };
+      return { rgba: x.getImageData(0, 0, Board.W, Board.H).data, style: styleOf(tx.cb2style), type: typeOf(tx.cb2type), slot: /^\d+$/.test(tx.cb2slot || '') && +tx.cb2slot < Board.SLOTS ? +tx.cb2slot : null, name: tx.cb2name || base, board: !!tx.cb2name || (im.width === Board.W && im.height === Board.H) };
     }
     const file = k === 'card' ? Board.readFile(u8, Board.NAMES.eu) || Board.readFile(u8, Board.NAMES.us) : u8;
     if (!file) return null;

@@ -483,7 +483,7 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 #title{position:absolute;left:12px;top:10px;z-index:1;font-weight:800;text-shadow:0 1px 3px #000;pointer-events:none;max-width:calc(100% - 24px)}
 .vtools{position:absolute;right:10px;bottom:10px;z-index:1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100% - 20px)}
 .vtools button{background:rgba(10,22,38,.78);backdrop-filter:blur(4px);padding:5px 10px;font-size:12px}
-.bseg{display:flex;margin:2px 0 6px}.bseg button{flex:1;padding:5px 2px;font-size:.72rem;white-space:nowrap}
+.bseg{display:flex;flex-wrap:wrap;margin:2px 0 6px}.bseg button{flex:1 1 30%;padding:5px 2px;font-size:.72rem;white-space:nowrap}
 .seg{display:inline-flex;border:1px solid var(--line2);border-radius:9px;overflow:hidden}.seg button{border:0;border-radius:0}.seg button.on,.vtools>button.on{background:var(--acc);color:#1a0d02;border-color:var(--acc)}
 #bpick .bseg button{background:color-mix(in srgb,var(--sc) 30%,#0e1d31);color:#cfe3f5}#bpick .bseg button.on{background:var(--sc);color:#f0f000;border-color:var(--sc);text-shadow:1px 1px 0 #000,-1px 1px 0 #000,1px -1px 0 #000,-1px -1px 0 #000}
 .vhelp{position:absolute;left:12px;bottom:12px;margin:0;font-size:11px;color:var(--mut);pointer-events:none;max-width:40%}
@@ -538,6 +538,17 @@ details.adv summary::-webkit-details-marker{display:none}details.adv[open] summa
 .bmeta input{width:16em;max-width:60vw;padding:6px 8px;border-radius:8px;border:1px solid var(--line2);background:rgba(10,22,38,.6);color:var(--txt);font:inherit}
 .bpsx{display:flex;flex-direction:column;gap:6px;align-items:center;padding:10px 14px;border:1px solid var(--line2);border-radius:14px;background:rgba(10,22,38,.6);max-width:900px}
 .bpsx p{margin:0;text-align:center}
+.bslots{display:flex;flex-direction:column;gap:6px;align-items:center;padding:8px 12px;border:1px solid var(--line2);border-radius:14px;background:rgba(10,22,38,.6);max-width:900px}
+.bslots p{margin:0;text-align:center}
+.bsgrid{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:3px 8px;align-items:center;width:100%}
+.bsh{font:700 .78rem var(--body);text-align:center;padding:2px 6px;border-radius:6px;background:var(--sc);color:#0a1626}
+.bsr{font:700 .74rem var(--body);color:var(--mut);text-align:right;white-space:nowrap}
+.bscell{position:relative;display:flex}
+.bscell>button:first-child{flex:1;display:flex;align-items:center;gap:6px;padding:2px 6px;border:1px solid transparent;border-radius:8px;background:none;color:var(--mut);font:600 .72rem var(--body);text-align:left;min-width:0}
+.bscell>button:first-child:hover{background:rgba(143,211,255,.12)}
+.bscell>button small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bscell.on>button:first-child{border-color:var(--acc);color:var(--txt)}
+.bsx{position:absolute;right:2px;top:50%;transform:translateY(-50%);border:0;border-radius:6px;background:var(--acc);color:#1a0d02;font:700 .8rem var(--body);padding:0 5px;line-height:1.4}
 .small{font-size:.8rem;margin:0}
 /* music and progress (the old « Tools ») */
 .xdisc{flex:none;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.xdisc .gstat{flex-basis:100%}
@@ -842,6 +853,7 @@ details.adv summary::-webkit-details-marker{display:none}details.adv[open] summa
           <label><span data-i18n="bName"></span><input type="text" id="bName" maxlength="40" spellcheck="false"></label>
           <label>Style <select id="bStyle"><option value="0">Free Style</option><option value="1">All-Around</option><option value="2">Alpine</option></select></label>
           <label>Type <select id="bType"><option value="0">Type-1</option><option value="1">Type-2</option><option value="2">Type-3</option></select></label>
+          <label><span data-i18n="bSlotLbl"></span> <select id="bSlot"><option value="" data-i18n="bSlotNo"></option></select></label>
         </div>
         <div class="bpsx" id="bPsx">
           <div class="trow"><label class="btn"><span data-i18n="mcOpen"></span><input id="mcFile" type="file" accept=".srm,.mcd,.mcr,.mc" hidden></label><button type="button" id="mcNew" data-i18n="mcNew"></button>

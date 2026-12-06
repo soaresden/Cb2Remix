@@ -117,6 +117,90 @@
     }
     return out.length === 21 ? out : [];
   }
-  const api = { originals, W, H, NAME, NAMES, STYLES, newCard, cardOK, readFile, writeFile, decode, encode, header, ownHeader, checksum, quant };
+  // ---- the base designs of the game's own board editor (/EDIT/DESIGN.FBD of the player's disc): 20-byte header
+  // ('FB', CLUT x y w h, image x y w h in VRAM words), 32 CLUTs of 256 colours, a 512 x 512 8-bpp picture holding the 32
+  // designs (4 across, 8 down, 128 x 64 each, design k with CLUT k). No outline: the whole rectangle is painted.
+  function editorDesigns(fbd) {
+    const dv = new DataView(fbd.buffer, fbd.byteOffset, fbd.length);
+    if (fbd.length < 20 || fbd[0] !== 0x46 || fbd[1] !== 0x42) return [];
+    const nc = dv.getUint16(10, true), iw = dv.getUint16(16, true) * 2, ih = dv.getUint16(18, true), p = 20 + dv.getUint16(8, true) * nc * 2;
+    if (dv.getUint16(8, true) !== 256 || iw % W || ih % H || p + iw * ih > fbd.length) return [];
+    const out = [], per = iw / W;
+    for (let k = 0; k < Math.min(nc, per * (ih / H)); k++) {
+      const X = (k % per) * W, Y = ((k / per) | 0) * H, rgba = new Uint8ClampedArray(W * H * 4);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const c = dv.getUint16(20 + (k * 256 + fbd[p + (Y + y) * iw + X + x]) * 2, true), r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
+        rgba.set([(r << 3) | (r >> 2), (g << 3) | (g >> 2), (b << 3) | (b >> 2), 255], (y * W + x) * 4);
+      }
+      out.push({ n: k, rgba });
+    }
+    return out;
+  }
+  // ---- our boards in the game: a board laid on one of the 21 places of BOARD.DAT (slot 0-17: style * 6 + design,
+  // 18-20: the SPECIAL of each style; the same order as originals()). The file keeps its size and layout: header (its
+  // second word = offset of the first TIM in words), then 42 TIMs: 3 small ones, the 21 designs (8 bpp 128 x 64, CLUT
+  // 256), then 9 pairs of 4-bpp faces (128 x 32, CLUT 16: top then bottom) that copy designs 1-3 of each style
+  // (pair = style * 3 + design). The board's outline is the original's own: its colour-0 texels (transparent) stay
+  // transparent, every other texel takes the new picture, in its exact colours when they fit (255, or 15 for a small
+  // face), else the nearest of a median-cut + k-means palette. Colour 0x0000 being transparent, black is written 0x0400.
+  function tims(dat) {
+    const dv = new DataView(dat.buffer, dat.byteOffset, dat.length), out = [];
+    let o = dv.getUint32(4, true) * 4;
+    while (o + 20 <= dat.length && dv.getUint32(o, true) === 0x10) {
+      const fl = dv.getUint32(o + 4, true); let p = o + 8, clut = null;
+      if (fl & 8) { const cl = dv.getUint32(p, true); clut = { at: p + 12, n: dv.getUint16(p + 8, true) * dv.getUint16(p + 10, true), x: dv.getUint16(p + 4, true), y: dv.getUint16(p + 6, true) }; p += cl; }
+      const il = dv.getUint32(p, true); out.push({ bpp: fl & 7 ? 8 : 4, clut, at: p + 12, x: dv.getUint16(p + 4, true), y: dv.getUint16(p + 6, true), w: dv.getUint16(p + 8, true) * ((fl & 7) ? 2 : 4), h: dv.getUint16(p + 10, true) });
+      o = p + il;
+    }
+    return out;
+  }
+  const c15 = (r, g, b) => (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10) || 0x0400;
+  // a palette of at most n colours for these pixels ([r, g, b]), then the index of each
+  function indexed(px, n) {
+    const uniq = new Map(); for (const p of px) { const k = c15(...p); if (!uniq.has(k)) uniq.set(k, p); if (uniq.size > n) break; }
+    const cols = (uniq.size <= n ? [...uniq.values()] : quant(px, n)).map((c) => c.map((v) => Math.max(0, Math.min(255, v))));
+    const pal = cols.map((c) => c15(...c)), memo = new Map();
+    const idx = px.map((p) => { const k = (p[0] << 16) | (p[1] << 8) | p[2]; if (memo.has(k)) return memo.get(k);
+      let b = 0, bd = 1e9; cols.forEach((c, j) => { const e = (c[0] - p[0]) ** 2 * 3 + (c[1] - p[1]) ** 2 * 4 + (c[2] - p[2]) ** 2 * 2; if (e < bd) { bd = e; b = j; } }); memo.set(k, b); return b; });
+    return { pal, idx };
+  }
+  // one image of BOARD.DAT (t: from tims) repainted with rows y0.. of rgba, keeping its transparent texels
+  function repaint(dat, t, rgba, y0) {
+    const dv = new DataView(dat.buffer, dat.byteOffset, dat.length), at = (x, y) => t.bpp === 8 ? dat[t.at + y * t.w + x] : (dat[t.at + ((y * t.w + x) >> 1)] >> ((x & 1) * 4)) & 15;
+    const hole = (x, y) => dv.getUint16(t.clut.at + at(x, y) * 2, true) === 0, n = t.clut.n - 1;
+    const where = [], px = [];
+    for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) if (!hole(x, y)) { const i = ((y0 + y) * W + x) * 4; where.push([x, y]); px.push([rgba[i], rgba[i + 1], rgba[i + 2]]); }
+    const { pal, idx } = indexed(px, n);   // index 0 = transparent, the colours from 1
+    for (let k = 0; k <= n; k++) dv.setUint16(t.clut.at + k * 2, k === 0 ? 0 : pal[k - 1] || 0x0400, true);
+    if (t.bpp === 8) { for (let i = 0; i < t.w * t.h; i++) dat[t.at + i] = 0; where.forEach(([x, y], j) => (dat[t.at + y * t.w + x] = idx[j] + 1)); }
+    else { for (let i = 0; i < t.w * t.h / 2; i++) dat[t.at + i] = 0; where.forEach(([x, y], j) => (dat[t.at + ((y * t.w + x) >> 1)] |= (idx[j] + 1) << ((x & 1) * 4))); }
+  }
+  // BOARD.DAT with these boards laid ({ slot, rgba 128 x 64 }): a new array, the same size
+  function placeBoards(dat, list) {
+    const out = dat.slice(), T = tims(out), D = T.filter((t) => t.bpp === 8 && t.w === W && t.h === H && t.clut && t.clut.n === 256), L = T.filter((t) => t.bpp === 4 && t.w === W && t.h === H / 2 && t.clut && t.clut.n === 16).slice(-18);   // the 3 small ones first: same size, not boards
+    if (D.length !== 21 || L.length !== 18) throw new Error('BOARD.DAT inattendu');
+    for (const { slot, rgba } of list) {
+      if (!(slot >= 0 && slot < 21)) continue;
+      repaint(out, D[slot], rgba, 0);
+      if (slot < 18 && slot % 6 < 3) { const p = ((slot / 6) | 0) * 3 + (slot % 6); repaint(out, L[2 * p], rgba, 0); repaint(out, L[2 * p + 1], rgba, H / 2); }
+    }
+    return out;
+  }
+  // the menus do not read BOARD.DAT: /TITLE/MAIN_SEL.FBD is the whole picture of their video memory (header: 'FB', CLUT
+  // rectangle, image rectangle x y w h in 16-bit words, then the words), the 21 designs and their CLUTs included at the
+  // places of BOARD.DAT's TIMs. The slots laid are copied there from the new BOARD.DAT (dat: placeBoards' result).
+  function placeMenu(fbd, dat, slots) {
+    const out = fbd.slice(), dv = new DataView(out.buffer), sv = new DataView(dat.buffer, dat.byteOffset, dat.length);
+    if (out[0] !== 0x46 || out[1] !== 0x42) return out;
+    const ix = dv.getUint16(12, true), iy = dv.getUint16(14, true), iw = dv.getUint16(16, true), ih = dv.getUint16(18, true), img0 = 20 + dv.getUint16(8, true) * dv.getUint16(10, true) * 2;
+    const put = (x, y, w, h, src) => { if (x < ix || y < iy || x + w > ix + iw || y + h > iy + ih) return false;   // w in words
+      for (let r = 0; r < h; r++) out.set(dat.subarray(src + r * w * 2, src + (r + 1) * w * 2), img0 + ((y - iy + r) * iw + x - ix) * 2); return true; };
+    const D = tims(dat).filter((t) => t.bpp === 8 && t.w === W && t.h === H && t.clut && t.clut.n === 256);
+    for (const s of slots) { const t = D[s]; if (!t) continue; put(t.x, t.y, W / 2, H, t.at); put(t.clut.x, t.clut.y, 256, 1, t.clut.at); }
+    return out;
+  }
+  const SLOTS = 21;
+  const slotName = (s) => (s < 18 ? STYLES[(s / 6) | 0] + ' ' + ((s % 6) + 1) : 'SPECIAL ' + STYLES[s - 18]);
+  const api = { originals, editorDesigns, placeBoards, placeMenu, SLOTS, slotName, W, H, NAME, NAMES, STYLES, newCard, cardOK, readFile, writeFile, decode, encode, header, ownHeader, checksum, quant };
   if (typeof module !== 'undefined') module.exports = api; else root.Board = api;
 })(this);
