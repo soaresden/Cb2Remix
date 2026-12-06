@@ -18,6 +18,7 @@
 #     of a frame) grows by 1/8 each frame (v70; before 1/32) while the move is under CAP (normal top speed ~ 230; v43..v47 added half
 #     the move to the position afterwards, which the camera showed as jerks), meter - COST, the trail shown TRAILF
 #     more frames;
+#   - a fall (racer + 0x738 != 0: after the wobble, + 0x740 counting up from about -30 to 0) drains DRAIN a frame (v104);
 #   - a move of more than 4000 (a new race, a retry) clears everything.
 # Drawing: the bar (ordering-table entry BAR_ENT: light border, black inside, the meter in the rider's colour, the
 # pending part translucent white, quarter ticks; a full bar blinks) and the trail (entry TRAIL_ENT, drawn before the
@@ -50,6 +51,7 @@ RIDERS, G_RIDER, PAD = 0x8009B9A8, 0x80057408, 0x8004FBF0
 WS, PRIMS = 0x80058E20, 0x80058E0C
 VEL, CAP = 0x48F0, 340                     # the racer's velocity (about 400 x its move per frame); boost cap (move per frame)
 MAX, COST, BONUS, LAND, TRAILF = 480, 4, 25, 10, 10
+DRAIN = 3                                  # v104: meter lost per frame on the ground after a fall (~ 1/4 of the bar)
 NH, ZMIN = 8, 60
 TRAIL_ENT, BAR_ENT = 12, 4
 BX, BY, BW, BH = -140, -54, 80, 6          # the bar (HUD coordinates: centre of the screen = 0, 0)
@@ -138,12 +140,12 @@ def main_code(tables, P=None):
     S += ['bmain:', 'addiu sp, sp, -0x70', 'sw ra, 0x10(sp)', 'sw a0, 0x14(sp)', 'sw a1, 0x18(sp)', 'sw a2, 0x1c(sp)', 'sw a3, 0x20(sp)',
          'sw s0, 0x24(sp)', 'sw s1, 0x28(sp)', 'sw s2, 0x2c(sp)', 'sw s3, 0x30(sp)', 'sw s4, 0x34(sp)', 'sw s5, 0x38(sp)',
          'sw s6, 0x3c(sp)', 'sw s7, 0x40(sp)',
-         f'lui t0, {H(OPT_FLAGS)}', f'lw t0, {L(OPT_FLAGS)}(t0)', f'lui t1, {(1 << BOOST_BIT) >> 16:#x}', 'and t0, t0, t1', 'bnez t0, bout', 'nop',
+         f'lui t0, {H(OPT_FLAGS)}', f'lw t0, {L(OPT_FLAGS)}(t0)', f'lui t1, {(1 << BOOST_BIT) >> 16:#x}', 'and t0, t0, t1', 'bnez t0, bout',
          # v71: nothing in the replay (the race loop's state word P['phase'] is 6; 2 in the race); v102: nor in the demo
          # (attract mode: 8, measured in FREE; the owner: « pas de barre de boost dans la demo »)
          f'lui t0, {H(P["phase"])}', f'lw t0, {L(P["phase"])}(t0)', 'addiu t1, zero, 6', 'beq t0, t1, bout', 'addiu t1, zero, 8',
-         'beq t0, t1, bout', 'nop',
-         f'lui t0, {H(RIDERS)}', f'lw s0, {L(RIDERS)}(t0)', 'nop', 'beqz s0, bout', 'nop',
+         'beq t0, t1, bout',
+         f'lui t0, {H(RIDERS)}', f'lw s0, {L(RIDERS)}(t0)', 'nop', 'beqz s0, bout',
          *(la('s1', VARS) if not P.get('vs') else [f'lui t0, {H(VS_CUR)}', f'lw s1, {L(VS_CUR) + 4}(t0)']),
          # this frame's move
          'lw t0, 0x2c(s0)', 'lw t1, 0x30(s0)', 'lw t2, 0x34(s0)', 'lw t3, 0(s1)', 'lw t4, 4(s1)', 'lw t5, 8(s1)',
@@ -152,6 +154,10 @@ def main_code(tables, P=None):
         S += [f'sra t7, {r}, 31', f'xor t6, {r}, t7', 'subu t6, t6, t7', 'slti at, t6, 4000', 'beqz at, breset', 'nop']
     S += ['or t6, s5, s6', 'or t6, t6, s7', 'beqz t6, bdraw', 'nop',
           f'lw t9, {V(FRM)}', 'nop', 'addiu t9, t9, 1', f'sw t9, {V(FRM)}',
+          # v104: a fall (racer + 0x738 != 0, about 40 frames on the ground) drains the meter by DRAIN a frame (the
+          # owner: « quand on se viande, faudrait que la barre de boost tombe un peu »)
+          'lw t3, 0x738(s0)', f'lw t4, {V(METER)}', 'beqz t3, bfl9', f'addiu t4, t4, -{DRAIN}', 'bgez t4, bfl9',
+          f'sw t4, {V(METER)}', f'sw zero, {V(METER)}', 'bfl9:',
           'lbu t0, 0x3e(s0)', 'lh t1, 0x740(s0)',
           *([f'lui t2, {H(PAD)}', f'lhu t2, {L(PAD)}(t2)', 'nop'] if not P.get('vs') else
             [f'lui t2, {H(VS_CUR)}', f'lw t2, {L(VS_CUR) + 8}(t2)', 'nop', 'lhu t2, 0(t2)', 'nop']),

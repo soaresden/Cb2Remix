@@ -1239,3 +1239,14 @@ le CD quand le curseur restait sur lui : la lecture de données arrêtait la mus
   l'enregistrement ; Boss en noir depuis le CD : 1,1 s), WEAR (2e tenue de Nick), retour au hub puis BOARDER de nouveau,
   Free Style 2P (joueur 1). Portage : tous les riders, aucune coupure sur J / N / K (Boss en noir : 0,15 s). JS = Python.
   Non vérifié : le joueur 2 qui choisit un alias en 2P.
+
+v104 : **La barre de boost baisse quand on chute** (`radar` / `boost`, demande du propriétaire : « quand on se viande,
+faudrait que la barre de boost tombe un peu »). Une chute du rider se lit dans sa structure : d'abord le vacillement
+(+0x740 compte de -30 environ jusqu'à 0, une image de jeu à la fois), puis la chute elle-même (+0x738 = 1, environ
+40 images de jeu, ~1,5 s, le rider glisse au sol), puis +0x738 revient à 0 quand il est relevé. `bmain` retire `DRAIN`
+(3) à la jauge à chaque image où +0x738 n'est pas nul : une chute coûte ~105 sur 480 (environ un cinquième de la barre
+), la barre descend à l'écran pendant la chute ; une chute plus longue coûte un peu plus. Place : l'image SBC2
+était pleine (4 mots de trop) ; la baisse tient en 7 instructions et 3 créneaux de retard du début de `bmain` sont
+remplis (instruction suivante, sans effet quand le saut va à `bout`). Paquet : seules les ops `w` des images de
+`boost` (SBC1, SBC2, FREE, VS) changent. Vérifié dans le portage (Free Style) : chute forcée (+0x740 = 2), jauge 480 →
+375 ; chute naturelle contre un mur, jauge 73 → 0 ; jauge inchangée hors des chutes.
