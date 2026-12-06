@@ -369,7 +369,7 @@ static u16 *hd_tile(const RState *s, int tu, int tv) {
 
 /* ---- éléments redessinés : reconnus à l'empreinte de leurs couleurs (cache par endroit de la mémoire vidéo) */
 int gpu_hd2d = 1;
-typedef struct { u32 key[3]; u32 used; u64 raw; int n, rec[REP_MAX]; u16 *bg[REP_MAX]; } RepE;
+typedef struct { u32 key[3]; u32 used; u64 raw; int n, rec[REP_MAX]; u16 *bg[REP_MAX]; short dv; } RepE;   /* dv : bande d'un élément (texels au-dessus d'elle) */
 #define REP_N 2048
 static RepE rep_c[REP_N];
 static inline int rep_near(u16 a, u16 b) {
@@ -468,8 +468,8 @@ static RepE *rep_find(const RState *s, int u0, int v0, int w, int h) {
         for (int k = 0; k < e->n; k++) { free(e->bg[k]); e->bg[k] = 0; }
         u32 f = 2166136261u;
         for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) f = (f ^ hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (u0 + i) & 255, (v0 + j) & 255)) * 16777619u;
-        e->key[0] = k0; e->key[1] = k1; e->key[2] = k2; e->raw = raw; e->n = 0;
-        int r = hd2d_find(f, w, h);
+        e->key[0] = k0; e->key[1] = k1; e->key[2] = k2; e->raw = raw; e->n = 0; e->dv = 0;
+        int r = hd2d_find(f, w, h); u32 fw = f;
         if (r >= 0) { e->rec[0] = r; e->n = 1; }
         else {                                    /* recettes partielles : zones de cet élément (même taille) */
             const int *part; int np = hd2d_partiels(&part);
@@ -491,6 +491,25 @@ static RepE *rep_find(const RState *s, int u0, int v0, int w, int h) {
                 e->rec[e->n] = part[q]; e->bg[e->n] = rep_fond(s, cx, cy, u0, v0, R); e->n++;
             }
         }
+        /* bande d'un élément entier (TIME EXTEND ondule : le jeu le dessine en bandes de 8 lignes décalées) : même
+         * largeur, recette entière plus haute dont la zone, remontée de dv texels, a la bonne empreinte ; la recette est
+         * posée à sa place dans la page (ses texels sont lus là où la bande les prend) */
+        if (!e->n && w >= 32 && h >= 4) {
+            for (int q = 0; q < hd2d_nrecettes && !e->n; q++) {
+                const Hd2dRecette *R = &hd2d_recettes[q];
+                if (R->ox || R->oy || R->ew != R->w || R->eh != R->h || R->w != w || R->h <= h || R->h > 64) continue;
+                for (int dv = 0; dv <= R->h - h && dv <= v0 && !e->n; dv++) {
+                    u32 g = 2166136261u;
+                    for (int j = 0; j < R->h; j++) for (int i = 0; i < w; i++) g = (g ^ hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (u0 + i) & 255, (v0 - dv + j) & 255)) * 16777619u;
+                    if (g == R->sum) { e->rec[0] = q; e->n = 1; e->dv = (short)dv; }
+                }
+            }
+        }
+        /* test : CB2_HD2D_LOG=1, éléments 2D sans recette (page, profondeur, palette, case, empreinte), une fois chacun */
+        static int lg = -1; if (lg < 0) lg = getenv("CB2_HD2D_LOG") != 0;
+        if (lg && !e->n && w >= 8 && h >= 8)
+            fprintf(stderr, "hd2d inconnu : image %u page %d,%d prof %d palette %d,%d case %d,%d %dx%d empreinte %08x\n", P->frames,
+                    s->pg_x, s->pg_y, s->pg_depth, cx, cy, u0, v0, w, h, fw);
     }
     e->used = hd_pass;
     return e;
@@ -593,14 +612,21 @@ static const u16 *arb_image(const RState *s, int rec, int ru0, int rv0, int F) {
  * un ou deux blancs de 8 permis ; rectangles ou quadrilatères de deux triangles) est recomposée d'après l'encre de chaque
  * recette, contours qui se touchent, un blanc de 4 texels par espace. Le début de la ligne reste en place ; sa fin si un
  * élément la suit (« 181 Pts ») ; son milieu pour une ligne seule centrée sur la zone de dessin. Une ligne
- * chevauchée par un autre élément de même hauteur, ou entourée des deux côtés, n'est pas touchée (bouton START du Remix
- * au milieu de « Press X Button or START Button ») ; les cases vides (blancs dessinés) ne comptent pas.
+ * chevauchée par un autre élément de même hauteur, ou entourée des deux côtés, n'est pas touchée ; les cases vides
+ * (blancs dessinés) ne comptent pas.
+ * Éléments posés dans une ligne (touches du Remix : « Press [Croix] Button or [START] Button » de l'écran titre et de la
+ * démo) : un élément de moins de 64 x 16 texels centré sur la ligne (à 3 texels près : la Croix est posée 2 plus haut)
+ * et à moins de 16 texels d'un mot fait partie de la ligne, qui est recomposée en entier : chaque mot d'après son encre,
+ * chaque élément de sa largeur, un blanc de 4 texels entre deux morceaux (deux éléments collés restent collés), le tout
+ * centré si la ligne l'était, sinon à partir de son début.
  * Colonnes : un mot qui suit un blanc et part exactement là où part une ligne voisine (une ou deux lignes au-dessus ou
  * au-dessous) est un début de colonne posé par le jeu : la ligne y est coupée et ce mot ne bouge pas (PROGRESS du Remix :
  * « 10/10 COMPETITION PODIUM » sous « OK   L1+R1+X »).
  * Un écran fixe peut laisser plusieurs images dans le même lot (aucun transfert ne le vide : écran titre en 4:3 ou sans
  * écrans 2D en 16:9) : les glyphes posés au même endroit forment une seule case et bougent ensemble. */
 typedef struct { int i, i2, rec, x, y; } Glyphe;
+#define GL_MAX 8192   /* glyphes d'un lot (un écran fixe en empile des dizaines de copies : 27 par glyphe sur l'écran titre) */
+#define PC_MAX 2048   /* morceaux d'une ligne (mots, éléments et leurs copies) */
 static int gl_cmp2(const void *a, const void *b) {
     const Glyphe *p = a, *q = b;
     return p->y != q->y ? p->y - q->y : p->x != q->x ? p->x - q->x : p->i - q->i;
@@ -617,9 +643,39 @@ static int gl_vide(const Prim *q) {                  /* case de police entièrem
         if (hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (q->v[0].u + i) & 255, (q->v[0].v + j) & 255)) return 0;
     return 1;
 }
+/* élément posé sur une ligne de texte (y : haut des cases de 12 texels) : la Croix, les cases du bouton START... ; x0..x1 :
+ * ses colonnes opaques (la Croix de la démo est un rond de 12 au milieu de trois cases de 8) */
+static int gl_objet(const Prim *q, int y, int *x0, int *x1) {
+    if (!q->textured || q->kind > 1) return 0;
+    if (q->kind == 0 && (q->v[0].z > 0 || q->v[1].z > 0 || q->v[2].z > 0)) return 0;
+    int qx = q->kind ? q->v[0].x : q->minx, qy = q->kind ? q->v[0].y : q->miny, qw = q->kind ? q->w : q->maxx - q->minx, qh = q->kind ? q->h : q->maxy - q->miny;
+    if (qw < 4 || qw > 64 || qh > 16 || abs(2 * qy + qh - (2 * y + 12)) > 6) return 0;
+    *x0 = qx; *x1 = qx + qw;
+    if (q->kind == 1 && !q->flipx && !q->flipy) {
+        const RState *s = &q->st; int cx = s->pg_depth >= 2 ? 0 : s->clut_x, cy = s->pg_depth >= 2 ? 0 : s->clut_y, a = qw, b = -1;
+        for (int i = 0; i < qw; i++) for (int j = 0; j < qh; j++)
+            if (hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (q->v[0].u + i) & 255, (q->v[0].v + j) & 255)) { if (i < a) a = i; b = i; break; }
+        if (b >= a) { *x0 = qx + a; *x1 = qx + b + 1; }
+    }
+    return 1;
+}
+/* places des cases c0..c1 - 1 d'un mot (nx : texels depuis la 1re case) : encres qui se touchent, 4 texels par blanc
+ * (comme les lignes seules ci-dessous). Rend le bord droit de l'encre de la dernière case. */
+static float gl_mot(const Glyphe *gl, const int *cg, int c0, int c1, int *nx) {
+    float pos = 0, prev_r = 0;
+    if (c1 - c0 > 256) c1 = c0 + 256;
+    for (int c = c0; c < c1; c++) {
+        float l, rr; hd2d_chasse_encre(gl[cg[c]].rec, &l, &rr);
+        int blancs = c > c0 ? (gl[cg[c]].x - gl[cg[c - 1]].x) / 8 - 1 : 0;
+        pos = c > c0 ? prev_r + 4.0f * blancs - l : 0; nx[c - c0] = (int)floorf(pos + 0.5f); prev_r = nx[c - c0] + rr;
+    }
+    return prev_r;
+}
 static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
     struct { int a, b, x0, x1, y, mode; } run[256]; int nr = 0;   /* cases a à b - 1 ; mode : 0 intacte, 1 début gardé, 2 fin gardée */
-    static int cg[1025]; int nc = 0;                  /* premier glyphe de chaque case (glyphes au même endroit) */
+    static int cg[GL_MAX + 1]; int nc = 0;                  /* premier glyphe de chaque case (glyphes au même endroit) */
+    u8 *estgl = calloc((size_t)n + 1, 1); if (!estgl) return;   /* primitive qui est un glyphe de la liste */
+    for (int k = 0; k < ngl; k++) { estgl[gl[k].i] = 1; if (gl[k].i2 >= 0) estgl[gl[k].i2] = 1; }
     qsort(gl, ngl, sizeof *gl, gl_cmp2);
     for (int k = 0; k < ngl; k++) if (!k || gl[k].x != gl[k - 1].x || gl[k].y != gl[k - 1].y) cg[nc++] = k;
     cg[nc] = ngl;
@@ -658,6 +714,53 @@ static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
         }
         run[r].mode = dessus || (gauche && droite) ? 0 : droite ? 2 : 1;
     }
+    /* lignes avec des éléments posés (touches) : recomposées en entier, éléments compris */
+    {
+        static struct { int x0, x1, r, j; } pc[PC_MAX];  /* morceaux d'une ligne : mot (r >= 0) ou élément (j) */
+        static u8 vu_y[1024]; memset(vu_y, 0, sizeof vu_y);
+        for (int r0 = 0; r0 < nr; r0++) {
+            int y = run[r0].y; if (y < -256 || y >= 768 || vu_y[y + 256]) continue; vu_y[y + 256] = 1;
+            int np = 0;
+            for (int r = 0; r < nr && np < PC_MAX; r++) if (run[r].y == y) { pc[np].x0 = run[r].x0; pc[np].x1 = run[r].x1; pc[np].r = r; pc[np].j = -1; np++; }
+            for (int j = 0; j < n && np < PC_MAX; j++) { int x0, x1; if (!estgl[j] && gl_objet(&list[j], y, &x0, &x1) && !gl_vide(&list[j])) { pc[np].x0 = x0; pc[np].x1 = x1; pc[np].r = -1; pc[np].j = j; np++; } }
+            for (int i = 1; i < np; i++) for (int k = i; k > 0 && (pc[k].x0 < pc[k - 1].x0 || (pc[k].x0 == pc[k - 1].x0 && pc[k].j < pc[k - 1].j)); k--) { __typeof__(pc[0]) t = pc[k]; pc[k] = pc[k - 1]; pc[k - 1] = t; }
+            for (int a = 0; a < np;) {
+                int b = a + 1, fin = pc[a].x1, mots = pc[a].r >= 0, objs = pc[a].r < 0;
+                while (b < np && pc[b].x0 - fin <= 16) { if (pc[b].x1 > fin) fin = pc[b].x1; mots += pc[b].r >= 0; objs += pc[b].r < 0; b++; }
+                if (!mots || !objs) { a = b; continue; }
+                /* positions nouvelles, relatives (texels) : mots d'après l'encre, éléments de leur largeur */
+                static int nouv[PC_MAX]; int bout = 0, prem = 1; float cur = 0; int pobj = -1;
+                for (int k = a; k < b; k++) {
+                    if (pc[k].r >= 0) {
+                        const int rr0 = pc[k].r; int ga = run[rr0].a; float l0, r_; hd2d_chasse_encre(gl[cg[ga]].rec, &l0, &r_);
+                        float org = prem ? -l0 : cur + 4.0f - l0;   /* origine de la 1re case : encre à 4 texels du morceau d'avant */
+                        nouv[k] = (int)floorf(org + 0.5f);
+                        int nx[256]; cur = nouv[k] + gl_mot(gl, cg, ga, run[rr0].b, nx); pobj = -1;
+                    } else {
+                        nouv[k] = pobj >= 0 ? nouv[pobj] + (pc[k].x0 - pc[pobj].x0) : prem ? 0 : (int)ceilf(cur + 4.0f);
+                        if (nouv[k] + pc[k].x1 - pc[k].x0 > cur) cur = (float)(nouv[k] + pc[k].x1 - pc[k].x0);
+                        pobj = k;
+                    }
+                    prem = 0; if ((int)ceilf(cur) > bout) bout = (int)ceilf(cur);
+                }
+                /* l'encre va de 0 à bout : centrée si la ligne l'était, sinon le premier morceau garde sa place */
+                int X0 = pc[a].x0, X1 = fin, base = X0 - nouv[a];
+                const RState *s = pc[a].r >= 0 ? &list[gl[cg[run[pc[a].r].a]].i].st : &list[pc[a].j].st;
+                int milieu = (s->cx1 + s->cx2 + 1) / 2;
+                if (abs((X0 + X1) / 2 - milieu) <= 4) base = (X0 + X1) / 2 - bout / 2;
+                for (int k = a; k < b; k++) {
+                    if (pc[k].r < 0) { int d = base + nouv[k] - pc[k].x0; gl_bouge(&list[pc[k].j], d); continue; }
+                    int rr0 = pc[k].r, ga = run[rr0].a, nx[256]; gl_mot(gl, cg, ga, run[rr0].b, nx);
+                    for (int c = ga; c < run[rr0].b && c - ga < 256; c++) {
+                        int d = base + nouv[k] + nx[c - ga] - CX(c);
+                        for (int g = cg[c]; g < cg[c + 1]; g++) { gl_bouge(&list[gl[g].i], d); if (gl[g].i2 >= 0) gl_bouge(&list[gl[g].i2], d); }
+                    }
+                    run[rr0].mode = 0;   /* placé ici */
+                }
+                a = b;
+            }
+        }
+    }
     for (int r = 0; r < nr; r++) {
         if (!run[r].mode) continue;
         int a = run[r].a, b = run[r].b, x0 = run[r].x0, x1 = run[r].x1;
@@ -681,6 +784,7 @@ static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
             for (int g = cg[a + k]; g < cg[a + k + 1]; g++) { gl_bouge(&list[gl[g].i], d); if (gl[g].i2 >= 0) gl_bouge(&list[gl[g].i2], d); }
         }
     }
+    free(estgl);
 #undef CX
 #undef CY
 }
@@ -693,7 +797,7 @@ static void hd_prepass(Prim *list, int n) {
     }
     hd_pass++; hd_np = 0; hd_nb = 0;
     struct { int x, y, c; } anc[16]; int nanc = 0;   /* étiquettes ancres des colonnes du HUD (hd2d_colonnes) */
-    static Glyphe gl[1024]; int ngl = 0;   /* glyphes de la petite police à chasse fixe (hd2d_chasse) */
+    static Glyphe gl[GL_MAX]; int ngl = 0;   /* glyphes de la petite police à chasse fixe (hd2d_chasse) */
     for (int i = 0; i < n; i++) {
         Prim *p = &list[i]; p->hd = 0; p->nrep = 0; p->rpart = 0; p->tissu = 0;
         if (!p->textured || p->kind > 1) continue;
@@ -739,9 +843,9 @@ static void hd_prepass(Prim *list, int n) {
             for (int k = 0; e && k < e->n && p->nrep < REP_MAX; k++) {
                 const Hd2dRecette *R = &hd2d_recettes[e->rec[k]]; const u16 *im = hd2d_image(e->rec[k], HF);
                 if (!im) continue;
-                int q = p->nrep++; p->rep[q] = im; p->rbg[q] = e->bg[k]; p->ru0[q] = (short)(u0 + R->ox); p->rv0[q] = (short)(v0 + R->oy); p->rw[q] = R->w; p->rh[q] = R->h; p->rf = HF;
+                int q = p->nrep++; p->rep[q] = im; p->rbg[q] = e->bg[k]; p->ru0[q] = (short)(u0 + R->ox); p->rv0[q] = (short)(v0 + R->oy - e->dv); p->rw[q] = R->w; p->rh[q] = R->h; p->rf = HF;
                 if (e->bg[k]) p->rpart = 1;
-                if (k == 0 && e->n == 1 && ngl < 1024 && hd2d_chasse_encre(e->rec[0], 0, 0)) {
+                if (k == 0 && e->n == 1 && ngl < GL_MAX && hd2d_chasse_encre(e->rec[0], 0, 0)) {
                     if (p->kind == 1 && !p->flipx) { gl[ngl].i = i; gl[ngl].i2 = -1; gl[ngl].rec = e->rec[0]; gl[ngl].x = p->v[0].x; gl[ngl].y = p->v[0].y; ngl++; }
                     else if (p->kind == 0 && p->maxx - p->minx == 8 && p->maxy - p->miny == 12) {   /* quadrilatère : ses deux triangles */
                         int g = ngl - 1;

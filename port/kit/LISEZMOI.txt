@@ -48,7 +48,7 @@ TOUCHES
   F1 ou Échap (manette : L3+R3) : menu du portage (affichage, son, confort, versions, manettes), avec aperçu des options.
   F2 (manette : clic du stick droit) : graphismes d'origine / nouveaux.
   F3 : compteur d'images en haut à droite (images affichées par seconde, pire image en ms, images du jeu par seconde ;
-       aussi dans le menu F1, onglet AFFICHAGE).
+       aussi dans le menu F1, onglet ÉCRAN).
   F5 : sauvegarde rapide ; Maj+F5 ou F9 : la recharger.
   Alt+Entrée ou F11 : plein écran.   Tab (maintenu) : accéléré.
 
@@ -105,7 +105,7 @@ KEYS
     buttons, restore defaults); saved in cb2native.ini. Check your pad: cb2native.exe --test-manettes (in a console).
   F1 or Esc (pad: L3+R3): port menu, with option previews.  F2 (pad: right stick click): original / new graphics.
   F3: frame counter, top right (frames shown per second, worst frame in ms, game frames per second; also in menu F1,
-  AFFICHAGE tab).
+  ÉCRAN tab).
   F5: quick save; Shift+F5 or F9: quick load.  Alt+Enter or F11: fullscreen.  Tab (hold): fast forward.
 
 IN CASE OF TROUBLE

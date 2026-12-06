@@ -56,6 +56,12 @@ int remix_bit_on(int bit) {
     return (INV >> bit & 1) ? set : !set;
 }
 int remix_widescreen(void) { return remix && remix_bit_on(5); }
+/* WIDESCREEN 16:9 du Remix allumé : la matrice élargie (X x 0,75, mot 0x80059288 du mod options) est remise à chaque
+ * VBlank si le jeu l'a remise à l'identité. Le mod ne l'écrit qu'aux changements de scène passés par son crochet : la
+ * démo lancée depuis l'écran titre tournait avec l'identité (image 4:3 du jeu montrée étirée en 16:9). */
+void remix_wide_tick(void) {
+    if (remix_widescreen() && rd32(PATCH[2].a) == PATCH[2].on) wr32(PATCH[2].a, PATCH[2].off);
+}
 
 /* L'entrée REMIX du menu des modes (mod options du Remix : sous OPTIONS, Bas puis X) fait double emploi avec ce menu :
  * cachée par défaut. Son code (remix/options.py) revient en mémoire avec l'overlay MODE_SEL : à chaque VBlank, ses
@@ -94,12 +100,30 @@ static void remix_toggle(int bit) {
 
 void menu_init(int has_remix) { remix = has_remix; menu_tab = remix ? 0 : NREMIX; }
 
-int menu_ntabs(void) { return NREMIX + 6; }
-int menu_tab_manettes(void) { return NREMIX + 5; }   /* manettes branchées, touches (manettes.c) */
-int menu_tab_perso(void) { return NREMIX + 4; }   /* tenues et planches perso (custom.c) */
+/* Onglets du portage, rangés par thème (6 décembre 2026) : ÉCRAN (fenêtre, format, résolution, fluidité), GRAPHISMES
+ * (ce qui est redessiné ou ajouté, en x2 à x4), SON, JEU, PERSO, MANETTES. Chaque ligne est une option (O_*) ; les 20
+ * premières gardent le numéro de leur ancienne ligne de l'onglet AFFICHAGE : c'est la clé de l'aperçu « sans / avec »
+ * (apercu.c, apercu_maj). Les clés du .ini ne changent pas. */
+enum { O_FULL, O_ASPECT, O_SMOOTH, O_RES, O_SUBPIX, O_PERSP, O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_SNOW, O_LIGHT, O_INTERP,
+       O_SCALE, O_SPEED, O_LARGE, O_TISSUS, O_SOUSTITRES, O_FPS, O_APERCU,
+       O_AUTOQ, O_VOLUME, O_MUSIC, O_MENUCONT, O_SKIP, O_JAUGE, O_SAVE, O_LOAD, O_REMIXMENU,
+       O_REG_TITLE, O_REG_PANELS, O_REG_LOADMUS, O_REG_USMUS };
+enum { T_ECRAN = NREMIX, T_GRAPH, T_SON, T_JEU, T_PERSO, T_MANETTES, T_N };
+static const signed char ONGLET[4][12] = {
+    { O_FULL, O_SCALE, O_ASPECT, O_LARGE, O_RES, O_SMOOTH, O_INTERP, O_AUTOQ, O_FPS, O_SUBPIX, O_PERSP, -1 },
+    { O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_TISSUS, O_SNOW, O_LIGHT, O_SPEED, -1 },
+    { O_VOLUME, O_MUSIC, O_MENUCONT, O_REG_LOADMUS, O_REG_USMUS, O_SOUSTITRES, -1 },
+    { O_SKIP, O_JAUGE, O_APERCU, O_REG_TITLE, O_REG_PANELS, O_REMIXMENU, O_SAVE, O_LOAD, -1 } };
+
+int menu_ntabs(void) { return T_N; }
+int menu_tab_manettes(void) { return T_MANETTES; }   /* manettes branchées, touches (manettes.c) */
+int menu_tab_perso(void) { return T_PERSO; }         /* tenues et planches perso (custom.c) */
+int menu_tab_jeu(void) { return T_JEU; }
+int menu_tab_apercu(void) { return menu_tab == T_ECRAN || menu_tab == T_GRAPH; }   /* aperçu « sans / avec » (apercu.c) */
 const char *menu_tab_name(int t) {
     if (t < NREMIX) return TABS[t].name;
-    return t == NREMIX ? "AFFICHAGE" : t == NREMIX + 1 ? "SON" : t == NREMIX + 2 ? "CONFORT" : t == NREMIX + 4 ? "PERSO" : t == NREMIX + 5 ? "MANETTES" : "VERSIONS";
+    static const char *N[] = { "ÉCRAN", "GRAPHISMES", "SON", "JEU", "PERSO", "MANETTES" };
+    return t < T_N ? N[t - NREMIX] : "?";
 }
 static int tab_ok(int t) { return t >= NREMIX || remix; }
 
@@ -107,6 +131,65 @@ static const char *ASPECT[3] = { "auto (16:9 si l'option du Remix)", "4:3", "16:
 static const char *RES[4] = { "x1 (d'origine)", "x2", "x3", "x4" };
 static const char *APERCU[3] = { "image du parcours", "survol animé", "photo d'origine" };
 static const char *SCALE[4] = { "640 x 480", "960 x 720", "1280 x 960", "1600 x 1200" };
+
+/* la ligne existe-t-elle ici (disque, Remix) ? */
+static int opt_ok(int o) {
+    MenuLine r[8]; int nr = regions_menu_lines(r);   /* 0 (autre disque), 3 (européen) ou 4 (américain) */
+    switch (o) {
+    case O_MUSIC: return cb2_version != CB2_AUTRE;
+    case O_REMIXMENU: return remix;
+    case O_REG_TITLE: case O_REG_PANELS: case O_REG_LOADMUS: case O_REG_USMUS: return o - O_REG_TITLE < nr;
+    default: return 1;
+    }
+}
+/* options de l'onglet en cours, dans l'ordre des lignes */
+static int tab_opts(int *o) {
+    int n = 0;
+    if (menu_tab < T_ECRAN || menu_tab > T_JEU) return 0;
+    for (const signed char *p = ONGLET[menu_tab - T_ECRAN]; *p >= 0; p++) if (opt_ok(*p)) o[n++] = *p;
+    return n;
+}
+int menu_option(void) { int o[16], n = tab_opts(o); return menu_cursor < n ? o[menu_cursor] : -1; }
+
+static void opt_line(int o, MenuLine *l) {
+    const char *a = "", *v = "";
+    char buf[40];
+    switch (o) {
+    case O_FULL: a = "Plein écran"; v = cfg.fullscreen ? "oui" : "non"; break;
+    case O_SCALE: a = "Taille de la fenêtre"; v = SCALE[cfg.scale]; break;
+    case O_ASPECT: a = "Format de l'image"; v = ASPECT[cfg.aspect]; break;
+    case O_LARGE: a = "Écrans 2D en 16:9 (menus, résultats)"; v = large_on ? "recomposés" : "bandes noires"; break;
+    case O_RES: a = "Résolution interne"; v = RES[cfg.res]; break;
+    case O_SMOOTH: a = "Lissage de l'image"; v = cfg.smooth ? "doux" : "net (pixels)"; break;
+    case O_INTERP: a = "Images par seconde"; v = cfg.interp ? "fluides (interpolées)" : "d'origine (25 en course)"; break;
+    case O_AUTOQ: a = "Qualité automatique (si l'image saccade)"; v = cfg.autoq ? "oui" : "non"; break;
+    case O_FPS: a = "Compteur d'images (FPS)"; v = cfg.fps ? "affiché (F3)" : "caché (F3)"; break;
+    case O_SUBPIX: a = "Précision des sommets"; v = cfg.subpix ? "fine (sans tremblement)" : "d'origine (tremblement)"; break;
+    case O_PERSP: a = "Perspective des textures"; v = cfg.persp ? "corrigée" : "d'origine (gondole)"; break;
+    case O_HD2D: a = "Textes et logos redessinés"; v = cfg.hd2d ? "oui (vectoriels)" : "non (pixels)"; break;
+    case O_HDTEX: a = "Textures lissées"; v = cfg.hdtex ? "oui (essai)" : "non (d'origine)"; break;
+    case O_CIEL: a = "Fonds des courses (ciel, montagnes)"; v = ciel_cfg ? "réalistes" : "d'origine (pixels)"; break;
+    case O_ARBRES: a = "Arbres redessinés"; v = cfg.arbres ? "oui (sapins, haies)" : "non (pixels)"; break;
+    case O_TISSUS: a = "Tissus des costumes"; v = cfg.tissus ? "HD (mailles, fils)" : "aplats d'origine"; break;
+    case O_SNOW: a = "Neige du sol"; v = cfg.snow ? "poudreuse (grain)" : "texture d'origine"; break;
+    case O_LIGHT: a = "Éclairage réaliste"; v = cfg.light ? "oui (occlusion, brume)" : "non"; break;
+    case O_SPEED: a = "Poudre et flocons (sensation de vitesse)"; v = cfg.speed ? "oui" : "non"; break;
+    case O_VOLUME: a = "Volume"; snprintf(buf, sizeof buf, "%d %%", cfg.volume * 10); v = buf; break;
+    case O_MUSIC: a = "Musiques"; v = version_music_label(); break;
+    case O_MENUCONT: a = "Musique des menus continue"; v = cfg.menu_cont ? "oui (reprend où elle en était)" : "non (repart du début)"; break;
+    case O_SOUSTITRES: a = "Sous-titres du commentateur"; v = cfg.soustitres ? "oui (en anglais)" : "non"; break;
+    case O_SKIP: a = "Passer l'intro (au prochain lancement)"; v = cfg.skip_intro ? "oui" : "non"; break;
+    case O_JAUGE: a = "Jauge de charge des figures"; v = cfg.jauge ? "oui" : "non"; break;
+    case O_APERCU: a = "Aperçu des parcours (écrans COURSE, ROUND)"; v = APERCU[cfg.apercu]; break;
+    case O_REMIXMENU: a = "Entrée REMIX du menu du jeu"; v = cfg.remix_menu ? "visible" : "cachée (ce menu la remplace)"; break;
+    case O_SAVE: a = "Sauvegarde rapide (Entrée : maintenant)"; v = "F5"; break;
+    case O_LOAD: a = "La recharger (Entrée : maintenant)"; v = "Maj+F5, F9"; break;
+    default: {                                     /* contenus de l'autre version (regions.c) */
+        MenuLine r[8]; int nr = regions_menu_lines(r), i = o - O_REG_TITLE;
+        if (i >= 0 && i < nr) { *l = r[i]; return; }
+    } }
+    snprintf(l->label, sizeof l->label, "%s", a); snprintf(l->value, sizeof l->value, "%s", v);
+}
 
 int menu_lines(MenuLine *out) {
     int n = 0;
@@ -117,46 +200,47 @@ int menu_lines(MenuLine *out) {
             snprintf(out[n].value, sizeof out[n].value, "%s", remix_bit_on(b) ? "ON" : "OFF");
             n++;
         }
-    } else if (menu_tab == NREMIX) {
-        snprintf(out[n].label, 64, "Plein écran"); snprintf(out[n++].value, 40, "%s", cfg.fullscreen ? "oui" : "non");
-        snprintf(out[n].label, 64, "Format de l'image"); snprintf(out[n++].value, 40, "%s", ASPECT[cfg.aspect]);
-        snprintf(out[n].label, 64, "Lissage de l'image"); snprintf(out[n++].value, 40, "%s", cfg.smooth ? "doux" : "net (pixels)");
-        snprintf(out[n].label, 64, "Résolution interne"); snprintf(out[n++].value, 40, "%s", RES[cfg.res]);
-        snprintf(out[n].label, 64, "Précision des sommets"); snprintf(out[n++].value, 40, "%s", cfg.subpix ? "fine (sans tremblement)" : "d'origine (tremblement)");
-        snprintf(out[n].label, 64, "Perspective des textures"); snprintf(out[n++].value, 40, "%s", cfg.persp ? "corrigée" : "d'origine (gondole)");
-        snprintf(out[n].label, 64, "Textes redessinés (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.hd2d ? "oui (vectoriels)" : "non (pixels)");
-        snprintf(out[n].label, 64, "Textures (en x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.hdtex ? "lissées (essai)" : "d'origine (pixels)");
-        snprintf(out[n].label, 64, "Fonds des courses (x2 à x4)"); snprintf(out[n++].value, 40, "%s", ciel_cfg ? "réalistes" : "d'origine (pixels)");
-        snprintf(out[n].label, 64, "Arbres redessinés (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.arbres ? "oui (sapins, haies)" : "non (pixels)");
-        snprintf(out[n].label, 64, "Neige poudreuse (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.snow ? "oui" : "non (texture d'origine)");
-        snprintf(out[n].label, 64, "Éclairage réaliste (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.light ? "oui (occlusion, brume)" : "non");
-        snprintf(out[n].label, 64, "Images par seconde"); snprintf(out[n++].value, 40, "%s", cfg.interp ? "fluides (interpolées)" : "d'origine (25 en course)");
-        snprintf(out[n].label, 64, "Taille de la fenêtre"); snprintf(out[n++].value, 40, "%s", SCALE[cfg.scale]);
-        snprintf(out[n].label, 64, "Sensation de vitesse (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.speed ? "oui (neige au visage)" : "non");
-        snprintf(out[n].label, 64, "Écrans 2D en 16:9 (menus, résultats)"); snprintf(out[n++].value, 40, "%s", large_on ? "recomposés" : "bandes noires");
-        snprintf(out[n].label, 64, "Tissus HD des costumes (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.tissus ? "oui (mailles, fils visibles)" : "non (aplats d'origine)");
-        snprintf(out[n].label, 64, "Sous-titres du commentateur"); snprintf(out[n++].value, 40, "%s", cfg.soustitres ? "oui (en anglais)" : "non");
-        snprintf(out[n].label, 64, "Compteur d'images (FPS)"); snprintf(out[n++].value, 40, "%s", cfg.fps ? "affiché (F3)" : "caché (F3)");
-        snprintf(out[n].label, 64, "Aperçu des parcours (x2 à x4)"); snprintf(out[n++].value, 40, "%s", APERCU[cfg.apercu]);
-    } else if (menu_tab == NREMIX + 1) {
-        snprintf(out[n].label, 64, "Volume"); snprintf(out[n++].value, 40, "%d %%", cfg.volume * 10);
-        if (cb2_version != CB2_AUTRE) { snprintf(out[n].label, 64, "Musiques"); snprintf(out[n++].value, 40, "%s", version_music_label()); }
-    } else if (menu_tab == NREMIX + 3) {
-        n = regions_menu_lines(out);               /* écran titre, panneaux, musique de chargement (regions.c) */
-    } else if (menu_tab == NREMIX + 4) {
-        n = custom_menu_lines(out);                /* tenues et planches perso (custom.c) */
-    } else if (menu_tab == NREMIX + 5) {
-        n = manettes_menu_lines(out);              /* manettes branchées, touches (manettes.c) */
-    } else {
-        snprintf(out[n].label, 64, "Passer l'intro (au prochain lancement)"); snprintf(out[n++].value, 40, "%s", cfg.skip_intro ? "oui" : "non");
-        snprintf(out[n].label, 64, "Jauge de charge des figures"); snprintf(out[n++].value, 40, "%s", cfg.jauge ? "oui" : "non");
-        snprintf(out[n].label, 64, "Sauvegarde rapide (Entrée : maintenant)"); snprintf(out[n++].value, 40, "F5");
-        snprintf(out[n].label, 64, "La recharger (Entrée : maintenant)"); snprintf(out[n++].value, 40, "Maj+F5, F9");
-        if (remix) { snprintf(out[n].label, 64, "Entrée REMIX du menu du jeu"); snprintf(out[n++].value, 40, "%s", cfg.remix_menu ? "visible" : "cachée (ce menu la remplace)"); }
-        snprintf(out[n].label, 64, "Musique des menus continue"); snprintf(out[n++].value, 40, "%s", cfg.menu_cont ? "oui (reprend où elle en était)" : "non (repart du début)");
-        snprintf(out[n].label, 64, "Qualité automatique (si l'image saccade)"); snprintf(out[n++].value, 40, "%s", cfg.autoq ? "oui" : "non");
-    }
+    } else if (menu_tab == T_PERSO) n = custom_menu_lines(out);          /* tenues et planches perso (custom.c) */
+    else if (menu_tab == T_MANETTES) n = manettes_menu_lines(out);       /* manettes branchées, touches (manettes.c) */
+    else { int o[16], no = tab_opts(o); for (int i = 0; i < no; i++) opt_line(o[i], &out[n++]); }
     return n;
+}
+
+/* change l'option o (d : -1 Gauche, +1 Droite ou Entrée) ; 1 si l'image doit être refaite */
+static int opt_change(int o, int d, int k) {
+    switch (o) {
+    case O_FULL: cfg.fullscreen ^= 1; break;
+    case O_ASPECT: cfg.aspect = (cfg.aspect + 3 + d) % 3; break;
+    case O_SMOOTH: cfg.smooth ^= 1; break;
+    case O_RES: cfg.res = (cfg.res + 4 + d) % 4; break;
+    case O_SUBPIX: cfg.subpix ^= 1; break;
+    case O_PERSP: cfg.persp ^= 1; break;
+    case O_HD2D: cfg.hd2d ^= 1; break;
+    case O_HDTEX: cfg.hdtex ^= 1; break;
+    case O_CIEL: ciel_cfg ^= 1; break;
+    case O_ARBRES: cfg.arbres ^= 1; break;
+    case O_SNOW: cfg.snow ^= 1; break;
+    case O_LIGHT: cfg.light ^= 1; break;
+    case O_INTERP: cfg.interp ^= 1; break;
+    case O_SCALE: cfg.scale = (cfg.scale + 4 + d) % 4; break;
+    case O_SPEED: cfg.speed ^= 1; break;
+    case O_LARGE: large_on ^= 1; break;
+    case O_TISSUS: cfg.tissus ^= 1; break;
+    case O_SOUSTITRES: cfg.soustitres ^= 1; break;
+    case O_FPS: cfg.fps ^= 1; break;
+    case O_APERCU: cfg.apercu = (cfg.apercu + 3 + d) % 3; break;
+    case O_AUTOQ: cfg.autoq ^= 1; break;
+    case O_VOLUME: cfg.volume += d; if (cfg.volume < 0) cfg.volume = 0; if (cfg.volume > 10) cfg.volume = 10; return 0;
+    case O_MUSIC: cfg.music ^= 1; version_music_apply(); return 0;
+    case O_MENUCONT: cfg.menu_cont ^= 1; return 0;
+    case O_SKIP: cfg.skip_intro ^= 1; return 0;
+    case O_JAUGE: cfg.jauge ^= 1; return 0;
+    case O_REMIXMENU: cfg.remix_menu ^= 1; return 0;
+    case O_SAVE: case O_LOAD: if (k == MK_OK) { menu_action = o == O_SAVE ? 1 : 2; menu_open = 0; settings_save(); } return 0;
+    case O_REG_TITLE: case O_REG_PANELS: case O_REG_LOADMUS: case O_REG_USMUS: regions_menu_toggle(o - O_REG_TITLE); return 0;
+    default: return 0;
+    }
+    return 1;
 }
 
 int menu_input(int k) {           /* renvoie 1 si un réglage d'affichage a changé */
@@ -174,44 +258,9 @@ int menu_input(int k) {           /* renvoie 1 si un réglage d'affichage a chan
     case MK_LEFT: case MK_RIGHT: case MK_OK: {
         int d = k == MK_LEFT ? -1 : 1;
         if (menu_tab < NREMIX) { if (menu_cursor < TABS[menu_tab].n) remix_toggle(TABS[menu_tab].bits[menu_cursor]); }
-        else if (menu_tab == NREMIX) {
-            switch (menu_cursor) {
-            case 0: cfg.fullscreen ^= 1; break;
-            case 1: cfg.aspect = (cfg.aspect + 3 + d) % 3; break;
-            case 2: cfg.smooth ^= 1; break;
-            case 3: cfg.res = (cfg.res + 4 + d) % 4; break;
-            case 4: cfg.subpix ^= 1; break;
-            case 5: cfg.persp ^= 1; break;
-            case 6: cfg.hd2d ^= 1; break;
-            case 7: cfg.hdtex ^= 1; break;
-            case 8: ciel_cfg ^= 1; break;
-            case 9: cfg.arbres ^= 1; break;
-            case 10: cfg.snow ^= 1; break;
-            case 11: cfg.light ^= 1; break;
-            case 12: cfg.interp ^= 1; break;
-            case 13: cfg.scale = (cfg.scale + 4 + d) % 4; break;
-            case 14: cfg.speed ^= 1; break;
-            case 15: large_on ^= 1; break;
-            case 16: cfg.tissus ^= 1; break;
-            case 17: cfg.soustitres ^= 1; break;
-            case 18: cfg.fps ^= 1; break;
-            case 19: cfg.apercu = (cfg.apercu + 3 + d) % 3; break;
-            }
-            changed = 1;
-        } else if (menu_tab == NREMIX + 1) {
-            if (menu_cursor == 1) { cfg.music ^= 1; version_music_apply(); }
-            else { cfg.volume += d; if (cfg.volume < 0) cfg.volume = 0; if (cfg.volume > 10) cfg.volume = 10; }
-        } else if (menu_tab == NREMIX + 3) regions_menu_toggle(menu_cursor);
-        else if (menu_tab == NREMIX + 4) custom_menu_input(menu_cursor, d);
-        else if (menu_tab == NREMIX + 5) manettes_menu_input(menu_cursor, k);
-        else switch (menu_cursor + (!remix && menu_cursor >= 4)) {   /* sans Remix, la ligne REMIX (4) n'existe pas */
-            case 0: cfg.skip_intro ^= 1; break;
-            case 1: cfg.jauge ^= 1; break;
-            case 2: case 3: if (k == MK_OK) { menu_action = menu_cursor - 1; menu_open = 0; settings_save(); } break;
-            case 4: cfg.remix_menu ^= 1; break;
-            case 5: cfg.menu_cont ^= 1; break;
-            case 6: cfg.autoq ^= 1; changed = 1; break;
-        }
+        else if (menu_tab == T_PERSO) custom_menu_input(menu_cursor, d);
+        else if (menu_tab == T_MANETTES) manettes_menu_input(menu_cursor, k);
+        else { int o = menu_option(); if (o >= 0) changed = opt_change(o, d, k); }
         break;
     }
     }

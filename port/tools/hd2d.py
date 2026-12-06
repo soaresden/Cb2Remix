@@ -42,7 +42,8 @@ SEUILS = {('petite', 'L'): 0.40, ('petite', '7'): 0.40,
           ('bust', 'Bust A'): 0.40, ('bust', 'Trick!!'): 0.30, ('coolcourse', 'Cool'): 0.38, ('fin', 'FINISH'): 0.40, ('demo', 'DEMO PLAY'): 0.38,
           ('petite', 'sec'): 0.40, (None, 'mph'): 0.40,
           ('bandeau16', 'PRESS START'): 0.40, ('bandeau16', 'ALL'): 0.38,   # PRESS START d'origine (0,45 de justesse) restait en pixels
-          ('chargement/fleche', '↑+/↓+'): 0.40, ('note', 'BOO!'): 0.42, ('resultat', 'YOU LOSE'): 0.42}
+          ('chargement/fleche', '↑+/↓+'): 0.40, ('note', 'BOO!'): 0.42, ('resultat', 'YOU LOSE'): 0.42,
+          ('boutons', 'SELECT'): 0.40}
 VERSION_MESURE = 3                              # à monter quand fit() change (invalide le cache)
 
 # Familles d'écriture : nom -> polices permises (plusieurs quand le jeu mélange deux dessins dans une même planche :
@@ -305,15 +306,23 @@ CATALOGUE += [
     # READY chromé (dégradé bleu-blanc, contour sombre) : fond = les texels sombres ; contour imposé
     dict(text='READY', font=['kaushan', 'caveat', 'marker', 'knewave'], pieces=READY, zone=(0, 0, 128, 32), fond=lambda c: c.max(-1) < 12,
          force=dict(orad=1.0, sdx=1, sdy=1, shadow=(3, 5, 6)), fam='ready'),
-    # boutons gris à texte coloré (RETRY bleu, EXIT rouge, SELECT violet) : le texte = les texels saturés
-    dict(text='RETRY', font='archivo', r=(320, 256, 0, 848, 462, 196, 232, 56, 24), zone=(4, 4, 48, 16), texte='sat', tol=5, fam='boutons'),
-    dict(text='EXIT', font='archivo', r=(384, 256, 0, 880, 462, 64, 188, 56, 24), zone=(4, 4, 48, 16), texte='sat', tol=5, fam='boutons'),
-    dict(text='SELECT', font='archivo', r=(448, 256, 0, 864, 462, 104, 224, 56, 24), zone=(0, 2, 56, 20), texte='sat', tol=5, fam='boutons'),
+    # boutons gris à texte coloré (RETRY bleu, EXIT rouge, SELECT violet, GHOST UPDATE vert) : le texte = les texels saturés,
+    # tout entier du remplissage (plein : sans cela, les reflets clairs tramés dans les lettres étaient pris pour le texte et
+    # l'ajustement tombait à 0,11) ; la plaque grise reste celle du jeu
+    dict(text='RETRY', font='archivo', r=(320, 256, 0, 848, 462, 196, 232, 56, 24), zone=(4, 4, 48, 16), texte='sat', tol=5, plein=True, fam='boutons'),
+    dict(text='EXIT', font='archivo', r=(384, 256, 0, 880, 462, 64, 188, 56, 24), zone=(4, 4, 48, 16), texte='sat', tol=5, plein=True, fam='boutons'),
+    dict(text='SELECT', font='archivo', r=(448, 256, 0, 864, 462, 104, 224, 56, 24), zone=(1, 5, 54, 14), texte='sat', tol=5, plein=True, fam='boutons'),   # zone serrée : le reflet du haut de la plaque reste
     # les mêmes, grisés (bouton non sélectionné) : le fond = les couleurs du bord de la zone, tout l'opaque est du texte
     dict(text='RETRY', font='archivo', r=(320, 256, 0, 848, 462, 196, 232, 56, 24), zone=(4, 4, 48, 16), fond=None, tol=2, plein=True, gris=True, fam='boutons/gris'),
     dict(text='EXIT', font='archivo', r=(384, 256, 0, 880, 462, 64, 188, 56, 24), zone=(4, 4, 48, 16), fond=None, tol=2, plein=True, gris=True, fam='boutons/gris'),
     dict(text='SELECT', font='archivo', r=(448, 256, 0, 864, 462, 104, 224, 56, 24), zone=(0, 2, 56, 20), fond=None, tol=2, plein=True, gris=True, fam='boutons/gris'),
 ]
+# GHOST UPDATE (fin d'une course de Free Style) : jamais dessiné dans les vidages, mais sa plaque est dans la mémoire
+# vidéo de tous les menus de fin (page 384,256, case 64,212, sous EXIT ; palette 896,462 : texte vert) ; empreinte prise
+# dans la mémoire vidéo (vram) ; taille de l'élément inconnue : 56 x 44 (jusqu'au bas de la page) et 56 x 40
+for _h in (44, 40):
+    CATALOGUE += [dict(text=t, font='archivo', r=(384, 256, 0, 896, 462, 64, 212, 56, _h), zone=z, texte='sat', tol=5, plein=True, vram=True, fam='boutons')
+                  for t, z in (('GHOST', (2, 5, 52, 13)), ('UPDATE', (2, 20, 52, 13)))]
 # fiche du parcours : étiquettes peintes dans les taches vertes (fond vert texturé : 0x200 et ses variantes) ; nom du rider
 VERTS = [0x200, 0x1c0, 0x1e0, 0x1a2, 0x120]
 T1 = (384, 0, 0, 768, 468, 0, 0, 105, 71); T2 = (384, 0, 0, 800, 468, 0, 70, 105, 81); T3 = (384, 0, 0, 816, 468, 0, 150, 105, 35)
@@ -1162,8 +1171,8 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
             x0, y0, x1, y1 = max(0, ox), max(0, oy), min(r[7], ox + zw), min(r[8], oy + zh)
             if x1 <= x0 or y1 <= y0: continue
             hp = fnv(tp[y0:y1, x0:x1])
-            if (hp, zw, zh) in seen: continue
-            seen.add((hp, zw, zh))
+            if (hp, zw, zh, r[7], r[8]) in seen: continue      # (taille de l'élément porteur comprise : GHOST UPDATE 56 x 44 et 56 x 40)
+            seen.add((hp, zw, zh, r[7], r[8]))
             out.append(dict(R, text=R['text'], font=R['font'], w=zw, h=zh, sum=hp, fam=ent.get('fam'), cx=r[3], cy=r[4], calque=False, ew=r[7], eh=r[8], ox=ox, oy=oy))
     return out
 
@@ -1258,6 +1267,34 @@ def _fleche(t):
                 stp_f=False, stp_s=False, sdx=0, sdy=0, orad=1.0, wg=0, calque=False)
 
 
+def _fleche_menu(t, gauche):
+    """flèche bleue 16 x 16 du menu de fin (à gauche et à droite du bouton choisi) : triangle à bord noir, dégradé du
+    blanc (pointe) au bleu (base) en bandes verticales : un calque par bande, couleur lue dans les texels de la colonne.
+    gauche : pointe à gauche (flèche à droite du bouton) ; sinon dessinée en miroir"""
+    c = rgb(t); op = t != 0; H = 16
+    X = (lambda x: x) if gauche else (lambda x: 16 - x)
+    def tri(x0, yt, yb): return [(X(x0), 8.5, 1), (X(15.0), yt, 1), (X(15.0), yb, 1)]
+    def bords(x, i):                                    # haut et bas du triangle intérieur en x
+        k = (x - 1.7) / (15.0 - 1.7); return 8.5 - k * (8.5 - 1.9), 8.5 + k * (15.1 - 8.5)
+    calques = [([tri(0.0, 0.9, 16.1)], [BORD] * H)]
+    cols = []
+    for x in range(1, 15):
+        xx = x if gauche else 15 - x
+        m = op[:, xx] & (c[:, xx].max(-1) > 6)
+        cols.append(tuple(int(v) for v in np.median(c[m, xx], 0)) if m.any() else None)
+    bandes = []                                          # colonnes voisines de même couleur
+    for x, col in enumerate(cols, 1):
+        if col is None: continue
+        if bandes and bandes[-1][2] == col and bandes[-1][1] == x: bandes[-1][1] = x + 1
+        else: bandes.append([x, x + 1, col])
+    if bandes: bandes[0][0] = 1.7; bandes[-1][1] = 15.0
+    for xa, xb, col in bandes:
+        ta, ba = bords(max(xa, 1.7), 0); tb, bb = bords(xb, 0)
+        P = [(X(max(xa, 1.7)), ta, 1), (X(xb), tb, 1), (X(xb), bb, 1), (X(max(xa, 1.7)), ba, 1)]
+        calques.append(([P], [col] * H))
+    return calques
+
+
 def formes(dumps, fonts):
     out = []; vus = set()
     for els, vr in dumps:                                           # grand START du Remix, flèche des places
@@ -1270,6 +1307,10 @@ def formes(dumps, fonts):
                 cc = rgb(t)[t != 0]                                     # (le PRESS START rose d'origine est aussi dense : gris seulement)
                 if (t != 0).mean() >= 0.6 and (cc.max(-1) - cc.min(-1)).mean() < 2 and (fnv(t), 80, 16) not in vus:
                     vus.add((fnv(t), 80, 16)); out += _calques('START (Remix, grand)', [(fnv(t), 0)], 80, 16, _grand_start(fonts, t)); print('START grand (Remix) %08x' % fnv(t))
+            elif (w, h, e['px'], e['py']) == (16, 16, 448, 256) and (e['cx'], e['cy'], u0, v0) in ((992, 462, 192, 80), (976, 462, 240, 64)):
+                t = decode(vr, r)
+                if (fnv(t), 16, 16) not in vus:
+                    vus.add((fnv(t), 16, 16)); out += _calques('flèche du menu de fin', [(fnv(t), 0)], 16, 16, _fleche_menu(t, u0 == 192)); print('flèche du menu    %08x' % fnv(t))
             elif (w, h, e['cx'], e['cy'], u0, v0) == (16, 16, 832, 461, 200, 120):
                 t = decode(vr, r)
                 if (fnv(t), 16, 16) not in vus: vus.add((fnv(t), 16, 16)); out.append(_fleche(t)); print('flèche            %08x' % fnv(t))
@@ -1297,6 +1338,63 @@ def formes(dumps, fonts):
             print('Croix 16 (Remix)  %08x' % fnv(t))
     return out
 
+
+# ---------------------------------------------------------------- plaques métallisées des boutons du menu de fin
+# RETRY / EXIT / SELECT / GHOST UPDATE : la plaque grise du jeu est tramée (reflet du haut en points alternés) et faisait
+# sale agrandie. Recette entière (empreinte de tout l'élément, prioritaire sur les recettes du texte seul) : bord sombre
+# (couleur des colonnes du bord, ligne par ligne), corps en dégradé lisse (moyenne des texels gris de chaque ligne, loin
+# des lettres : le tramage du jeu devient sa teinte moyenne), puis les lettres déjà ajustées (recettes partielles de la
+# famille boutons, décalées à leur place). Mêmes couleurs que le jeu, rien d'inventé.
+def plaques(recs, dumps):
+    from scipy import ndimage as nd
+    part = [R for R in recs if (R.get('fam') or '').startswith('boutons') and (R.get('ew', R['w']), R.get('eh', R['h'])) != (R['w'], R['h']) or R.get('ox') or R.get('oy')]
+    part = [R for R in part if (R.get('fam') or '').startswith('boutons')]
+    ents = [e for e in CATALOGUE if isinstance(e, dict) and (e.get('fam') or '').startswith('boutons') and 'r' in e]
+    out = []; vus = set()
+    for els, vr in dumps:
+        for e in ents:
+            r = tuple(e['r'])
+            if not e.get('vram') and not present(els, r, None): continue
+            t = decode(vr, r); W, H = r[7], r[8]; h = fnv(t)
+            if (h, W, H) in vus: continue
+            txt = [R for R in part if R['ew'] == W and R['eh'] == H and R['cx'] == r[3] and R['cy'] == r[4]
+                   and R['sum'] == fnv(t[max(0, R['oy']):R['oy'] + R['h'], max(0, R['ox']):R['ox'] + R['w']])]
+            if not txt: continue
+            vus.add((h, W, H))
+            Hp = 40 if H > 24 else H                            # GHOST UPDATE : plaque de 40 lignes (56 x 44 : 4 lignes de plus, unies)
+            c = rgb(t).astype(float); sat = c.max(-1) - c.min(-1)
+            lettres = np.zeros(t.shape, bool)
+            for R in txt:
+                z = np.zeros(t.shape, bool); z[R['oy']:R['oy'] + R['h'], R['ox']:R['ox'] + R['w']] = True
+                lettres |= z & (sat > 5 if not R['fam'].endswith('gris') else True)
+            if any(R['fam'].endswith('gris') for R in txt):     # bouton grisé : les lettres = ce qui s'écarte du dégradé de la ligne
+                for R in txt:
+                    for j in range(R['oy'], R['oy'] + R['h']):
+                        ref = np.concatenate([c[j, 1:R['ox'] + 1], c[j, R['ox'] + R['w']:W - 1]]) if R['ox'] > 0 else c[j, 1:2]
+                        m = np.median(ref, 0) if len(ref) else c[j, 1]
+                        lettres[j, R['ox']:R['ox'] + R['w']] = np.abs(c[j, R['ox']:R['ox'] + R['w']] - m).max(-1) > 2
+            loin = ~nd.binary_dilation(lettres, iterations=1)
+            bord = [tuple(int(v) for v in c[j, 0]) for j in range(Hp)]
+            bord[0] = tuple(int(round(v)) for v in np.median(c[0, :W], 0)); bord[Hp - 1] = tuple(int(round(v)) for v in np.median(c[Hp - 1, :W], 0))
+            corps = []
+            for j in range(Hp):
+                m = loin[j].copy(); m[:2] = False; m[W - 2:] = False; m &= (t[j] != 0)
+                corps.append(tuple(int(round(v)) for v in c[j][m].mean(0)) if m.sum() >= 6 else None)
+            corps[0] = bord[0]; corps[Hp - 1] = bord[Hp - 1]
+            calques = [([[(0, 0, 1), (W, 0, 1), (W, Hp, 1), (0, Hp, 1)]], bord + [bord[-1]] * (H - Hp)),
+                       ([[(1, 1, 1), (W - 1, 1, 1), (W - 1, Hp - 1, 1), (1, Hp - 1, 1)]], fill_rows(corps, Hp) + [bord[-1]] * (H - Hp))]
+            if H > Hp:
+                bas = [tuple(int(round(v)) for v in np.median(c[j], 0)) for j in range(Hp, H)]
+                calques.append(([[(0, Hp, 1), (W, Hp, 1), (W, H, 1), (0, H, 1)]], [bas[0]] * Hp + bas))
+            for k, (C, rows) in enumerate(calques):
+                out.append(dict(text='plaque ' + txt[0]['text'], font='forme', w=W, h=H, sum=h, fam=None, contours=C, rows=rows, shadow=(0, 0, 0),
+                                stp_f=False, stp_s=False, sdx=0, sdy=0, orad=0, wg=0, calque=k > 0))
+            for R in txt:                                        # lettres : recette du texte, décalée dans la plaque
+                rows = [R['rows'][0]] * R['oy'] + list(R['rows']) + [R['rows'][-1]] * (H - R['oy'] - R['h'])
+                cs = [[(x + R['ox'], y + R['oy'], on) for x, y, on in C] for C in R['contours']]
+                out.append(dict(R, w=W, h=H, sum=h, contours=cs, rows=rows[:H], calque=True, ew=W, eh=H, ox=0, oy=0, fam=None, font='forme', text='plaque ' + R['text']))
+            print('plaque %-12s %08x %dx%d  %s' % ('/'.join(R['text'] for R in txt), h, W, H, ' '.join(R['fam'] for R in txt)))
+    return out
 
 def charge_polices(): return {k: Font(v if os.path.isabs(v) else os.path.join(POL, v)) for k, v in FONTS.items()}
 
@@ -1350,6 +1448,12 @@ def main():
     if cache.get('_dirty'): pickle.dump(cache, open(cache_path(), 'wb'))
     harmonise(recs, fonts, rapport)
     recs += formes(dumps, fonts)
+    recs += plaques(recs, dumps)
+    # une case dessinée par le Remix (bouton START, Croix) n'est pas un glyphe : sur un disque Remix, la planche de
+    # référence de la petite police a ces cases redessinées, et auto_glyphes prenait le bout gauche du START pour « { »
+    # (même empreinte, recette trouvée avant celles du bouton : un « ( » fin dessiné à sa place)
+    fk = set((R['sum'], R['w'], R['h']) for R in recs if R.get('font') == 'forme')
+    recs = [R for R in recs if R.get('font') == 'forme' or (R['sum'], R['w'], R['h']) not in fk]
     print(NL + 'Familles (paramètres unifiés) :'); print(NL.join(rapport))
     sortie = os.path.join(ICI, '..', 'src', 'hd2d_recettes.c')
     anciens = []
@@ -1377,7 +1481,10 @@ def lire_c(path, nouveaux, remplace):
         out.append(dict(sum=sm, w=w, h=h, ncont=int(m.group(5)), reste=m.group(6), com=com, p=arr[('p', i)], n=arr[('n', i)], r=arr[('r', i)]))
     cols = re.findall(r'    \{ 0x([0-9a-f]{8})u, (.*?) \},   /\* (.*) \*/', src.split('hd2d_colonnes[] = {')[1]) if 'hd2d_colonnes[] = {' in src else []
     print(len(out), 'anciennes recettes gardées (fusion)')
-    return dict(recs=out, cols=cols)
+    # glyphes à chasse fixe : sans eux, une fusion d'une seule famille (HD2D_SEULEMENT=boutons) vidait la liste et la petite
+    # police n'était plus recomposée (« C o n t i n u e » du menu de pause)
+    ch = [int(v, 16) for v in re.findall(r'0x([0-9a-f]{8})u', src.split('hd2d_chasse[] = {')[1].split('};')[0])] if 'hd2d_chasse[] = {' in src else []
+    return dict(recs=out, cols=cols, chasse=ch)
 
 
 def write_c(recs, path, anciens=None):
@@ -1423,7 +1530,7 @@ def write_c(recs, path, anciens=None):
     L += cols or ['    { 0, 0, 0, 0, 0, 0, 0, 0, 0 },']
     L.append('};')
     L.append('const int hd2d_ncolonnes = %d;' % len(cols))
-    ch = sorted(set(R['sum'] for R in recs if R.get('fam') == 'petite' and R['w'] == 8 and R['h'] == 12 and len(R['text']) == 1 and not R.get('calque')))
+    ch = sorted(set(R['sum'] for R in recs if R.get('fam') == 'petite' and R['w'] == 8 and R['h'] == 12 and len(R['text']) == 1 and not R.get('calque')) | set((anciens or {}).get('chasse', [])))
     L.append('')
     L.append('/* Glyphes de la petite police (cases 8 x 12, chasse fixe du jeu) recomposés à l\'affichage avec un espacement régulier (gpu.c). */')
     L.append('const unsigned hd2d_chasse[] = {')

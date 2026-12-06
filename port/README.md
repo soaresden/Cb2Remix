@@ -128,7 +128,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   rafraîchissement 5,4), sans retenir le fil principal. Mêmes scènes, mêmes effets : x3 49 / 66 / 117 images/s,
   x2 69 / 76 / 123. Le dessin logiciel x4
   (1 200 primitives, 1,3 million de pixels) reste le mur sur ce processeur chargé, d'où la **qualité automatique**
-  (onglet CONFORT, clé `qualite_auto`, activée par défaut) : quand les images les plus lentes (95e centile de chaque
+  (onglet ÉCRAN, clé `qualite_auto`, activée par défaut) : quand les images les plus lentes (95e centile de chaque
   seconde, pas la moyenne : une image sur deux trop lente fait une saccade qu'une moyenne cachait) dépassent le budget
   (16,7 ms par image affichée en mode fluide, émulation ou dessin par le fil de rendu ; 90 % d'un VBlank sinon) pendant
   2 s, un cran de moins dans l'ordre éclairage, rendu x4 → x3, sensation de vitesse, images intermédiaires, neige en
@@ -164,16 +164,19 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   un bandeau indique le mode pendant 2 secondes ;
 - **menu intégré** (F1 ou Échap ; L3+R3 à la manette) : les interrupteurs de l'écran REMIX (onglets COMP FREE AIR PIPE
   PARK GAME, lus et écrits en direct dans la mémoire du jeu : 16:9 et chocs tout de suite, les autres à la scène
-  suivante), l'affichage (plein écran, format auto/4:3/16:9 — auto suit l'option 16:9 du Remix —, lissage, résolution
-  interne, taille de fenêtre, fonds des courses réalistes ou d'origine, neige poudreuse, éclairage réaliste, sensation de vitesse ; chaque
-  ligne montre un aperçu « sans / avec » : l'image en cours du jeu redessinée hors écran avec l'option coupée puis mise,
-  en détail agrandi pour les textures, les sommets ou la neige), le volume,
-  l'onglet CONFORT (passer l'intro, jauge de charge des figures, sauvegarde rapide, musique des menus continue, qualité
-  automatique) et l'onglet VERSIONS (contenus de
-  l'autre version, plus bas). Réglages gardés dans `cb2native.ini`. La fenêtre prend le format de
+  suivante), puis les onglets du portage, rangés par thème (6 décembre 2026) : ÉCRAN (plein écran, taille de la
+  fenêtre, format auto/4:3/16:9 — auto suit l'option 16:9 du Remix —, écrans 2D en 16:9, résolution interne, lissage,
+  images fluides, qualité automatique, compteur d'images, précision des sommets, perspective des textures),
+  GRAPHISMES (textes et logos redessinés, textures lissées, fonds des courses, arbres, tissus des costumes, neige du
+  sol, éclairage réaliste, poudre et flocons ; tous visibles en x2 à x4) — dans ces deux onglets, chaque ligne montre
+  un aperçu « sans / avec » : l'image en cours du jeu redessinée hors écran avec l'option coupée puis mise, en détail
+  agrandi pour les textures, les sommets ou la neige —, SON (volume, musiques, musique des menus continue, musique de
+  chargement, sous-titres du commentateur), JEU (passer l'intro, jauge de charge des figures, aperçu des parcours,
+  écran titre et panneaux de l'autre version, entrée REMIX du menu du jeu, sauvegarde rapide), PERSO et MANETTES ; la
+  barre des onglets défile (◀ ▶) si elle ne tient pas. Les contenus de l'autre version sont décrits plus bas (l'autre version, plus bas). Réglages gardés dans `cb2native.ini`. La fenêtre prend le format de
   l'image (16:9 : même hauteur, plus large) ; en 16:9, les courses (3D calculée en 16:9 par le jeu) prennent toute la
   largeur, et les **écrans 2D sont recomposés à la largeur de l'écran** (`src/large.c` ; case « Écrans 2D en 16:9 »
-  de l'onglet AFFICHAGE, `ecrans_2d_16_9=` dans l'ini, `--no-large` ; pas en graphismes d'origine, F2) : la dernière
+  de l'onglet ÉCRAN, `ecrans_2d_16_9=` dans l'ini, `--no-large` ; pas en graphismes d'origine, F2) : la dernière
   image du jeu est reprise sous forme de primitives et redessinée plus large, le fond est prolongé (un mur en carreaux
   est répété dans sa grille, un aplat ou un dégradé sans texture est étendu, une image — sol de neige, porte, photo de
   l'écran titre américain — est continuée d'après ses bords : couleur et grain de chaque ligne, lissés entre lignes
@@ -184,7 +187,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   Les vidéos et les images 24 bits posées telles quelles (écrans « Now Loading ») restent en 4:3 avec
   des bandes noires. Le jeu ne voit rien de tout cela et rien du jeu n'est stocké : le contenu vient de la mémoire
   vidéo du joueur au moment de l'image ;
-- **sous-titres du commentateur** (onglet AFFICHAGE, désactivés par défaut ; `sous_titres_commentateur=1` dans l'ini,
+- **sous-titres du commentateur** (onglet SON, désactivés par défaut ; `sous_titres_commentateur=1` dans l'ini,
   `--sous-titres` en test ; `src/soustitres.c`) : quand une voix part sur la voix 17 du SPU (celle du commentateur,
   `cmdq_add_bank1(0x20000, n)` et la file `sndq_add`), sa phrase s'affiche 2,5 s en bas de l'image, sur un fond
   semi-transparent, dans la police libre du HUD (Changa One, OFL, intégrée à l'exe par `#embed`), à la taille de la
@@ -240,7 +243,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   des rapports construits à la main (USB et Bluetooth, DualSense et DS4), la correspondance, la reconfiguration et
   l'aller-retour dans l'ini, puis liste les manettes branchées et montre pendant 10 s les touches appuyées ;
 - **sauvegarde rapide** (F5 ; la recharger : Maj+F5 ou F9 ; manette : stick droit enfoncé + LB / + RB ; ou l'onglet
-  CONFORT du menu) : l'état complet de la machine émulée (processeur, GTE, RAM, scratchpad, interruptions, DMA,
+  JEU du menu) : l'état complet de la machine émulée (processeur, GTE, RAM, scratchpad, interruptions, DMA,
   timers, mémoire vidéo et GPU, SPU et sa mémoire, lecteur CD avec l'audio XA en cours, MDEC, échange avec la manette)
   dans `cb2native_rapide.etat` à côté de l'exe (une place, 4 Mo ; `src/etat.c`). Chaque module décrit son état par une
   fonction `X_state(io)` qui sert à l'écriture comme à la lecture. Le fichier est écrit en entier puis renommé (jamais à
@@ -262,7 +265,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   traduit comme avec `--exec blocs` ; prendre un état ne change pas la partie (même `--hash` que sans, sauf quand les
   fonctions lisibles ont été mises de côté : écrans des menus seulement ; vérifié en course au Free Style, Half-pipe,
   Board Park, Big Air Contest et Big Air Master, 6 décembre 2026) ;
-- **jauge de charge des figures** (onglet CONFORT, coupée par défaut, clé `jauge_figures`) : pendant l'élan d'un saut
+- **jauge de charge des figures** (onglet JEU, coupée par défaut, clé `jauge_figures`) : pendant l'élan d'un saut
   (rider accroupi, saut tenu), une petite croix en bas à gauche de l'image montre la rotation demandée : haut / bas =
   avant / arrière, droite / gauche = de côté ; graduation tous les 10 (un tour), branche pleine à 50 ; le centre est
   jaune pendant l'élan, la jauge reste 0,4 s après le départ du saut. Lue dans le bloc du rider du joueur (mêmes champs
@@ -273,14 +276,14 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   mêmes 32 premiers octets) ; riders de TM (Big Air Master) en 0x8009DD60. Vérifié au Big Air, au Board Park, au Big Air
   Contest et au Big Air Master (`--trace-jauge`). Dessinée par l'exe, rien n'est écrit dans le jeu ; pas
   au Half Pipe (le jeu n'y a pas cette charge) ;
-- **passer l'intro** (onglet CONFORT, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
+- **passer l'intro** (onglet JEU, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
   l'écran titre, sans l'écran d'avertissement (carte mémoire, copie), la présentation (« presents », logo UEP) ni le
   film d'ouverture. Les trois appels (INIT 0x8005AF54 et 0x8005BA0C, MODE_SEL 0x800687B0 film 0) sont reconnus quand le
   processeur entre dans la fonction (adresse de retour et mot `jal` de l'appelant, propre à l'overlay chargé) et
   rendent la main tout de suite ; la mémoire du jeu n'est pas retouchée et le reste du démarrage est le même (lecture de
   la carte mémoire, table des fichiers, réglages). Les fichiers que le jeu lit d'habitude pendant l'intro (environ
   6 s au rythme du lecteur) se lisent en accéléré (comme Tab) jusqu'à l'écran titre : 3 s environ après le lancement ;
-- **musique des menus continue** (onglet CONFORT, activée par défaut, clé `musique_menus_continue`) : le jeu relance
+- **musique des menus continue** (onglet SON, activée par défaut, clé `musique_menus_continue`) : le jeu relance
   la musique d'un menu depuis le début à chaque changement d'écran (piste 2 au menu des modes, piste 3 sur les écrans
   du rider, de la tenue, de la planche et du parcours ; à chaque retour d'une course, après chaque écoute à la radio).
   Quand il redemande Play depuis le début d'une de ces deux pistes, le lecteur reprend là où elle en serait si elle
@@ -321,7 +324,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   fenêtre, rendu, réglage automatique), redite toutes les 10 s, puis « repart après » ; il vide aussi le journal chaque
   seconde (rien de perdu si le jeu est fermé de force). `journal=0` dans
   `cb2native.ini` le coupe ; en test, `--journal fichier` ;
-- **compteur d'images** (F3, ou « Compteur d'images (FPS) » dans l'onglet AFFICHAGE, coupé par défaut, clé
+- **compteur d'images** (F3, ou « Compteur d'images (FPS) » dans l'onglet ÉCRAN, coupé par défaut, clé
   `compteur_fps`) : en haut à droite de l'image, en texte de la fenêtre (net à toutes les tailles), les images
   affichées par seconde (sur 0,5 s), la pire image de la dernière seconde (ms) et les images du jeu par seconde (25 ou
   50 en PAL : une lenteur du jeu ou du rendu) ; vert à 59 et plus, jaune, orange sous 55, rouge sous 40. Avec
@@ -332,8 +335,8 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   surveillance à part. Test en fenêtre : `--fenetre-test N:dossier:pas` (boutons de `--press` / `--hasard`, image
   affichée enregistrée toutes les « pas » images avec une ligne dans `dossier/info.txt`, sortie à l'image N) ; avec
   `--fenetre-menu F:ms:touches`, le menu F1 joué au clavier à partir de l'image F, une touche toutes les ms
-  millisecondes (F ouvrir sur AFFICHAGE, U D L R, O choisir, B fermer, Q E onglets, P plein écran, . attendre).
-  Gel corrigé le 6 décembre 2026 : l'aperçu « sans / avec » de l'onglet AFFICHAGE était calculé par le fil de
+  millisecondes (F ouvrir sur ÉCRAN, U D L R, O choisir, B fermer, Q E onglets, P plein écran, . attendre).
+  Gel corrigé le 6 décembre 2026 : l'aperçu « sans / avec » de l'onglet AFFICHAGE (aujourd'hui ÉCRAN et GRAPHISMES) était calculé par le fil de
   présentation pendant que le fil principal redessinait l'image sous le menu ; les deux lançaient en même temps un
   travail sur l'équipe de cœurs de `gpu.c` (`run_job`, événements à réarmement automatique) et s'attendaient pour
   toujours, au premier changement de ligne. L'aperçu est maintenant calculé par le fil principal (`present`, le
@@ -393,7 +396,7 @@ d'avoir de la musique en jouant sur un `.iso`.
   (0,96 à 0,97), boucle de la piste 3 (plus courte) relancée par le jeu à la fin de la musique américaine, changement
   à la volée retrouvé à la bonne position. À confirmer à l'oreille.
 
-**Contenus de l'autre version** (onglet VERSIONS du menu, tout coupé par défaut ; code : `src/regions.c`, enquête :
+**Contenus de l'autre version** (onglets JEU et SON du menu, tout coupé par défaut ; code : `src/regions.c`, enquête :
 `docs/pal_vs_usa.md`) : avec l'autre disque trouvé comme pour les musiques (même chemin, même recherche), trois
 lignes au choix, « d'origine » ou « de la version US / PAL » :
 

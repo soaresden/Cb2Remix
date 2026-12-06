@@ -7,21 +7,25 @@ typedef struct { int fullscreen, aspect, smooth, volume, scale, res, subpix, per
 extern Settings cfg;
 extern char cfg_music_path[700];      /* disque des musiques de l'autre version (musiques_de= dans le .ini) */
 extern int menu_open, menu_tab, menu_cursor;
-extern int menu_action;           /* demandé depuis le menu (onglet CONFORT) : 1 sauvegarde rapide, 2 la recharger */
+extern int menu_action;           /* demandé depuis le menu (onglet JEU) : 1 sauvegarde rapide, 2 la recharger */
 extern char menu_auto_status[120];  /* réglage automatique en cours (main.c), montré en bas du menu ; vide : aucun */
 
 typedef struct { char label[64]; char value[40]; } MenuLine;
-#define MENU_NL 24           /* lignes au plus dans un onglet (AFFICHAGE en a 20) */
+#define MENU_NL 24           /* lignes au plus dans un onglet (ÉCRAN en a 11) */
 enum { MK_UP, MK_DOWN, MK_LEFT, MK_RIGHT, MK_OK, MK_BACK, MK_TAB_PREV, MK_TAB_NEXT };
 
 void menu_init(int has_remix);
 int  menu_ntabs(void);
 int  menu_tab_manettes(void);      /* onglet MANETTES (manettes.c) */
 int  menu_tab_perso(void);         /* onglet PERSO : tenues et planches perso (custom.c) */
+int  menu_tab_jeu(void);           /* onglet JEU (intro, jauge, sauvegarde rapide...) */
+int  menu_tab_apercu(void);        /* 1 si l'onglet en cours montre l'aperçu « sans / avec » (ÉCRAN, GRAPHISMES) */
+int  menu_option(void);            /* option de la ligne choisie (ÉCRAN... JEU) : clé de apercu_maj ; -1 sinon */
 const char *menu_tab_name(int t);
 int  menu_lines(MenuLine *out);
 int  menu_input(int key);
 int  remix_widescreen(void);
+void remix_wide_tick(void);       /* à chaque VBlank : matrice 16:9 du Remix remise si l'option est allumée */
 void remix_hide_tick(void);       /* à chaque VBlank : l'entrée REMIX du menu des modes cachée (si cfg.remix_menu == 0) */
 void settings_load(const char *dir);
 void settings_save(void);
@@ -38,7 +42,7 @@ void version_set_exe_dir(const char *dir);
 const char *version_music_label(void);
 int  version_other_open(void);
 
-/* contenus de l'autre version : écran titre, panneaux, musique de chargement (regions.c, onglet VERSIONS) */
+/* contenus de l'autre version : écran titre, panneaux, musique de chargement (regions.c, onglets SON et JEU) */
 void regions_apply(void);
 int  regions_menu_lines(MenuLine *out);
 void regions_menu_toggle(int line);

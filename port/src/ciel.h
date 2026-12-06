@@ -3,7 +3,7 @@
 #define CIEL_H
 #include <stdint.h>
 
-extern int ciel_on;                /* réglage « Fonds réalistes » (menu AFFICHAGE), coupé en graphismes d'origine (F2) */
+extern int ciel_on;                /* réglage « Fonds réalistes » (menu GRAPHISMES), coupé en graphismes d'origine (F2) */
 extern int ciel_sync;              /* 1 : calcul du panorama HD fait tout de suite (tests sans fenêtre) */
 extern int ciel_cfg;               /* réglage gardé dans cb2native.ini (fonds_realistes) */
 
