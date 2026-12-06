@@ -20,6 +20,7 @@
  * taille de la fenêtre, donc nette en x1 comme en x4. Rien ne change dans le jeu (empreinte --hash identique). */
 #include "psx.h"
 #include "menu.h"
+#include "journal.h"
 #include <windows.h>
 #include <string.h>
 #include <stdio.h>
@@ -265,6 +266,11 @@ void soustitres_key_on(int voix, const u8 *ram, u32 addr) {
     if (log) fprintf(stderr, "voix 17 : image %u, clé %08X\n", P->frames, k);
     for (const Phrase *p = PHRASES; p->texte; p++)
         if (p->cle == k) { if (p->texte[0]) { st_txt = p->texte; st_f0 = P->frames; } return; }
+    /* phrase sans sous-titre : notée une fois par son dans cb2native.log (à transcrire, avec l'écran du moment) */
+    static u32 vus[64]; static int nv;
+    for (int i = 0; i < nv; i++) if (vus[i] == k) return;
+    if (nv < 64) vus[nv++] = k;
+    journal("sous-titres : phrase du commentateur inconnue (clé %08X, %s)", k, journal_ecran());
 }
 
 /* main.c, render : dessine la phrase en cours dans l'image (dx, dy, dw, dh de la fenêtre) */
