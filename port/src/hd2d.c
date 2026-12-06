@@ -221,3 +221,27 @@ const unsigned short *hd2d_image(int i, int F) {
     free(imgs[i]); imgs[i] = o; img_f[i] = F;
     return o;
 }
+
+/* Glyphes de la petite police à chasse fixe (hd2d_chasse, recomposés par gpu.c) : bords gauche et droit de l'encre
+ * visible (remplissage, contour et ombre compris), en texels de la case. 1 si la recette en fait partie. */
+int hd2d_chasse_encre(int i, float *l, float *r) {
+    static signed char *ok; static float *el, *er;
+    if (i < 0 || i >= hd2d_nrecettes) return 0;
+    if (!ok) {
+        ok = calloc(hd2d_nrecettes, 1); el = calloc(hd2d_nrecettes, sizeof *el); er = calloc(hd2d_nrecettes, sizeof *er);
+        if (!ok || !el || !er) { free(ok); free(el); free(er); ok = 0; return 0; }
+        for (int k = 0; k < hd2d_nrecettes; k++) {
+            const Hd2dRecette *R = &hd2d_recettes[k];
+            int c = 0; while (c < hd2d_nchasse && !(hd2d_chasse[c] == R->sum && R->w == 8 && R->h == 12)) c++;
+            if (c == hd2d_nchasse) { ok[k] = -1; continue; }
+            int np = 0; for (int q = 0; q < R->ncont; q++) np += R->cnt[q];
+            float mn = 1e9f, mx = -1e9f;
+            for (int q = 0; q < np; q++) { float x = (R->pts[2 * q] >> 1) / 32.0f; if (x < mn) mn = x; if (x > mx) mx = x; }
+            if (np == 0) { ok[k] = -1; continue; }
+            el[k] = mn - R->orad / 16.0f; er[k] = mx + R->orad / 16.0f + R->sdx; ok[k] = 1;
+        }
+    }
+    if (ok[i] != 1) return 0;
+    if (l) *l = el[i]; if (r) *r = er[i];
+    return 1;
+}

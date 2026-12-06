@@ -29,4 +29,7 @@ extern const int hd2d_ncolonnes;
 int hd2d_find(unsigned sum, int w, int h);                 /* indice de la recette, -1 si aucune */
 const unsigned short *hd2d_image(int i, int F);            /* image (w F x h F, couleurs 15 bits, 0 = transparent) */
 int hd2d_partiels(const int **out);                        /* indices des recettes partielles (calculés une fois) */
+extern const unsigned hd2d_chasse[];                       /* empreintes des glyphes de la petite police (chasse fixe de 8) */
+extern const int hd2d_nchasse;
+int hd2d_chasse_encre(int i, float *l, float *r);          /* 1 si la recette i en est un ; bords de son encre (texels) */
 #endif
