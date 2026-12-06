@@ -1207,3 +1207,35 @@ course (`P['phase']`, déjà lu depuis la v71 pour le replay = 6) vaut 8 pendant
 2 en course) : `bmain` sort aussi sur 8 (ni barre, ni traînée, ni boost). Même test dans les images SBC2 et VS (leur
 démo, s'il y en a, n'a pas été vue). Paquet : seules les ops `w` des images de `boost` (SBC1, SBC2, FREE, VS) changent
 (2 mots de plus par image). Vérifié dans le portage : démo sans barre, course Free Style avec la barre.
+
+v103 : **Musique continue sur Jicchi / Nick / Kelly** (`crew`, demande du propriétaire : « y'a quand même une coupure
+musicale brève à la sélection de J N ou K, faut que ce soit fluide »). Depuis la v97, le modèle d'un alias était lu sur
+le CD quand le curseur restait sur lui : la lecture de données arrêtait la musique CD-DA un instant. Les modèles 1..3
+(Jicchi, Nick, Kelly) sont maintenant gardés **en RAM son** : plus aucune lecture du CD à la sélection.
+- Modèles compressés (LZSS) : l'op `crewmenu` prend un paramètre `lz` {size, span, magic} (`modular.lzss` / `lz_blob`,
+  les mêmes `d.lzss` / `d.lzBlob` dans `disc.js`). Format : octet de drapeaux lu bit 0 d'abord (1 = littéral), copie =
+  u16 `(distance - 1) << 4 | (longueur - 3)`, distance 1..4096, longueur 3..18 ; compression gloutonne. Le bloc = les
+  données, des zéros, puis le mot `'CRWZ' + k` (0x5A575243 + k) en dernier ; tailles arrondies à 64 (30 976, 30 656,
+  31 616, 31 552, 33 280 octets au lieu de 64 Ko), écrites comme tailles des entrées ENT2 (emplacements du disque
+  inchangés). Décodage en place : le bloc finit à MENU_BUF + 0x10000, le modèle sort à MENU_BUF ; `lz_blob` vérifie que
+  la sortie ne rattrape jamais les données pas encore lues.
+- `mpre` (crochet à 0x8005AF5C de MAIN_SEL, à la place de son `jal` MUSIC, une fois ses banques de sons en RAM son) :
+  un bloc du tas (malloc, rendu aussitôt), les 3 blocs lus l'un après l'autre (file du CD, QPOLL jusqu'au mot de fin),
+  chacun envoyé en RAM son (SpuSetTransferStartAddr + SpuWritePartly) à 0x68000 + (k - 1) × 0x8000 (libre de 0x62800 à
+  0x7FFF0), puis MUSIC comme avant.
+- Sélection (`mstart`, k ≤ 3) : `mspu` relit le bloc par DMA (RAM son -> RAM, `_spu_t` adresse / sens / départ,
+  SpuIsTransferCompleted), vérifie son mot de fin et le décode (`mdec` / `lzd`) : rien en attente, la musique continue,
+  `mpoll` montre le modèle tout de suite (`mpsh`, comme `mpq` après une lecture du CD). Sinon (Boss en noir, 2e tenue de
+  Cindy, ou bloc absent) : lecture du CD comme avant, mais d'un bloc deux fois plus petit (coupure plus courte).
+- Pièges : (1) `lw ra` suivi de `jr ra` (délai de chargement du R3000) dans `mspu` : retour à l'ancien `ra` dès que
+  `mspu` appelait une fonction, plantage dans Beetle PSX et le portage ; `nop` ajouté. (2) SpuIsTransferCompleted(1)
+  rend la main au premier événement « DMA finie » : le jeu en laisse un en attente, chaque attente finissait donc un
+  transfert trop tôt (dans `mpre`, le mot de fin du bloc suivant effacé dans les données du précédent : 4 octets faux
+  dans Jicchi ; dans `mspu`, le mot de fin pas encore arrivé, repli sur le CD). `mpre` (une fois) et `mspu` le prennent
+  d'abord avec SpuIsTransferCompleted(0), le drapeau « fini » remis à 0.
+- Place : 9 petites zones mortes de plus (vérifiées sans appel ni pointeur), `mpoll` coupé en deux blocs, `place()`
+  mémorise les échecs (placement en ~30 s). Table des interrupteurs d'`options` recalculée.
+- Vérifié dans Beetle PSX depuis le démarrage : BOARDER, tous les riders (J / N / K depuis la RAM son, aucun silence dans
+  l'enregistrement ; Boss en noir depuis le CD : 1,1 s), WEAR (2e tenue de Nick), retour au hub puis BOARDER de nouveau,
+  Free Style 2P (joueur 1). Portage : tous les riders, aucune coupure sur J / N / K (Boss en noir : 0,15 s). JS = Python.
+  Non vérifié : le joueur 2 qui choisit un alias en 2P.
