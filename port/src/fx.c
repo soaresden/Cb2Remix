@@ -26,6 +26,7 @@
 
 int fx_snow, fx_light;
 FxG *fx_cur;
+static float fx_hp;                            /* distance de projection du GTE pour le lot (gpu_hproj : figée pendant un rendu à part) */
 static float fx_step = 1;                      /* taille des blocs de pixels calculés ensemble (fx_resolve) */
 
 /* mesure du temps (FX_PROF=1 : moyennes sur la sortie d'erreur) */
@@ -170,7 +171,7 @@ static void clear_part(int t, int N) {
 }
 static void perm_init(void), inv_init(void);
 void fx_begin(const u16 *buf, int S) {
-    fx_cur = 0;
+    fx_cur = 0; fx_hp = gpu_hproj();
     if (prof < 0) prof = getenv("FX_PROF") != 0;
     if (prof) pr_t0 = now_ms();
     if (!(fx_snow || fx_light || fx_speed) || S < 2) return;
@@ -356,7 +357,7 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
     /* neige sans relief possible (pas un sol, sommets de morceaux différents, objet du rider) : couleur de la neige
      * seulement, ombrage neutre, pour ne pas ressortir plus clair que la neige voisine */
     t->info = FX_3D | FX_SNOW | (obj ? FX_OBJ : 0) | 128;
-    if (!(v[0]->ok && v[1]->ok && v[2]->ok) || gte_hproj < 1 || obj) return;
+    if (!(v[0]->ok && v[1]->ok && v[2]->ok) || fx_hp < 1 || obj) return;
     /* positions dans la caméra (V) et dans le modèle (M) */
     double V[3][3], M[3][3]; Frame f;
     for (int k = 0; k < 3; k++) { V[k][0] = v[k]->vx; V[k][1] = v[k]->vy; V[k][2] = v[k]->vz; for (int c = 0; c < 3; c++) M[k][c] = v[k]->m[c]; }
@@ -411,7 +412,7 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
         t->my[k] = (B[0] * a0 + B[1] * a1 + B[2] * a2) * inv;
     }
     t->k = (float)sc;
-    t->fpk = (float)(1.0 / (gte_hproj * S));
+    t->fpk = (float)(1.0 / (fx_hp * S));
     t->mode = 2;
     if (P_(DBG) == 2) {
         static int nd; if (P->frames >= (u32)P_(DBF) && nd++ % 37 == 0 && nd < 3000) fprintf(stderr, "%u neige : n=(%.2f %.2f %.2f) nv=(%.2f %.2f %.2f) L=(%.2f %.2f %.2f) M0=(%.0f %.0f %.0f) emax=%.0f sc=%.3f z=%.0f\n",
@@ -507,11 +508,14 @@ static u32 snow_px(const FxTri *t, const FxView *w, double q, double dx, double 
 
 /* ------------------------------------------------------------------ neige différée */
 #define ARN 16384
-static FxTri *ar[16]; static int dn[16], bx0[16], by0[16], bx1[16], by1[16];
+static FxTri *ar[FX_TR]; static int dn[FX_TR], an[FX_TR], bx0[FX_TR], by0[FX_TR], bx1[FX_TR], by1[FX_TR];   /* par tranche (gpu_rows) */
 void fx_defer(FxTri *f, int t, int X1, int Y1, int X2, int Y2) {
-    if (f->mode != 2 || t < 0 || t >= 16) return;
-    if (!ar[t]) ar[t] = malloc(ARN * sizeof(FxTri));
-    if (!ar[t] || dn[t] >= ARN) return;          /* plein : calcul immédiat */
+    if (f->mode != 2 || t < 0 || t >= FX_TR) return;
+    if (dn[t] >= an[t] && an[t] < ARN) {          /* place agrandie au besoin (jusqu'à ARN) */
+        int nc = an[t] ? an[t] * 2 : 1024; FxTri *na = realloc(ar[t], nc * sizeof(FxTri));
+        if (na) { ar[t] = na; an[t] = nc; }
+    }
+    if (!ar[t] || dn[t] >= an[t]) return;        /* plein : calcul immédiat */
     int k = dn[t]++;
     f->X1 = X1; f->Y1 = Y1; ar[t][k] = *f;
     f->mode = 1; f->info = FX_3D | FX_SNOW | FX_DEF | (u32)k;
@@ -519,17 +523,17 @@ void fx_defer(FxTri *f, int t, int X1, int Y1, int X2, int Y2) {
     else { if (X1 < bx0[t]) bx0[t] = X1; if (Y1 < by0[t]) by0[t] = Y1; if (X2 > bx1[t]) bx1[t] = X2; if (Y2 > by1[t]) by1[t] = Y2; }
 }
 void fx_resolve(int t, int N) {
-    if (t < 0 || t >= 16 || !dn[t]) return;
+    if (t < 0 || t >= FX_TR || !dn[t]) return;
     double pt0 = prof > 0 && t == 0 ? now_ms() : 0;   /* (fil 0 seulement : les autres font autant en même temps) */
     FxG *G = fx_cur; size_t st = (size_t)1024 * G->S; const FxTri *a = ar[t];
     /* en x3 / x4, un calcul par bloc de 2 x 1 / 2 x 2 pixels agrandis (au centre du bloc, avec le triangle du pixel) :
      * les détails plus fins que 2 blocs sont effacés (fx_step), le bloc ne se voit pas */
     int sx = G->S >= 3 ? 2 : 1, sy = G->S >= 4 ? 2 : 1;
-    static u32 ck[16][4096], cv[16][4096]; static int cy[16][4096];
+    static u32 ck[FX_TR][4096], cv[FX_TR][4096]; static int cy[FX_TR][4096];
     if (bx1[t] >= (int)st || bx1[t] / sx >= 4096) return;
     for (int i = bx0[t] / sx; i <= bx1[t] / sx; i++) cy[t][i] = -1;
-    for (int Y = by0[t]; Y <= by1[t]; Y++) {
-        if (N > 1 && ((Y >> 3) % N) != t) continue;
+    int oy0, oy1; gpu_rows(t, N, &oy0, &oy1);   /* lignes de la tranche */
+    for (int Y = by0[t] > oy0 ? by0[t] : oy0; Y <= by1[t] && Y < oy1; Y++) {
         u32 *in = G->info + (size_t)Y * st; const float *w = G->w + (size_t)Y * st;
         u32 vk = 0; int bk = -1; FxView vw;       /* regard du bloc de 4 pixels en cours */
         int by = Y / sy; double cyy = by * sy + (sy - 1) * 0.5;
@@ -579,7 +583,7 @@ static void ao_init(void) {
     }
 }
 static void ao_part(int t, int N) {
-    int a = pp.a; float Rv = P_(AOR), H = gte_hproj > 1 ? gte_hproj : 300;
+    int a = pp.a; float Rv = P_(AOR), H = fx_hp > 1 ? fx_hp : 300;
     static const int bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     for (int gy = t; gy < pp.gh; gy += N) for (int gx = 0; gx < pp.gw; gx++) {
         int i = gx * a + a / 2, j = gy * a + a / 2;
@@ -709,7 +713,7 @@ void fx_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
         return;
     }
     ca.ok = 0;
-    pp.fb = fb; pp.g = g; pp.S = S; pp.X = X; pp.Y = Y; pp.W = W; pp.H = H;
+    pp.fb = fb; pp.g = g; pp.S = S; pp.X = X; pp.Y = Y; pp.W = W; pp.H = H; fx_hp = gpu_hproj();
     static size_t rows[512 * 4];
     if (H > 512 * 4) return;
     pp.st = 1024 * S; pp.wrap = X + W > pp.st; pp.row = rows;
