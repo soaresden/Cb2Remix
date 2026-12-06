@@ -111,7 +111,7 @@ NMENU = 5
 ENTG = 0x8001C1A0; ENTG_END = 0x8001C1C0
 ENTO = ENTG          # v78: the 3 entries of the 2nd outfits' race textures (Cindy's ending outfit is off: bossout.CG_ON)
 MENU_SHOWN = 0x4D575253                                 # 'SRWM' + k in MENU_SAVE: alias k's texture is in VRAM
-MODELS = 0x8007C4E8; FN_MDL = 0x80064A08; MUSIC = 0x800171B4; MUS_PAUSE, MUS_RESUME, CDCTL = 0x800173F0, 0x800174F8, 0x80040B7C; MDL_SITES = [0x800602E8, 0x80061580]
+MODELS = 0x8007C4E8; FN_MDL = 0x80064A08; MUSIC = 0x800171B4; MUS_PAUSE, MUS_RESUME, CDCTL = 0x800173F0, 0x800174F8, 0x80040B7C; CDREADY, CB_MUSIC = 0x80040B64, 0x800175A8; WAIT = 6; MDL_SITES = [0x800602E8, 0x80061580]
 UPLOAD = 0x8005DB60; WEAR_UPLOADS = [0x80064100, 0x80064124]
 LOADIMAGE = 0x80029B7C; STOREIMAGE = 0x80029BE0; DRAWSYNC = 0x800298B8; QPOLL = 0x80013CE0
 CDMODE = 0x80013C94       # CdControl(CdlSetmode, 0xA0): data reading, as the game's own loads do
@@ -282,14 +282,26 @@ def routines(race_regs):
           'rclut:', 'addiu t0, s0, -1', 'sll t0, t0, 2', f'lui a0, {H(CLUTYH)}', 'addu a0, a0, t0', f'lw t1, {L(CLUTYH)}(a0)',
           f'lui a0, {H(RECT)}', f'addiu a0, a0, {L(RECT)}', 'sll t2, t1, 16', 'ori t2, t2, 768', 'sw t2, 0(a0)',
           'srl t2, t1, 16', 'sll t2, t2, 16', 'ori t2, t2, 256', 'jr ra', 'sw t2, 4(a0)']
-    # mreq(a0 = k): load the model of alias k into MENU_BUF (CD queue), unless already asked
-    S += ['mreq:', 'addiu sp, sp, -0x20', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'move s0, a0',
-          f'lui at, {H(PENDING)}', f'lw t0, {L(PENDING)}(at)', 'nop', 'beq t0, s0, mr9', 'nop', f'sw s0, {L(PENDING)}(at)',
-          f'lui at, {H(MM)}', f'sw zero, {L(MM)}(at)', f'jal {MUS_PAUSE:#x}', 'nop', f'jal {CDMODE}', 'nop',   # v72: the music paused at its place
+    # mreq(a0 = k): ask for the model of alias k (v97: PENDING = k | WAIT << 8, loaded by mpoll once the cursor has
+    # stayed WAIT frames on the alias: passing over Jicchi / Nick / Kelly no longer cuts the music), unless already asked;
+    # while another model is being read (PENDING = 1..0xFF, music already paused) the read is asked at once, as before
+    S += ['mreq:', f'lui at, {H(PENDING)}', f'lw t0, {L(PENDING)}(at)', 'nop', 'andi t1, t0, 0xff', 'beq t1, a0, mr9',
+          'sltiu t1, t0, 0x100', 'beqz t1, mrw', 'nop', 'beqz t0, mrw', 'nop', f'sw a0, {L(PENDING)}(at)', 'j mstart', 'nop',
+          'mrw:', f'ori t1, a0, {WAIT << 8:#x}', f'sw t1, {L(PENDING)}(at)', 'mr9:', 'jr ra', 'nop']
+    # mstart(a0 = k): read the model of alias k into MENU_BUF (CD queue), the music paused at its place (v72: the
+    # game's pause of the races, func_800173F0, keeps the position). v97: the music's CD callback (CB_MUSIC: end-of-track
+    # loop, and its own pause code, which falls back on the track's start when CdlGetlocP fails) is taken off first: it
+    # no longer runs during the pause and the read; mpoll puts it back with the music
+    S += ['mstart:', 'addiu sp, sp, -0x20', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'move s0, a0',
+          f'lui at, {H(MM)}', f'sw zero, {L(MM)}(at)', f'jal {CDREADY:#x}', 'move a0, zero', f'jal {MUS_PAUSE:#x}', 'nop',
+          f'jal {CDMODE}', 'nop',
           'sll t0, s0, 1', f'lui at, {H(IDX2 - 2)}', 'addu at, at, t0', f'lh a0, {L(IDX2 - 2)}(at)',
           f'lui a1, {H(MENU_BUF)}', f'addiu a1, a1, {L(MENU_BUF)}', f'lui a2, {H(DUMMY)}', f'addiu a2, a2, {L(DUMMY)}',
           f'jal {ENQ}', 'addiu a3, zero, 1',
-          'mr9:', 'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'jr ra', 'addiu sp, sp, 0x20']
+          'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'jr ra', 'addiu sp, sp, 0x20']
+    # mcan(): a model asked but not read yet (PENDING >= 0x100) is forgotten (the cursor left the alias)
+    S += ['mcan:', f'lui at, {H(PENDING)}', f'lw t0, {L(PENDING)}(at)', 'nop', 'sltiu t0, t0, 0x100', 'bnez t0, mc9', 'nop',
+          f'sw zero, {L(PENDING)}(at)', 'mc9:', 'jr ra', 'nop']
     # munsh(): the base rider's texture back in VRAM if an alias's is there
     S += ['munsh:', 'addiu sp, sp, -0x20', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', f'lui at, {H(MENU_SAVE)}', f'lw s0, {L(MENU_SAVE)}(at)',
           f'lui t0, {H(MENU_SHOWN)}', f'addiu t0, t0, {L(MENU_SHOWN)}', 'subu s0, s0, t0', 'addiu t1, zero, -9', 'and s0, s0, t1', 'addiu t1, s0, -1', f'sltiu t1, t1, {NMENU}', 'beqz t1, mu9', 'nop',
@@ -315,25 +327,29 @@ def routines(race_regs):
           'ms9:', 'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'lw s1, 0x18(sp)', 'jr ra', 'addiu sp, sp, 0x20']
     # mdl(a0 = rider): replaces the BOARDER screen's calls to func_80064A08 (model of the rider)
     S += ['mdl:', 'addiu sp, sp, -0x28', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'sw s1, 0x18(sp)', 'sw s2, 0x1c(sp)', 'move s0, a0',
-          f'lui at, {H(ACUR)}', f'lw a1, {L(ACUR)}(at)', 'jal bossk', 'nop', 'move s1, v0', 'bnez s1, mdk', 'nop', 'j md0', 'nop',
+          f'lui at, {H(ACUR)}', f'lw a1, {L(ACUR)}(at)', 'jal bossk', 'nop', 'move s1, v0', 'bnez s1, mdk', 'nop', 'jal mcan', 'nop', 'j md0', 'nop',
           'mdk:', f'lui at, {H(MM)}', f'lw t0, {L(MM)}(at)', f'lui t1, {H(MENU_MAGIC)}', f'addiu t1, t1, {L(MENU_MAGIC)}', 'addu t1, t1, s1', 'beq t0, t1, mdk2', 'nop',
           'j mdq', 'nop', 'mdk2:',
-          'jal mshow', 'move a0, s1',
+          'jal mcan', 'nop', 'jal mshow', 'move a0, s1',
           'sll t2, s0, 2', f'lui at, {H(MODELS)}', 'addu at, at, t2', f'lw s2, {L(MODELS)}(at)', f'lui t3, {H(MENU_BUF)}', f'addiu t3, t3, {L(MENU_BUF)}', f'sw t3, {L(MODELS)}(at)',
           f'jal {FN_MDL}', 'move a0, s0',
           'sll t2, s0, 2', f'lui at, {H(MODELS)}', 'addu at, at, t2', 'j md9', f'sw s2, {L(MODELS)}(at)',
           'mdq:', 'jal mreq', 'move a0, s1',
           'md0:', 'jal munsh', 'nop', f'jal {FN_MDL}', 'move a0, s0',
           'md9:', 'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'lw s1, 0x18(sp)', 'lw s2, 0x1c(sp)', 'jr ra', 'addiu sp, sp, 0x28']
-    # mpoll(): every frame of the BOARDER screen while a model is being loaded (keeps a0-a3)
+    # mpoll(): every frame of the BOARDER screen while a model is asked or being loaded (keeps a0-a3); v97: first the
+    # countdown of an asked model (PENDING >= 0x100), the read started when it ends
     S += ['mpoll:', f'lui at, {H(PENDING)}', f'lw t0, {L(PENDING)}(at)', 'nop', 'bnez t0, mp1', 'nop', 'jr ra', 'nop',
           'mp1:', 'addiu sp, sp, -0x30', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'sw a0, 0x18(sp)', 'sw a1, 0x1c(sp)', 'sw a2, 0x20(sp)', 'sw a3, 0x24(sp)', 'move s0, t0',
-          f'jal {QPOLL}', 'nop', f'lui at, {H(MM)}', f'lw t0, {L(MM)}(at)', f'lui t1, {H(MENU_MAGIC)}', f'addiu t1, t1, {L(MENU_MAGIC)}', 'addu t1, t1, s0', 'bne t0, t1, mp9',
+          'sltiu t1, s0, 0x100', 'beqz t1, mpw', 'nop', 'j mpq', 'nop',
+          'mpw:', 'addiu s0, s0, -0x100', f'sw s0, {L(PENDING)}(at)', 'sltiu t1, s0, 0x100', 'beqz t1, mpx', 'nop',
+          'jal mstart', 'move a0, s0', 'mpx:', 'j mp9', 'nop']
+    S += ['mpq:', f'jal {QPOLL}', 'nop', f'lui at, {H(MM)}', f'lw t0, {L(MM)}(at)', f'lui t1, {H(MENU_MAGIC)}', f'addiu t1, t1, {L(MENU_MAGIC)}', 'addu t1, t1, s0', 'bne t0, t1, mp9',
           f'lui at, {H(PENDING)}', f'sw zero, {L(PENDING)}(at)',
           # the read stopped the menu's CD music (data mode): v72 it goes on where it was (the game's own pause / resume
           # of the races: func_800173F0 keeps the position, func_800174F8 plays from it), after the report mode again
           'addiu t0, zero, 4', 'sb t0, 0x28(sp)', 'addiu a0, zero, 0xe', 'addiu a1, sp, 0x28', f'jal {CDCTL:#x}', 'move a2, zero',
-          f'jal {MUS_RESUME:#x}', 'nop',
+          f'jal {MUS_RESUME:#x}', 'nop', f'lui a0, {H(CB_MUSIC)}', f'jal {CDREADY:#x}', f'addiu a0, a0, {L(CB_MUSIC)}',   # v97: callback back
           f'lui at, {H(ACUR)}', f'lw t0, {L(ACUR)}(at)', 'nop', 'bne t0, s0, mp9', f'lui at, {H(BASEV)}',
           'addu at, at, s0', 'jal mdl', f'lbu a0, {L(BASEV)}(at)',
           'mp9:', 'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'lw a0, 0x18(sp)', 'lw a1, 0x1c(sp)', 'lw a2, 0x20(sp)', 'lw a3, 0x24(sp)', 'jr ra', 'addiu sp, sp, 0x30']
@@ -424,7 +440,7 @@ def place(S):
 
 
 # block starts for place(); nx and mdq are not fallen into (an unconditional jump comes before them)
-TOP = bossout.TOP | {'ldg', 'ldq', 'rcol', 'rclut', 'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'apitch', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
+TOP = bossout.TOP | {'ldg', 'ldq', 'rcol', 'rclut', 'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'mstart', 'mcan', 'mpq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'apitch', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
 
 
 # ---------------------------------------------------------------------------------------------------- disc layout

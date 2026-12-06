@@ -1077,3 +1077,32 @@ basculait. Avec le mod, c'est l'interrupteur qui décide, dans tous les modes.
 Vérifié dans le portage : « Indy Grab » en Free Style, « BackSide Indy Grab » au Half-pipe, sous le rider (le
 compteur de vitesse et les notes ne sont pas touchés) ; interrupteur coupé : rien ; drapeau de débogage + R2 : le nom
 reste. Beetle PSX : démo du disque Remix inchangée (« 360 Melancholy »). JS = Python vérifié.
+
+v97 : **Musique de l'écran BOARDER sur Jicchi / Nick / Kelly** (mod `crew`, et une touche de `ridersel`). Retour du
+propriétaire : « la musique saccade puis redémarre depuis le début » en passant sur un alias.
+- Mesuré avant (disque v96 du propriétaire, Beetle PSX, audio corrélé avec la piste 3 du disque) : chaque alias croisé
+  lisait son modèle de menu sur le CD : musique coupée 1 à 1,5 s (pause v72, lecture, reprise), reprise **au bon
+  endroit** dans Beetle comme dans le portage (pas de redémarrage reproduit ici). Trois défauts trouvés : (1) passer
+  Jicchi → Nick → Kelly coupait la musique à chaque alias croisé, même sans s'y arrêter ; (2) le chargeur du jeu
+  remplace puis efface le rappel CD de la musique (CdReadyCallback 0x80050188 : 0x800175A8 → 0x80014110 → 0) : après
+  le premier alias, la fin de la piste n'était plus rebouclée (le CD enchaînait sur la piste 4) ; (3) le rappel de la
+  musique restait branché pendant la pause : ses propres CdControl (Nop, GetlocP) en pleine interruption, et sa
+  position de secours = **début de la piste** si GetlocP échoue (0x800175A8, branche état 6) : seul chemin du code
+  qui fait repartir la musique du début, selon le minutage de l'émulateur ou de la console (Batocera :
+  pcsx_rearmed, non testé ici) ; (4) sortir de l'écran pendant la lecture laissait le hub sans musique.
+- Correction : `mreq` ne lit plus tout de suite : PENDING = alias | WAIT << 8 (WAIT = 6 pas de `mpoll`, environ
+  0,25 s : l'écran tourne à 25 images/s), `mpoll` décompte et lance la lecture (`mstart`) si le curseur est resté sur
+  l'alias ; `mcan` oublie la demande si le curseur part (rider ordinaire ou modèle déjà dans le tampon). Pendant une
+  lecture en cours (musique déjà en pause), une nouvelle demande part tout de suite, comme avant. `mstart` débranche
+  le rappel de la musique (CdReadyCallback(0)) avant la pause du jeu (func_800173F0) ; `mpoll` le rebranche
+  (0x800175A8) après la reprise (func_800174F8). `ridersel` : Rond et Triangle ignorés tant que PENDING est non nul,
+  comme X (masque 0xff8f au lieu de 0xffbf dans `rpad`). Code : routines `mreq`, `mstart`, `mcan`, `mpoll` / `mpq`
+  replacées par `place` dans les fonctions mortes de l'exe (512 octets libres après) ; le tableau de l'écran REMIX
+  (`options`) est régénéré (il recopie les mots d'accroche de crew).
+- Vérifié dans Beetle PSX (disque de test complet, même liste de mods que le code CB2-0FZF-QZR1-HG) : traverser toute
+  la rangée (9 x Droite puis 9 x Gauche, une pression toutes les 8 images) : **aucune** coupure, piste continue
+  7,7 → 12,7 s ; s'arrêter sur Nick : une coupure de ~1,2 s, reprise à 8,59 s pour 8,5 s à la pause ; fin de piste
+  forcée après une lecture : la piste 3 repart à 0 (avant : piste 4) ; Rond / Triangle pendant la lecture ignorés,
+  X ensuite → WEAR. Portage (`natif/cb2native.exe`, même disque) : 9 x Droite sans aucune commande CD, Bas sur un
+  alias : une lecture, coupure ~0,2 s, piste continue. JS = Python (paquet : ops `w` de crew, options et ridersel
+  reprises du paquet reconstruit sous Windows, lettres de crew gardées ; VERSION inchangée).
