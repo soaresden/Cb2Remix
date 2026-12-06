@@ -30,7 +30,8 @@
       blocks: 'hunks CHD réécrits', vRace: 'En course', vMenu: 'Menu du jeu', rideTitle: 'En descente', rideCam: ['Face', 'Dos', 'Derrière'], rideCamTip: 'Clic : changer de caméra', rideBig: 'Agrandir', rideSmall: 'Réduire', rideClose: 'Masquer la descente', menuNA: 'Pas d’aperçu menu pour cette tenue (le menu montre la tenue d’origine).', menuTex: '  + aperçu du menu (veste / pantalon)',
      
       tabMusic: 'Musiques', tabMusicSub: 'La bande-son du jeu, à écouter et à télécharger en MP3',
-      mFormat: 'Format', mWav: 'WAV (sans perte)', mAll: 'Tout télécharger (zip)', mTrack: (n) => 'Piste ' + n, mPlay: '▶ Écouter', mStop: '■ Arrêter', mSave: 'Télécharger',
+      mFormat: 'Format', mWav: 'WAV (sans perte)', mAll: 'Tout télécharger (zip)', mTrack: (n) => 'Piste ' + n, rtName: 'Radio : les musiques de ton disque', rtPrev: 'Précédente', rtNext: 'Suivante', rtStop: 'Stop', rtPlay: 'Lecture', rtPause: 'Pause', rtIdle: 'Radio CB2', rtLoading: (n) => 'charge ' + n + ' %',
+      rtModes: 'Écran des modes', rtMenus: 'Menus', rtFinish: 'Fin de course', rtResults: 'Résultats', rtEnding: 'Fin du jeu', rtPark: 'Board Park', mPlay: '▶ Écouter', mStop: '■ Arrêter', mSave: 'Télécharger',
       mReading: 'Lecture', mEncoding: 'Encodage', mNow: (n) => 'En écoute : ' + n, mSaved: (n) => 'Téléchargé : ' + n, mAllProgress: (i, n) => 'Piste ' + i + ' / ' + n + '…', mAlbum: 'Bande originale',
       mFound: (n) => n + ' pistes audio sur ton disque.', mNone: 'Aucune piste audio trouvée sur ce disque (un .iso, ou le « (Track 01).bin » d’un BIN/CUE à plusieurs fichiers, n’a que la piste de données : ouvre plutôt le CHD ou le .bin complet).',
       mLameKO: 'Impossible de charger l’encodeur MP3 (connexion ?) : choisis WAV ou réessaie.', mNote: 'Les pistes sont lues sur ton propre disque et converties dans ton navigateur. L’encodeur MP3 (lamejs, LGPL) est chargé depuis jsDelivr la première fois. Les noms BGM… sont ceux des fichiers du disque.',
@@ -484,7 +485,8 @@
       blocks: 'CHD hunks rewritten', vRace: 'In race', vMenu: 'Game menu', rideTitle: 'Riding', rideCam: ['Front', 'Back', 'Behind'], rideCamTip: 'Click: change camera', rideBig: 'Enlarge', rideSmall: 'Shrink', rideClose: 'Hide the ride', menuNA: 'No menu preview for this outfit (the menu shows the original one).', menuTex: '  + menu preview (jacket / pants)',
      
       tabMusic: 'Music', tabMusicSub: 'The game’s soundtrack, to play and download as MP3',
-      mFormat: 'Format', mWav: 'WAV (lossless)', mAll: 'Download all (zip)', mTrack: (n) => 'Track ' + n, mPlay: '▶ Play', mStop: '■ Stop', mSave: 'Download',
+      mFormat: 'Format', mWav: 'WAV (lossless)', mAll: 'Download all (zip)', mTrack: (n) => 'Track ' + n, rtName: 'Radio: the music of your disc', rtPrev: 'Previous', rtNext: 'Next', rtStop: 'Stop', rtPlay: 'Play', rtPause: 'Pause', rtIdle: 'CB2 radio', rtLoading: (n) => 'loading ' + n + ' %',
+      rtModes: 'Mode select', rtMenus: 'Menus', rtFinish: 'End of race', rtResults: 'Results', rtEnding: 'Ending', rtPark: 'Board Park', mPlay: '▶ Play', mStop: '■ Stop', mSave: 'Download',
       mReading: 'Reading', mEncoding: 'Encoding', mNow: (n) => 'Playing: ' + n, mSaved: (n) => 'Downloaded: ' + n, mAllProgress: (i, n) => 'Track ' + i + ' / ' + n + '…', mAlbum: 'Original soundtrack',
       mFound: (n) => n + ' audio tracks on your disc.', mNone: 'No audio track found on this disc (an .iso, or the “(Track 01).bin” of a multi-file BIN/CUE, only holds the data track: open the CHD or the full .bin instead).',
       mLameKO: 'Could not load the MP3 encoder (connection?): pick WAV or try again.', mNote: 'Tracks are read from your own disc and converted in your browser. The MP3 encoder (lamejs, LGPL) is loaded from jsDelivr the first time. The BGM… names are the disc’s own file names.',

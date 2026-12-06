@@ -82,7 +82,7 @@
       pb.onclick = () => (playing === i ? stop() : guard(async () => {
         const pcm = await disc.readAudio(tr, (x) => (row.querySelector('.mp').textContent = t('mReading') + ' ' + Math.round(x * 100) + ' %'));
         row.querySelector('.mp').textContent = ''; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(new Blob([wav(pcm)], { type: 'audio/wav' }));
-        const a = $('#mAudio'); a.src = url; a.hidden = false; a.play().catch(() => {}); playing = i; markPlaying(); status(t('mNow', label(tr)));
+        if (window.CB2Radio) CB2Radio.pause(); const a = $('#mAudio'); a.src = url; a.hidden = false; a.play().catch(() => {}); playing = i; markPlaying(); status(t('mNow', label(tr)));
       }));
       const sb = row.querySelector('.msave'); sb.textContent = t('mSave'); sb.onclick = () => guard(async () => { const r = await render(tr, row, fmt()); save(r.blob, r.name); status(t('mSaved', r.name)); });
       box.appendChild(row);
@@ -97,7 +97,8 @@
     for (let i = 0; i < tracks.length; i++) { status(t('mAllProgress', i + 1, tracks.length)); const r = await render(tracks[i], rows[i], mode); files.push({ name: r.name, data: new Uint8Array(await r.blob.arrayBuffer()) }); }
     const name = 'Cool Boarders 2 - ' + t('mAlbum') + (mode === 'wav' ? ' (WAV)' : ' (MP3)') + '.zip'; save(zip(files), name); status(t('mSaved', name));
   });
-  M.setDisc = (d, name) => { disc = d; discName = name; stop(); try { tracks = d.audioTracks ? d.audioTracks() : []; } catch (e) { tracks = []; } list(); status(tracks.length ? t('mFound', tracks.length) : ''); };
+  M.pause = () => { if (playing >= 0) stop(); };
+  M.setDisc = (d, name) => { if (window.CB2Radio) CB2Radio.setDisc(d); disc = d; discName = name; stop(); try { tracks = d.audioTracks ? d.audioTracks() : []; } catch (e) { tracks = []; } list(); status(tracks.length ? t('mFound', tracks.length) : ''); };
   I18N.onChange(() => { if (disc) list(); });
   window.CB2Music = M;
 })();
