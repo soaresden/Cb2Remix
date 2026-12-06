@@ -26,6 +26,7 @@
 
 int fx_snow, fx_light;
 FxG *fx_cur;
+static float fx_hp;                            /* distance de projection du GTE pour le lot (gpu_hproj : figée pendant un rendu à part) */
 static float fx_step = 1;                      /* taille des blocs de pixels calculés ensemble (fx_resolve) */
 
 /* mesure du temps (FX_PROF=1 : moyennes sur la sortie d'erreur) */
@@ -68,10 +69,13 @@ static struct { const char *n; float v; } T[] = {
     { "sco", 0.30f },   /* échelle modèle -> caméra au-dessous de laquelle c'est un objet (rider : ~0,17) */
     { "wall", 0.50f },  /* paroi : composante verticale de la normale au-dessous de laquelle ce n'est plus un sol (60 degrés) */
     { "smn", 0.94f }, { "smx", 1.05f },   /* ombrage du relief borné : jamais de taches grises */
+    { "nc", 0.30f },    /* neige : part gardée de l'écart des texels à leur niveau local (carrés gris de la texture) */
+    { "na", 0.25f },    /* neige : part gardée de l'écart du niveau local à la neige blanche (dégradés, raccords) */
+    { "nm", 28.0f },    /* neige : niveau de la neige blanche (sur 31) */
     { "dbg", 0.0f },    /* 1 : neige repérée ; 2 : statistiques (à partir de l'image dbf) */
     { "dbf", 0.0f },
 };
-enum { GS, GA, H1, P1, H2, P2, H3, P3, H4, P4, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, AOS, FZ0, FZS, FMX, EMIN, SCO, WALL, SMN, SMX, DBG, DBF, NT };
+enum { GS, GA, H1, P1, H2, P2, H3, P3, H4, P4, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, AOS, FZ0, FZS, FMX, EMIN, SCO, WALL, SMN, SMX, NC, NA, NM, DBG, DBF, NT };
 static int tuned;
 static void tune(void) {
     if (tuned) return; tuned = 1;
@@ -94,8 +98,106 @@ static u16 texel(const FxPoly *p, int u, int v) {
     default: return tx16(p->pg_x + u, p->pg_y + v);
     }
 }
+/* ------------------------------------------------------------------ teinte de la neige
+ * Les textures de neige du jeu ont deux échelles : un modelé lent (bosses, dégradés peints, raccords d'un carreau à
+ * l'autre, parfois des carreaux en dégradé posés à côté de carreaux unis) et des carrés gris d'un ou deux texels, qui
+ * font des taches une fois agrandis. Chaque texel garde nc (30 %) de son écart à son niveau local (moyenne des blocs de
+ * 8 x 8 texels de la page, interpolée entre leurs centres), et ce niveau local garde na (25 %) de son écart à la neige
+ * blanche nm (même valeur partout : la teinte de chaque texel ne dépend que de lui et de ses voisins de la page). Ce
+ * qui est continu dans le jeu le reste, d'un triangle à l'autre ; les raccords et dégradés du jeu sont adoucis, pas
+ * remplacés. (Avant : chaque triangle était ramené à la teinte moyenne de son seul rectangle d'UV, arrondie à 5 bits,
+ * l'écart au quart pris en entiers l'effaçait presque : les triangles proches, découpés par le jeu, avaient chacun leur
+ * gris plat, facettes du maillage.) Calcul en virgule flottante, couleur des sommets comprise, tramé sur l'image
+ * agrandie (pas de paliers de 1/32 qui dessineraient les triangles). */
+#define NB FX_NB                                /* blocs par côté de page (256 texels) */
+#define NTN FX_NTN
+typedef struct { int pg_x, pg_y, depth, clut_x, clut_y; u32 sig, chk, used; } NTab;
+static NTab ntab[NTN];                         /* une table par texture (page + palette) ; jamais refaite sur place : une
+                                                * texture qui change prend une autre case (les images en cours de dessin
+                                                * ou à interpoler gardent la leur) */
+float fx_nbase[FX_NTN][FX_NB * FX_NB][3];      /* par case et par bloc : (1 - nc) niveau local, rapproché de la neige blanche */
+float fx_nk = 0.3f;                            /* part gardée de l'écart des texels (nc) */
+static int ntab_mru;
+static u32 ntab_sig(const FxPoly *p) {         /* empreinte de la page brute et de sa palette */
+    int w = p->pg_depth == 0 ? 64 : p->pg_depth == 1 ? 128 : 256, nc = p->pg_depth == 0 ? 16 : p->pg_depth == 1 ? 256 : 0;
+    u32 h = 2166136261u, h2 = 0;
+    for (int y = 0; y < 256; y += 2) {         /* (une ligne sur deux : une texture est chargée d'un bloc) */
+        const u16 *row = gpu_vram + ((p->pg_y + y) & 511) * 1024;
+        for (int x = 0; x < w; x++) h2 = h2 * 31u + row[(p->pg_x + x) & 1023];
+        h = (h ^ h2) * 16777619u;
+    }
+    for (int i = 0; i < nc; i++) h = (h ^ tx16(p->clut_x + i, p->clut_y)) * 16777619u;
+    return h ? h : 1;
+}
+static void ntab_build(int slot, const FxPoly *p) {
+    tune(); fx_nk = P_(NC);
+    static float s[NB * NB][4];
+    memset(s, 0, sizeof s);
+    for (int v = 0; v < 256; v++) for (int u = 0; u < 256; u++) {
+        u16 t = texel(p, u, v); if (!t) continue;      /* transparent */
+        int r = t & 31, g = (t >> 5) & 31, b = (t >> 10) & 31;
+        int mn = r < g ? (r < b ? r : b) : (g < b ? g : b), mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        if (mx - mn > 10) continue;                     /* couleurs d'une autre texture de la page */
+        float *c = s[(v >> 3) * NB + (u >> 3)]; c[0] += r; c[1] += g; c[2] += b; c[3] += 1;
+    }
+    /* blocs vides (hors des textures de neige) : remplis par leurs voisins, pour l'interpolation au bord */
+    for (int pass = 0; pass < 3; pass++) {
+        static float d[NB * NB][4]; memcpy(d, s, sizeof s);
+        for (int j = 0; j < NB; j++) for (int i = 0; i < NB; i++) {
+            if (s[j * NB + i][3] > 0) continue;
+            float a[4] = { 0, 0, 0, 0 };
+            static const int N4[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+            for (int k = 0; k < 4; k++) {
+                int x = i + N4[k][0], y = j + N4[k][1]; if (x < 0 || y < 0 || x >= NB || y >= NB) continue;
+                const float *c = s[y * NB + x]; if (c[3] <= 0) continue;
+                for (int q = 0; q < 3; q++) a[q] += c[q] / c[3];
+                a[3] += 1;
+            }
+            if (a[3] > 0) { for (int q = 0; q < 3; q++) d[j * NB + i][q] = a[q] / a[3]; d[j * NB + i][3] = 1; }
+        }
+        memcpy(s, d, sizeof s);
+    }
+    /* texel t -> (1 - nc) L + nc t + (nm - lum(L)) (1 - na) : seule la partie qui ne dépend pas du texel est gardée
+     * (linéaire en L : l'interpolation entre les blocs donne le même résultat) */
+    for (int k = 0; k < NB * NB; k++) {
+        float L[3]; for (int q = 0; q < 3; q++) L[q] = s[k][3] > 0 ? s[k][q] / s[k][3] : P_(NM);
+        float lu = 0.30f * L[0] + 0.59f * L[1] + 0.11f * L[2], sh = (P_(NM) - lu) * (1 - P_(NA));
+        for (int q = 0; q < 3; q++) fx_nbase[slot][k][q] = (1 - P_(NC)) * L[q] + sh;
+    }
+}
+/* case de la texture du polygone (1..NTN), 0 : aucune de libre */
+static int ntab_get(const FxPoly *p) {
+    u32 now = P->frames;
+    int f = -1;
+    for (int n = 0; n < NTN; n++) {
+        int i = (ntab_mru + n) % NTN; NTab *T = &ntab[i];
+        if (T->sig && T->pg_x == p->pg_x && T->pg_y == p->pg_y && T->depth == p->pg_depth && T->clut_x == p->clut_x && T->clut_y == p->clut_y) { f = i; break; }
+    }
+    if (f >= 0) {
+        NTab *T = &ntab[f];
+        if (T->chk == now) { T->used = now; ntab_mru = f; return f + 1; }
+        u32 sg = ntab_sig(p);
+        T->chk = now;
+        if (sg == T->sig) { T->used = now; ntab_mru = f; return f + 1; }
+        T->sig = 0;                               /* texture changée : l'ancienne case n'est plus trouvée (mais reste lisible) */
+        T->used = now;
+    }
+    /* nouvelle case : la plus anciennement servie, pas dans les dernières images (dessin ou interpolation en cours) */
+    int b = -1; u32 bu = 0;
+    for (int i = 0; i < NTN; i++) {
+        u32 age = now - ntab[i].used;
+        if (ntab[i].used && age < 8) continue;
+        if (b < 0 || !ntab[i].used || age > bu) { b = i; bu = ntab[i].used ? age : 0xffffffffu; }
+    }
+    if (b < 0) return 0;
+    NTab *T = &ntab[b];
+    T->pg_x = p->pg_x; T->pg_y = p->pg_y; T->depth = p->pg_depth; T->clut_x = p->clut_x; T->clut_y = p->clut_y;
+    ntab_build(b, p);
+    T->sig = ntab_sig(p); T->chk = now; T->used = now; ntab_mru = b;
+    return b + 1;
+}
 /* cache par texture (page, palette, rectangle d'UV) ; refait si les texels échantillonnés changent */
-typedef struct { u32 key, sum; int snow; u16 moy; } CEnt;
+typedef struct { u32 key, sum; int snow; } CEnt;
 #define CN 4096
 static CEnt cache[CN];
 static int tex_snow(const FxPoly *p, int u0, int v0, int u1, int v1) {
@@ -105,23 +207,26 @@ static int tex_snow(const FxPoly *p, int u0, int v0, int u1, int v1) {
     u32 sum = 2166136261u;
     for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) sum = (sum ^ texel(p, u0 + (u1 - u0) * i / 3, v0 + (v1 - v0) * j / 3)) * 16777619u;
     CEnt *e = &cache[(k * 2654435761u) >> 20];
-    if (e->key == k && e->sum == sum) { fx_snow_moy = e->moy; return e->snow; }
-    /* statistiques des texels (au plus 32 x 32 échantillons) */
-    int n = 0, nsnow = 0, ncol = 0, ndark = 0, sr = 0, sg = 0, sb = 0;
-    int su = (u1 - u0) / 32 + 1, sv = (v1 - v0) / 32 + 1;
-    for (int v = v0; v <= v1; v += sv) for (int u = u0; u <= u1; u += su) {
-        u16 t = texel(p, u, v); if (!t) continue;
-        int r = t & 31, g = (t >> 5) & 31, b = (t >> 10) & 31;
-        int mn = r < g ? (r < b ? r : b) : (g < b ? g : b), mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
-        n++; sr += r; sg += g; sb += b;
-        if (mn >= 15 && mx - mn <= 8 && b >= r - 2) nsnow++;
-        if (mx - mn > 10 || r > b + 3) ncol++;
-        if (mx < 12) ndark++;
+    int snow;
+    if (e->key == k && e->sum == sum) snow = e->snow;
+    else {
+        /* statistiques des texels (au plus 32 x 32 échantillons) */
+        int n = 0, nsnow = 0, ncol = 0, ndark = 0;
+        int su = (u1 - u0) / 32 + 1, sv = (v1 - v0) / 32 + 1;
+        for (int v = v0; v <= v1; v += sv) for (int u = u0; u <= u1; u += su) {
+            u16 t = texel(p, u, v); if (!t) continue;
+            int r = t & 31, g = (t >> 5) & 31, b = (t >> 10) & 31;
+            int mn = r < g ? (r < b ? r : b) : (g < b ? g : b), mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            n++;
+            if (mn >= 15 && mx - mn <= 8 && b >= r - 2) nsnow++;
+            if (mx - mn > 10 || r > b + 3) ncol++;
+            if (mx < 12) ndark++;
+        }
+        snow = n >= 4 && nsnow * 100 >= n * 85 && ncol * 100 <= n * 4 && ndark * 100 <= n * 5;
+        e->key = k; e->sum = sum; e->snow = snow;
     }
-    int snow = n >= 4 && nsnow * 100 >= n * 85 && ncol * 100 <= n * 4 && ndark * 100 <= n * 5;
-    e->key = k; e->sum = sum; e->snow = snow;
-    e->moy = snow ? (u16)(0x8000 | ((sr + n / 2) / n) | ((sg + n / 2) / n) << 5 | ((sb + n / 2) / n) << 10) : 0;
-    fx_snow_moy = e->moy;
+    /* texture de neige : 0x8000 | case de sa table (0x8000 seul : neige sans table, texture d'origine) */
+    fx_snow_moy = snow ? (u16)(0x8000 | (fx_snow ? ntab_get(p) : 0)) : 0;
     return snow;
 }
 u16 fx_snow_moy;
@@ -172,7 +277,7 @@ static void clear_part(int t, int N) {
 }
 static void perm_init(void), inv_init(void);
 void fx_begin(const u16 *buf, int S) {
-    fx_cur = 0;
+    fx_cur = 0; fx_hp = gpu_hproj();
     if (prof < 0) prof = getenv("FX_PROF") != 0;
     if (prof) pr_t0 = now_ms();
     if (!(fx_snow || fx_light || fx_speed) || S < 2) return;
@@ -375,7 +480,7 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
     /* neige sans relief possible (pas un sol, sommets de morceaux différents, objet du rider) : couleur de la neige
      * seulement, ombrage neutre, pour ne pas ressortir plus clair que la neige voisine */
     t->info = FX_3D | FX_SNOW | (obj ? FX_OBJ : 0) | 128;
-    if (!(v[0]->ok && v[1]->ok && v[2]->ok) || gte_hproj < 1 || obj) return;
+    if (!(v[0]->ok && v[1]->ok && v[2]->ok) || fx_hp < 1 || obj) return;
     /* positions dans la caméra (V) et dans le modèle (M) */
     double V[3][3], M[3][3]; Frame f;
     for (int k = 0; k < 3; k++) { V[k][0] = v[k]->vx; V[k][1] = v[k]->vy; V[k][2] = v[k]->vz; for (int c = 0; c < 3; c++) M[k][c] = v[k]->m[c]; }
@@ -430,7 +535,7 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
         t->my[k] = (B[0] * a0 + B[1] * a1 + B[2] * a2) * inv;
     }
     t->k = (float)sc;
-    t->fpk = (float)(1.0 / (gte_hproj * S));
+    t->fpk = (float)(1.0 / (fx_hp * S));
     t->mode = 2;
     if (P_(DBG) == 2) {
         static int nd; if (P->frames >= (u32)P_(DBF) && nd++ % 37 == 0 && nd < 3000) fprintf(stderr, "%u neige : n=(%.2f %.2f %.2f) nv=(%.2f %.2f %.2f) L=(%.2f %.2f %.2f) M0=(%.0f %.0f %.0f) emax=%.0f sc=%.3f z=%.0f\n",
@@ -526,11 +631,14 @@ static u32 snow_px(const FxTri *t, const FxView *w, double q, double dx, double 
 
 /* ------------------------------------------------------------------ neige différée */
 #define ARN 16384
-static FxTri *ar[16]; static int dn[16], bx0[16], by0[16], bx1[16], by1[16];
+static FxTri *ar[FX_TR]; static int dn[FX_TR], an[FX_TR], bx0[FX_TR], by0[FX_TR], bx1[FX_TR], by1[FX_TR];   /* par tranche (gpu_rows) */
 void fx_defer(FxTri *f, int t, int X1, int Y1, int X2, int Y2) {
-    if (f->mode != 2 || t < 0 || t >= 16) return;
-    if (!ar[t]) ar[t] = malloc(ARN * sizeof(FxTri));
-    if (!ar[t] || dn[t] >= ARN) return;          /* plein : calcul immédiat */
+    if (f->mode != 2 || t < 0 || t >= FX_TR) return;
+    if (dn[t] >= an[t] && an[t] < ARN) {          /* place agrandie au besoin (jusqu'à ARN) */
+        int nc = an[t] ? an[t] * 2 : 1024; FxTri *na = realloc(ar[t], nc * sizeof(FxTri));
+        if (na) { ar[t] = na; an[t] = nc; }
+    }
+    if (!ar[t] || dn[t] >= an[t]) return;        /* plein : calcul immédiat */
     int k = dn[t]++;
     f->X1 = X1; f->Y1 = Y1; ar[t][k] = *f;
     f->mode = 1; f->info = FX_3D | FX_SNOW | FX_DEF | (u32)k;
@@ -538,17 +646,17 @@ void fx_defer(FxTri *f, int t, int X1, int Y1, int X2, int Y2) {
     else { if (X1 < bx0[t]) bx0[t] = X1; if (Y1 < by0[t]) by0[t] = Y1; if (X2 > bx1[t]) bx1[t] = X2; if (Y2 > by1[t]) by1[t] = Y2; }
 }
 void fx_resolve(int t, int N) {
-    if (t < 0 || t >= 16 || !dn[t]) return;
+    if (t < 0 || t >= FX_TR || !dn[t]) return;
     double pt0 = prof > 0 && t == 0 ? now_ms() : 0;   /* (fil 0 seulement : les autres font autant en même temps) */
     FxG *G = fx_cur; size_t st = (size_t)1024 * G->S; const FxTri *a = ar[t];
     /* en x3 / x4, un calcul par bloc de 2 x 1 / 2 x 2 pixels agrandis (au centre du bloc, avec le triangle du pixel) :
      * les détails plus fins que 2 blocs sont effacés (fx_step), le bloc ne se voit pas */
     int sx = G->S >= 3 ? 2 : 1, sy = G->S >= 4 ? 2 : 1;
-    static u32 ck[16][4096], cv[16][4096]; static int cy[16][4096];
+    static u32 ck[FX_TR][4096], cv[FX_TR][4096]; static int cy[FX_TR][4096];
     if (bx1[t] >= (int)st || bx1[t] / sx >= 4096) return;
     for (int i = bx0[t] / sx; i <= bx1[t] / sx; i++) cy[t][i] = -1;
-    for (int Y = by0[t]; Y <= by1[t]; Y++) {
-        if (N > 1 && ((Y >> 3) % N) != t) continue;
+    int oy0, oy1; gpu_rows(t, N, &oy0, &oy1);   /* lignes de la tranche */
+    for (int Y = by0[t] > oy0 ? by0[t] : oy0; Y <= by1[t] && Y < oy1; Y++) {
         u32 *in = G->info + (size_t)Y * st; const float *w = G->w + (size_t)Y * st;
         u32 vk = 0; int bk = -1; FxView vw;       /* regard du bloc de 4 pixels en cours */
         int by = Y / sy; double cyy = by * sy + (sy - 1) * 0.5;
@@ -598,7 +706,7 @@ static void ao_init(void) {
     }
 }
 static void ao_part(int t, int N) {
-    int a = pp.a; float Rv = P_(AOR), H = gte_hproj > 1 ? gte_hproj : 300, aos = P_(AOS);
+    int a = pp.a; float Rv = P_(AOR), H = fx_hp > 1 ? fx_hp : 300, aos = P_(AOS);
     static const int bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     for (int gy = t; gy < pp.gh; gy += N) for (int gx = 0; gx < pp.gw; gx++) {
         int i = gx * a + a / 2, j = gy * a + a / 2;
@@ -747,7 +855,7 @@ void fx_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
         return;
     }
     ca.ok = 0;
-    pp.fb = fb; pp.g = g; pp.S = S; pp.X = X; pp.Y = Y; pp.W = W; pp.H = H;
+    pp.fb = fb; pp.g = g; pp.S = S; pp.X = X; pp.Y = Y; pp.W = W; pp.H = H; fx_hp = gpu_hproj();
     static size_t rows[512 * 4];
     if (H > 512 * 4) return;
     pp.st = 1024 * S; pp.wrap = X + W > pp.st; pp.row = rows;

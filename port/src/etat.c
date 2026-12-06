@@ -8,8 +8,10 @@
  * fichier est illisible ou tronqué.
  *
  * Pas dans l'état : le BIOS et le disque (ceux du joueur, vérifiés par l'empreinte), la carte mémoire (le fichier
- * .mcd reste celui du joueur), les caches d'affichage (copie agrandie, interpolation, positions précises : refaits).
- * L'état se prend entre deux images, hors de toute fonction lisible en cours (main.c) : rien n'est alors gardé sur la
+ * .mcd reste celui du joueur), les caches d'affichage (copie agrandie, images enregistrées : refaits ; main.c les
+ * remplit par un essai de quelques images juste après le chargement). Seules les positions précises du GTE encore
+ * valables suivent la machine (partie facultative en fin de fichier : les fichiers sans elle se chargent aussi).
+ * L'état se prend hors de toute fonction lisible en cours (main.c, entre deux blocs) : rien n'est alors gardé sur la
  * pile du C. */
 #include "psx.h"
 #include <stdio.h>
@@ -65,6 +67,14 @@ static void machine(int load) {
     cpu_state(st_io); hw_state(st_io); gte_state(st_io, load); gpu_state(st_io, load);
     cd_state(st_io); spu_state(st_io, load); mdec_state(st_io, load); sio_state(st_io);
 }
+/* après la machine, facultatif (un fichier qui s'arrête avant se charge aussi) : ce que l'affichage doit savoir des
+ * calculs faits avant la sauvegarde (positions précises du GTE), pour que la première image soit complète */
+#define ETAT_CACHES "CACHES1"
+static void caches(int load) {
+    if (!load) { st_io(ETAT_CACHES, 8); gte_cache_state(st_io, 0); return; }
+    if (sb_err || sb_pos + 8 > sb_len || memcmp(sb + sb_pos, ETAT_CACHES, 8)) return;
+    sb_pos += 8; gte_cache_state(st_io, 1);
+}
 static void head_fill(Head *h, u32 meta) {
     memset(h, 0, sizeof *h); memcpy(h->magic, ETAT_MAGIC, 8);
     h->version = ETAT_VERSION; h->sz_psx = sizeof(Psx); h->sz_cpu = sizeof(Cpu); h->sz_gte = sizeof(Gte);
@@ -73,7 +83,7 @@ static void head_fill(Head *h, u32 meta) {
 static void snapshot(u32 meta) {                     /* état actuel -> tampon */
     Head h; head_fill(&h, meta);
     sb_read = 0; sb_err = 0; sb_pos = 0;
-    st_io(&h, sizeof h); machine(0);
+    st_io(&h, sizeof h); machine(0); caches(0);
     sb_len = sb_pos;
 }
 
@@ -106,12 +116,12 @@ int etat_charger(const char *path, u32 *meta) {
     if (sb_err) { free(file); etat_erreur = "mémoire insuffisante"; return 0; }
     u8 *keep = sb; size_t keep_len = sb_len, keep_cap = sb_cap;
     sb = file; sb_cap = sb_len = (size_t)n; sb_read = 1; sb_err = 0; sb_pos = sizeof(Head);
-    machine(1);
+    machine(1); caches(1);
     int ok = !sb_err && sb_pos == sb_len;
     free(file);
     sb = keep; sb_len = keep_len; sb_cap = keep_cap;
     if (!ok) {
-        sb_read = 1; sb_err = 0; sb_pos = sizeof(Head); machine(1);
+        sb_read = 1; sb_err = 0; sb_pos = sizeof(Head); machine(1); caches(1);
         etat_erreur = "fichier tronqué ou abîmé : rien n'a changé"; return 0;
     }
     sb_read = 0;

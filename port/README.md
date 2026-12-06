@@ -128,10 +128,12 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   rafraîchissement 5,4), sans retenir le fil principal. Mêmes scènes, mêmes effets : x3 49 / 66 / 117 images/s,
   x2 69 / 76 / 123. Le dessin logiciel x4
   (1 200 primitives, 1,3 million de pixels) reste le mur sur ce processeur chargé, d'où la **qualité automatique**
-  (onglet CONFORT, clé `qualite_auto`, activée par défaut) : quand le fil principal dépasse son budget (16,7 ms par image
-  affichée en mode fluide, 90 % d'un VBlank sinon) pendant 2 s, un cran de moins dans l'ordre éclairage, rendu
-  x4 → x3, images intermédiaires, neige en dernier (l'effet le plus visible) (seuls les réglages activés comptent) ; nettement en dessous (moitié du budget)
-  pendant 5 s, un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min), et **jamais pendant
+  (onglet CONFORT, clé `qualite_auto`, activée par défaut) : quand les images les plus lentes (95e centile de chaque
+  seconde, pas la moyenne : une image sur deux trop lente fait une saccade qu'une moyenne cachait) dépassent le budget
+  (16,7 ms par image affichée en mode fluide, émulation ou dessin par le fil de rendu ; 90 % d'un VBlank sinon) pendant
+  2 s, un cran de moins dans l'ordre éclairage, rendu x4 → x3, sensation de vitesse, images intermédiaires, neige en
+  dernier (l'effet le plus visible) (seuls les réglages activés comptent) ; nettement en dessous (95e centile sous 60 %
+  du budget) pendant 5 s, un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min), et **jamais pendant
   une course** : le rétablir au milieu (moins de travail une fois coupé) faisait un va-et-vient visible, la neige qui
   disparaît et revient, la cadence qui passe de 60 à 25 images/s et retour (« ça disparaît tout le temps et ça saute
   l'image »). En x4 16:9 interpolé (16 cœurs chargés par d'autres programmes), neige + vitesse coûtent environ 10 ms par
@@ -139,6 +141,21 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   intermédiaires et ne les rend qu'au menu. Les réglages du
   joueur ne changent pas ; chaque pas est noté dans `cb2native.log` et affiché en bas du menu F1 (« Réglage
   automatique en cours : … ») ;
+- **image fluide dessinée pendant l'émulation** (mode fluide, Windows) : l'image interpolée agrandie (et ses effets :
+  neige, éclairage, vitesse, 16:9) est dessinée par un fil de rendu pendant que le fil principal émule les VBlank
+  suivants, puis montrée au tour d'après (une image de retard, environ 16 ms). Le fil de rendu travaille sur un état
+  figé au lancement (rectangle d'affichage, deux images enregistrées réservées parmi quatre, numéro d'image,
+  projection du GTE, état de la sensation de vitesse) ; tout ce qui touche la VRAM agrandie depuis le fil principal
+  attend d'abord la fin du dessin (`gpu_attente`). Le dessin agrandi est découpé en tranches de lignes contiguës
+  (4 par cœur, prises à tour de rôle) au lieu de lignes entrelacées : mêmes pixels. Vérifié : `--hash` identique à la
+  référence, et 30 vues sur 30 identiques au pixel près (titre, hub, Free Style 1 et 3, Board Park ; x4, tous les
+  effets, 16:9) entre l'ancien dessin direct (`--ishot`) et le nouveau dessin en parallèle (`--pshot F:alpha:img`,
+  lancé à l'image F, enregistré à F+1 pendant que l'émulation a continué). Mesures en fenêtre (x4, réglages du
+  propriétaire, 16 cœurs chargés par d'autres programmes, environ 25 s de course, journal « régularité ») : sans qualité automatique,
+  Free Style 1 passe de 33 à 44 images/s, Free Style 3 de 27 à 36, Board Park de 28 à 33 ; avec, la qualité
+  automatique garde les images intermédiaires et la neige (coupe éclairage, x3, vitesse) et les écarts de plus de
+  20 ms tombent de 56 % à 7 % des images (Board Park) et de 57 % à 6 % (Free Style 1) ; Free Style 3, la plus
+  lourde, finit sans images intermédiaires ni neige dans les deux cas (52 % → 34 %) ;
 - son : SPU (24 voix ADPCM, enveloppes ADSR), musique des pistes CD, audio XA des vidéos ;
 - carte mémoire (`carte_memoire_1.mcd` à côté de l'exe ; une carte `.srm` / `.mcd` de Batocera s'y copie telle quelle) ;
 - fenêtre Windows, cadence PAL 50 Hz (NTSC 60 Hz pour le disque américain), plein écran (Alt+Entrée ou F11), accéléré (Tab maintenu) ;
@@ -176,6 +193,19 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   Half Pipe, épreuve TM, classement, podium, menus). La table (clé, numéro, phrase) est une recette : phrases
   transcrites par Whisper, à relire dans la page de correction, puis reportées par `tools/soustitres.py
   voix_commentateur.json`. Rien ne change dans le jeu (même `--hash`) ;
+- **aperçu des parcours** (prototype, `src/apercu_parcours.c`, pas encore dans le menu ; White Resort seulement) : la photo
+  du parcours des écrans COURSE (hub Free Style et Compétition) et TOUR COMPETITION / ROUND (élément de 112 x 80 texels,
+  reconnu à l'empreinte de ses couleurs) est remplacée, à l'affichage x2..x4, par une vue du vrai parcours rendue par le
+  portage (x4, neige, éclairage, arbres redessinés) : cadre peint vert et transparent du jeu gardés, titre redessiné
+  (Liberation Sans, OFL, penchée et grossie, couleur du jeu, léger halo clair). Fabrication (tests) : `--vue-parcours
+  F0-F1:droite,haut,avant,lacet,tangage[:pose 2]` déplace la caméra de la course (crochet `gs_vue_hook` de
+  GsSetRefView2, nul en jeu ; pose relative à la caméra du jeu, ou trajet entre deux poses à partir de la position de
+  l'image F0 : avec la pause, le monde est figé et la caméra survole), `--sans-hud` (interface et flèche de guidage
+  pas dessinées dans l'image agrandie), `--apercu-sortie F0-F1:fichier.apc` (chaque image du jeu : recadrée en 7:5,
+  réduite à 448 x 320 par moyenne, tramée en 15 bits) ; affichage : `--apercu-cache dossier` (`whiteresort.apc` :
+  une image = vue fixe, plusieurs = boucle aller-retour). Le cache est calculé depuis le disque du joueur, jamais dans le
+  dépôt. Mesuré : x4 + effets ≈ 60 ms par image du jeu, capture et réduction ≈ 120 ms par image gardée ; composition à
+  l'affichage 1 à 3 ms par image de la vue (17 ms la première, avec le titre), gardée ensuite ;
 - **manettes** (`src/manettes.c`, onglet MANETTES du menu) : détection automatique et branchement à chaud, sans Steam
   ni DS4Windows ni bibliothèque (seulement des DLL de Windows chargées à l'exécution : `xinput1_4`, `hid`, `setupapi`,
   et `winmm` déjà liée). Un fil à part refait la liste toutes les 2 s ; un bandeau dit « Manette détectée : DualSense
@@ -217,22 +247,31 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   moitié écrit) ; il porte les tailles des structures de l'exe et une empreinte du disque : celui d'un autre disque ou
   d'un autre exe est refusé, et un fichier abîmé ne change rien (l'état d'avant est remis). Pas dedans : la carte
   mémoire (recharger un état ne remet pas une ancienne carte à la place de celle du joueur), le BIOS et le disque, les
-  caches d'affichage (refaits). L'état se prend entre deux images, quand aucune fonction lisible n'est en cours (rien
-  sur la pile du C) : en course, dans l'image même ; si une fonction lisible tient plusieurs images (fin d'image des
-  menus), les fonctions lisibles sont mises de côté au bout de 2 images (le code d'origine traduit fait le même calcul)
-  jusqu'à ce que l'état soit pris ; pendant un chargement, à la fin de celui-ci (jusqu'à 2 s). Un bandeau confirme
-  pendant 2 s. Vérifié : un état pris pendant le film d'ouverture, dans les menus, en sélection du rider ou en course
+  caches d'affichage (images enregistrées, image agrandie ; seules les positions précises du GTE encore valables
+  suivent, en fin de fichier, partie facultative). L'état se prend au premier moment où aucune fonction lisible n'est
+  en cours (rien sur la pile du C), entre deux blocs, même au milieu d'une image : en course, le VBlank tombe toujours
+  dans une fonction lisible (attente de la fin d'image), l'état est donc pris dès la fin de celle-ci ; si une fonction
+  lisible tient plusieurs images (fin d'image des menus), les fonctions lisibles sont mises de côté au bout de 2 images
+  (le code d'origine traduit fait le même calcul) jusqu'à ce que l'état soit pris ; pendant un chargement, à la fin de
+  celui-ci (jusqu'à 2 s). Au chargement, la machine tourne à part jusqu'à la 2e image du jeu (essai sans son ni
+  travail d'une image), puis l'état est rechargé en gardant l'image enregistrée pendant l'essai : la première image
+  montrée a déjà ses graphismes redessinés et sa neige (une image du jeu d'avance, tenue jusqu'à ce que le jeu la
+  redessine), au lieu de 3 à 4 VBlank en graphismes d'origine ; l'émulation repart exactement de l'état du fichier.
+  Un bandeau confirme pendant 2 s. Vérifié : un état pris pendant le film d'ouverture, dans les menus, en sélection du rider ou en course
   puis rechargé redonne au bit près la même partie (`--hash`, 700 à 4 000 images) que la partie continue, en code
   traduit comme avec `--exec blocs` ; prendre un état ne change pas la partie (même `--hash` que sans, sauf quand les
-  fonctions lisibles ont été mises de côté) ;
+  fonctions lisibles ont été mises de côté : écrans des menus seulement ; vérifié en course au Free Style, Half-pipe,
+  Board Park, Big Air Contest et Big Air Master, 6 décembre 2026) ;
 - **jauge de charge des figures** (onglet CONFORT, coupée par défaut, clé `jauge_figures`) : pendant l'élan d'un saut
   (rider accroupi, saut tenu), une petite croix en bas à gauche de l'image montre la rotation demandée : haut / bas =
   avant / arrière, droite / gauche = de côté ; graduation tous les 10 (un tour), branche pleine à 50 ; le centre est
   jaune pendant l'élan, la jauge reste 0,4 s après le départ du saut. Lue dans le bloc du rider du joueur (mêmes champs
-  dans SBC1, SBC2, FREE, BP et OMT, voir `air_jump_state` et `air_spin_keys` de `src/game/sbc1_g2.c`) : +26 état du
+  dans SBC1, SBC2, FREE, BP, OMT et TM, voir `air_jump_state` et `air_spin_keys` de `src/game/sbc1_g2.c`) : +26 état du
   saut (2 élan, 3 départ), +1860 rotation avant (+1 par image du jeu avec haut tenu, -1 avec bas, remise à 0 quand la
   direction est lâchée), +1864 rotation de côté (droite +, gauche -), +1876 images où le saut est tenu ; mêmes places
-  que dans la version US. Vérifié au Big Air (`--trace-jauge`). Dessinée par l'exe, rien n'est écrit dans le jeu ; pas
+  que dans la version US. L'épreuve est reconnue au premier secteur de son overlay (SBC2, BP, HP, OMT, TM et VS ont les
+  mêmes 32 premiers octets) ; riders de TM (Big Air Master) en 0x8009DD60. Vérifié au Big Air, au Board Park, au Big Air
+  Contest et au Big Air Master (`--trace-jauge`). Dessinée par l'exe, rien n'est écrit dans le jeu ; pas
   au Half Pipe (le jeu n'y a pas cette charge) ;
 - **passer l'intro** (onglet CONFORT, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
   l'écran titre, sans l'écran d'avertissement (carte mémoire, copie), la présentation (« presents », logo UEP) ni le

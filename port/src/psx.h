@@ -109,6 +109,8 @@ extern u16 *gpu_ivram;               /* image interpolée (même format que gpu_
 int  gpu_interp_info(u32 *shown, u32 *dt);
 int  gpu_interp_render(double alpha, int *dx, int *dy);
 void gpu_hv_refresh(void);            /* avant de lire gpu_hvram : la refaire si elle est périmée (mode fluide) */
+void gpu_garde_prendre(void);         /* fin de l'essai d'une sauvegarde rapide : garder l'image agrandie affichée */
+int  gpu_garde(const u16 **buf, int *x, int *y, int w, int h);   /* 1 : juste après le rechargement, montrer celle-là */
 /* aperçu « sans / avec » du menu (apercu.c) : dernière image redessinée telle quelle dans gpu_ivram à l'échelle S
  * (1 à 4), réglages globaux du moment + mode simulé (bits RR_*) ; what : primitives dont la boîte (pixels d'origine,
  * relatifs au coin dx, dy) est rendue dans box[4] ; alpha : 1 telle quelle, 0,5 à mi-chemin de l'image précédente ;
@@ -124,6 +126,16 @@ void gpu_flush(void);                /* dessine le lot en attente dans la mémoi
 void gpu_display_rect(int *x, int *y, int *w, int *h, int *is24);
 void gpu_draw_offset(int *x, int *y);   /* décalage du dessin (commande E5) */
 void gpu_vblank(void);
+/* rendu des images fluides dans un autre fil, pendant l'émulation du VBlank suivant (main.c) : ce que le rendu lit de
+ * l'émulation est figé au lancement (gpu_fige_prendre, fil de l'émulation), vu par le fil de rendu (gpu_fige) et rendu
+ * à l'émulation après la fin du rendu (gpu_fige_rendre) ; gpu_attente (main.c) attend la fin du rendu en cours */
+typedef struct { int on, x, y, w, h, is24, rl, rp; u32 frames; float hproj; } GpuFige;
+void gpu_fige_prendre(GpuFige *f);
+void gpu_fige(const GpuFige *f);
+void gpu_fige_rendre(void);
+u32  gpu_frames(void);                 /* VBlank vu par le rendu (figé dans le fil de rendu) */
+float gpu_hproj(void);                /* gte_hproj vu par le rendu (idem) */
+extern void (*gpu_attente)(void);
 
 /* CD-ROM */
 int  cd_open(const char *path);         /* .chd, .cue (un ou plusieurs .bin), .bin seul, .iso (cdrom.c) */
@@ -164,6 +176,7 @@ typedef void (*StIo)(void *p, size_t n);
 void cpu_state(StIo io); void hw_state(StIo io); void gte_state(StIo io, int load);
 void gpu_state(StIo io, int load); void cd_state(StIo io); void spu_state(StIo io, int load);
 void mdec_state(StIo io, int load); void sio_state(StIo io);
+void gte_cache_state(StIo io, int load);               /* facultatif, en fin de fichier : positions précises du GTE (affichage) */
 int  etat_sauver(const char *path, u32 meta);           /* 1 si écrit */
 int  etat_charger(const char *path, u32 *meta);         /* 1 si chargé ; 0 : machine inchangée (etat_erreur dit pourquoi) */
 extern const char *etat_erreur;

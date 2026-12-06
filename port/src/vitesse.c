@@ -507,6 +507,18 @@ void vit_gte_vertex(double x, double y, double z, int sx, int sy) {
 }
 
 /* ------------------------------------------------------------------ dessin */
+/* État figé pour le dessin (vit_fige, quand l'image à dessiner est choisie) : le dessin peut se faire dans un autre fil
+ * pendant que l'émulation avance et fait avancer la simulation (main.c, images fluides). W, H, S : comme vit_post. */
+static struct { __typeof__(st) st; __typeof__(mv) mv; Pt air[NAIRM], spr[NSPR]; Drop drop[NDROP]; int ox, oy, course; u32 frames; float alpha; } fz;
+void vit_fige(float alpha, int W, int H, int S) {
+    fz.course = vit_course; fz.alpha = alpha; fz.frames = P->frames;
+    if (!st.on || !vit_course || S < 2 || H > 4096 || W > 4096 || P->frames - st.vbl > 12) { fz.st.on = 0; return; }
+    st.dw = (float)(W / S); st.dh = (float)(H / S);   /* taille de l'image affichée (pixels d'origine), pour la simulation */
+    fz.st = st; fz.mv = mv;
+    memcpy(fz.air, air, sizeof air); memcpy(fz.spr, spr, sizeof spr); memcpy(fz.drop, drop, sizeof drop);
+    gpu_draw_offset(&fz.ox, &fz.oy);
+}
+
 typedef struct { float x0, y0, x1, y1, z0, z1, r, a, cr, cg, cb, sd, tp; int bx0, by0, bx1, by1; } Seg;   /* traînée (pixels de l'image) ; sd : ombrage (volume) ; tp : traînée effilée */
 #define NSEG (NAIRM + NSPR)
 static Seg seg[NSEG]; static int nseg;
@@ -669,12 +681,12 @@ static void add_seg(const Pt *f, float al, float shut, float rad, float alpha, f
     if (A[2] < zn && B[2] < zn) return;
     if (A[2] < zn) { float s = (zn - B[2]) / (A[2] - B[2]); for (int a = 0; a < 3; a++) A[a] = B[a] + (A[a] - B[a]) * s; }
     if (B[2] < zn) { float s = (zn - A[2]) / (B[2] - A[2]); for (int a = 0; a < 3; a++) B[a] = A[a] + (B[a] - A[a]) * s; }
-    float h = st.h * S;
+    float h = fz.st.h * S;
     Seg *e = &seg[nseg];
     e->x0 = dp.px0 + h * A[0] / A[2]; e->y0 = dp.py0 + h * A[1] / A[2];
     e->x1 = dp.px0 + h * B[0] / B[2]; e->y1 = dp.py0 + h * B[1] / B[2];
     e->z0 = A[2]; e->z1 = B[2];
-    float z = B[2], rp = h * rad / z, rc = P_(COC) * S / 4 * fabsf(1 - st.zf / z) * 0.5f;
+    float z = B[2], rp = h * rad / z, rc = P_(COC) * S / 4 * fabsf(1 - fz.st.zf / z) * 0.5f;
     rc = fminf(rc, 34 * S / 4);                          /* flou de mise au point borné : un flocon tout près reste une tache douce */
     float r = sqrtf(rp * rp + rc * rc + 0.36f);
     float cov = (rp * rp + 0.5f) / (r * r);              /* lumière étalée par le flou */
@@ -756,7 +768,7 @@ static void draw_drop(const Drop *d, int t, int N) {   /* lignes j avec j % N ==
     }
 }
 
-static void drop_part(int t, int N) { for (int i = 0; i < NDROP; i++) if (drop[i].on) draw_drop(&drop[i], t, N); }
+static void drop_part(int t, int N) { for (int i = 0; i < NDROP; i++) if (fz.drop[i].on) draw_drop(&fz.drop[i], t, N); }
 
 static void mark(int x, int y, u32 col) {
     for (int a = -6; a <= 6; a++) {
@@ -774,9 +786,9 @@ void vit_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     if (prof < 0) { const char *e = getenv("VIT_PROF"); prof = e ? atoi(e) : 0; }
     double t0 = prof ? now_ms() : 0;
     tune();
-    if (!st.on || !vit_course || S < 2 || H > 4096 || W > 4096 || P->frames - st.vbl > 12) return;
-    float k = st.k;
-    int ndrop = 0; for (int i = 0; i < NDROP; i++) ndrop += drop[i].on;
+    if (!fz.st.on || !fz.course || S < 2 || H > 4096 || W > 4096 || fz.frames - fz.st.vbl > 12) return;
+    float k = fz.st.k;
+    int ndrop = 0; for (int i = 0; i < NDROP; i++) ndrop += fz.drop[i].on;
     dp.fb = fb; dp.S = S; dp.X = X; dp.Y = Y; dp.W = W; dp.H = H; dp.st = 1024 * S; dp.wrap = X + W > dp.st;
     dp.g = fx_info(buf, S);
     for (int j = 0; j < H; j++) drow[j] = (size_t)((Y + j) % (512 * S)) * dp.st;
@@ -795,19 +807,18 @@ void vit_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     if (needsrc) { dp.src = src; dp.half = src + npx; par(copy_part); }
     else if (dp.zb) par(zb_part);
     if (prof) PT[1][pn] = now_ms() - t0;
-    float al = clampf(vit_alpha, 0, 1);
+    float al = clampf(fz.alpha, 0, 1);
     /* point de fuite : la direction du mouvement à l'écran */
-    float h = st.h * S;
+    float h = fz.st.h * S;
     /* centre de la projection : décalage du dessin (ramené au tampon affiché) + décalage du GTE */
     {
-        int ox, oy, w0 = W / S, h0 = H / S; gpu_draw_offset(&ox, &oy);
-        st.dw = (float)w0; st.dh = (float)h0;
-        dp.px0 = ((float)((((ox - X / S) % w0) + w0) % w0) + st.ofx) * S;
-        dp.py0 = ((float)((((oy - Y / S) % h0) + h0) % h0) + st.ofy) * S;
-        if (dbg >= 0) fprintf(stderr, "post %u : off=(%d %d) X,Y=(%d %d) %dx%d ofs GTE=(%.1f %.1f) h=%.0f -> centre (%.0f %.0f) rider=%d rc=(%.0f %.0f %.0f) lo=(%.0f %.0f %.0f) hi=(%.0f %.0f %.0f)\n", P->frames, ox, oy, X, Y, W, H, st.ofx, st.ofy, st.h, dp.px0, dp.py0,
+        int ox = fz.ox, oy = fz.oy, w0 = W / S, h0 = H / S;
+        dp.px0 = ((float)((((ox - X / S) % w0) + w0) % w0) + fz.st.ofx) * S;
+        dp.py0 = ((float)((((oy - Y / S) % h0) + h0) % h0) + fz.st.ofy) * S;
+        if (dbg >= 0) fprintf(stderr, "post %u : off=(%d %d) X,Y=(%d %d) %dx%d ofs GTE=(%.1f %.1f) h=%.0f -> centre (%.0f %.0f) rider=%d rc=(%.0f %.0f %.0f) lo=(%.0f %.0f %.0f) hi=(%.0f %.0f %.0f)\n", fz.frames, ox, oy, X, Y, W, H, fz.st.ofx, fz.st.ofy, fz.st.h, dp.px0, dp.py0,
             cams[cc].rider, cams[cc].rc[0], cams[cc].rc[1], cams[cc].rc[2], cams[cc].rlo[0], cams[cc].rlo[1], cams[cc].rlo[2], cams[cc].rhi[0], cams[cc].rhi[1], cams[cc].rhi[2]);
     }
-    if (mv.v[2] > 100) { dp.fx = dp.px0 + h * mv.v[0] / mv.v[2]; dp.fy = dp.py0 + h * mv.v[1] / mv.v[2]; }
+    if (fz.mv.v[2] > 100) { dp.fx = dp.px0 + h * fz.mv.v[0] / fz.mv.v[2]; dp.fy = dp.py0 + h * fz.mv.v[1] / fz.mv.v[2]; }
     else { dp.fx = W * 0.5f; dp.fy = H * 0.5f; }
     dp.fx = clampf(dp.fx, W * 0.2f, W * 0.8f); dp.fy = clampf(dp.fy, H * 0.2f, H * 0.8f);
     double t1 = prof ? now_ms() : 0;
@@ -815,31 +826,31 @@ void vit_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     if (prof) PT[2][pn] = now_ms() - t1;
     /* traînées */
     nseg = 0;
-    float shut = P_(SH) / (mv.dv ? mv.dv : 2);
+    float shut = P_(SH) / (fz.mv.dv ? fz.mv.dv : 2);
     float dens = P_(AMIN) + (1 - P_(AMIN)) * k;
     int nair = (int)fminf(P_(NAIR), NAIRM);
     for (int i = 0; i < nair; i++) {
-        const Pt *f = &air[i];
+        const Pt *f = &fz.air[i];
         float vis = sstep(dens, dens - 0.08f, f->rank) * sstep(0, 0.35f, f->age);
         if (vis <= 0) continue;
         add_seg(f, al, shut, f->r, P_(FA) * f->a * vis, 246, 249, 255, 0, 35);   /* un flocon plus près que 35 a déjà frôlé la caméra (et coûterait un disque énorme) */
     }
     int nsa = nseg;
     for (int i = 0; i < NSPR; i++) {
-        const Pt *f = &spr[i]; if (!f->kind) continue;
+        const Pt *f = &fz.spr[i]; if (!f->kind) continue;
         float ph = f->age / f->life, vis = sstep(0, 0.08f, ph) * (1 - sstep(0.35f, 1.0f, ph));
         add_seg(f, al, shut, f->r, P_(SPA) * f->a * vis, 252 * f->c[0], 252 * f->c[1], 255 * f->c[2], 1, 10);
     }
     if (dbg >= 0) {
-        int na = 0, ns = 0; for (int i = 0; i < NSPR; i++) ns += spr[i].kind != 0;
-        for (int i = 0; i < nair; i++) na += air[i].p[2] > 10;
-        fprintf(stderr, "post %u : %d traînées, air %d, poudreuse %d, k=%.2f, gouttes %d, info %s\n", P->frames, nseg, na, ns, k, ndrop, dp.g ? "oui" : "non");
+        int na = 0, ns = 0; for (int i = 0; i < NSPR; i++) ns += fz.spr[i].kind != 0;
+        for (int i = 0; i < nair; i++) na += fz.air[i].p[2] > 10;
+        fprintf(stderr, "post %u : %d traînées, air %d, poudreuse %d, k=%.2f, gouttes %d, info %s\n", fz.frames, nseg, na, ns, k, ndrop, dp.g ? "oui" : "non");
         for (int i = 0; i < 6 && i < nseg; i++) fprintf(stderr, "  seg (%.0f %.0f)-(%.0f %.0f) z %.0f r %.1f a %.3f\n", seg[i].x0, seg[i].y0, seg[i].x1, seg[i].y1, seg[i].z1, seg[i].r, seg[i].a);
     }
     if (prof == 3) {   /* surface couverte par les traînées (pixels) : flocons, poudreuse */
         double A[2] = { 0, 0 };
         for (int i = 0; i < nseg; i++) { float L = hypotf(seg[i].x1 - seg[i].x0, seg[i].y1 - seg[i].y0); A[i >= nsa] += 3.14f * seg[i].r * seg[i].r + 2 * seg[i].r * L; }
-        fprintf(stderr, "surface %u : flocons %d %.0f px, poudreuse %d %.0f px\n", P->frames, nsa, A[0], nseg - nsa, A[1]);
+        fprintf(stderr, "surface %u : flocons %d %.0f px, poudreuse %d %.0f px\n", fz.frames, nsa, A[0], nseg - nsa, A[1]);
     }
     double t2 = prof ? now_ms() : 0;
     if (nseg) par(seg_part);
@@ -848,9 +859,9 @@ void vit_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     if (prof) { PT[3][pn] = t3 - t2; PT[4][pn] = now_ms() - t3; }
     if (P_(DBG) == 1) {
         mark((int)dp.fx, (int)dp.fy, 0xff0000);
-        if (st.rider && st.feet[2] > 10) mark((int)(dp.px0 + h * st.feet[0] / st.feet[2]), (int)(dp.py0 + h * st.feet[1] / st.feet[2]), 0x00ff00);
-        float sd[3] = { st.feet[0] + st.side[0] * 55, st.feet[1] + st.side[1] * 55, st.feet[2] + st.side[2] * 55 };
-        if (st.rider && sd[2] > 10) mark((int)(dp.px0 + h * sd[0] / sd[2]), (int)(dp.py0 + h * sd[1] / sd[2]), 0x0000ff);
+        if (fz.st.rider && fz.st.feet[2] > 10) mark((int)(dp.px0 + h * fz.st.feet[0] / fz.st.feet[2]), (int)(dp.py0 + h * fz.st.feet[1] / fz.st.feet[2]), 0x00ff00);
+        float sd[3] = { fz.st.feet[0] + fz.st.side[0] * 55, fz.st.feet[1] + fz.st.side[1] * 55, fz.st.feet[2] + fz.st.side[2] * 55 };
+        if (fz.st.rider && sd[2] > 10) mark((int)(dp.px0 + h * sd[0] / sd[2]), (int)(dp.py0 + h * sd[1] / sd[2]), 0x0000ff);
     }
     if (prof) {   /* minimum et médiane sur 24 images : le minimum approche le coût sur une machine au repos */
         PT[0][pn] = now_ms() - t0;
