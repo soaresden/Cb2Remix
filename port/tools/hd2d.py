@@ -43,7 +43,9 @@ SEUILS = {('petite', 'L'): 0.40, ('petite', '7'): 0.40,
           ('petite', 'sec'): 0.40, (None, 'mph'): 0.40,
           ('bandeau16', 'PRESS START'): 0.40, ('bandeau16', 'ALL'): 0.38,   # PRESS START d'origine (0,45 de justesse) restait en pixels
           ('chargement/fleche', '↑+/↓+'): 0.40, ('note', 'BOO!'): 0.42, ('resultat', 'YOU LOSE'): 0.42,
-          ('boutons', 'SELECT'): 0.40}
+          ('boutons', 'SELECT'): 0.40,
+          # noms sur les photos des parcours : traits d'un texel, anticrénelés sur le ciel (recouvrement 0,2 à 0,4 même juste)
+          ('photo', None): 0.18}
 VERSION_MESURE = 3                              # à monter quand fit() change (invalide le cache)
 
 # Familles d'écriture : nom -> polices permises (plusieurs quand le jeu mélange deux dessins dans une même planche :
@@ -59,7 +61,7 @@ POLICES = {'petite': 'passion', 'bandeau12': 'knewave', 'bandeau16': 'knewave', 
 # Familles dessinées « pleines » : la planche des juges est rayée une ligne sur deux (une ligne claire, une sombre) et
 # READY est chromé en dégradé : tout l'opaque est du remplissage, le contour n'est pas mesuré.
 POLICES.update({'resultat': 'knewave', 'vs': 'luckiest', 'classement': 'luckiest', 'chronorank': 'changa', 'graffiti': 'knewave'})
-FAMILLES['unite'] = ['marker', 'liberation']
+FAMILLES['unite'] = ['noto']
 FAMILLES['wearlogo'] = ['knewave', 'marker', 'bangers']
 FAMILLES['note'] = ['luckiest', 'bangers']        # UNCOOL! est plus serré que GOOD! (Bangers)
 FAMILLES['bust'] = ['knewave', 'marker']; FAMILLES['fin'] = ['knewave', 'marker']   # pinceaux voisins, chacun le mieux ajusté
@@ -330,9 +332,35 @@ CATALOGUE += [dict(text=t, font='marker', r=r, zone=z, fond=VERTS, tol=2, fam='s
               [('LENGTH', T1, (0, 3, 52, 21)), ('MAXSLOPE', T1, (0, 24, 58, 21)), ('AVESLOPE', T1, (0, 45, 57, 20)),
                ('BEST', T2, (8, 0, 58, 24)), ('TIME', T2, (0, 22, 42, 18)), ('TRICK', T2, (0, 40, 48, 17)), ('TOTAL', T2, (0, 58, 46, 18)),
                ('Pts', T2, (82, 40, 23, 17)), ('Pts', T2, (82, 58, 23, 18)), ('OFFICIAL TIME', T3, (2, 0, 102, 18))]]
-# unités des longueurs et des pentes (m, °), petits signes bleu-vert à droite des valeurs
+# fiche d'un parcours du Big Air : BEST jaune en biais (monte vers la droite) et Pts brun (page 384,0, palette 832,464)
+T4 = (384, 0, 0, 832, 464, 104, 150, 105, 35)
+# (famille à part : ses voisines LENGTH... restent celles mesurées sur la fiche du Free Style ; Pts = ses texels orangés et
+# son reflet clair, tout en remplissage, le contour brun foncé imposé)
+CATALOGUE += [dict(text='BEST', font='knewave', r=T4, zone=(0, 0, 50, 33), fond=VERTS, tol=2, rots=(8, 12, 16, 20, 24, 28), fam='splash/ba'),
+              dict(text='Pts', font=['knewave', 'marker'], r=T4, zone=(78, 11, 27, 24), texte=lambda c: (c[..., 0] >= 10) & (c[..., 0] - c[..., 2] >= 5),
+                   plein=True, force=dict(orad=1.0, sdx=1, sdy=1, shadow=(6, 3, 1)), fam='ptsba')]
+# nom du parcours peint sur sa photo (gris foncé penché, sur le ciel ou la neige) : toutes les photos passent par la même
+# place de la mémoire vidéo (page 576,256 en 8 bits) ; chaque nom n'est cherché que dans sa photo (si : empreinte de la
+# photo entière) ; zone = l'encre (gris neutre, canal le plus fort <= 19) à un texel près
+PHOTO = (576, 256, 1, 768, 454, 0, 128, 113, 81)
+CATALOGUE += [dict(text=t, font='liberation', r=PHOTO, zone=z, si=si, texte=lambda c: (c.max(-1) <= 19) & (c.max(-1) - c.min(-1) <= 6),
+                   plein=True, skews=(0.3,), fam='photo') for si, t, z in (
+    (0x9e9359d9, 'STADIUM', (29, 10, 38, 11)), (0x9e9359d9, 'KICKER', (54, 16, 34, 11)),
+    (0xfae232d5, 'WHITE RESORT', (15, 14, 72, 12)),
+    (0x00a42df3, 'SUNSET DOWNHILL', (17, 15, 83, 12)),
+    (0x09bcf3e3, 'BEAR', (16, 12, 24, 8)), (0x09bcf3e3, 'IN THE FOREST', (19, 20, 67, 10)),
+    (0x5b5be76b, 'DIVE INTO', (10, 54, 56, 11)), (0x5b5be76b, 'THE CAVE', (38, 65, 48, 11)),
+    (0x6761c800, 'RAILROAD', (19, 11, 46, 9)), (0x6761c800, 'TRIP', (55, 19, 20, 8)),
+    (0x632f1f2f, 'TAKE IT EASY', (16, 50, 64, 13)),
+    (0x932f166c, 'PIPELINE CANYON', (14, 10, 79, 11)),
+    (0x59b46fad, 'FREEZING POINT', (17, 52, 82, 12)),
+    (0xb37d26fe, 'WINDING RIVER', (16, 53, 76, 14)),
+    (0x404d5c11, 'SNOW RUINS', (31, 52, 62, 12)))]
+# unités des longueurs et des pentes (m, °), petits signes bleu-vert à droite des valeurs, à moitié hors de la tache
+# verte (fond transparent) : m penché et ° gras de Noto Black Italic (le m de Permanent Marker ressortait en « м », le °
+# de Liberation en anneau fin qu'on ne voyait pas)
 CATALOGUE += [dict(text=t, font=f, r=T1, zone=z, fond=VERTS, tol=2, fam='unite') for t, f, z in
-              [('m', 'marker', (91, 10, 14, 11)), ('°', 'liberation', (94, 26, 10, 9)), ('°', 'liberation', (94, 46, 10, 9))]]
+              [('m', 'noto', (91, 10, 14, 11)), ('°', 'noto', (94, 26, 10, 9)), ('°', 'noto', (94, 46, 10, 9))]]
 CATALOGUE += [(t, 'caveat', (320, 0, 0, 768, 464, 80, 160, 49, 33), None, 'nom_rider') for t in ['YAGGI']]
 # écran BOARD : types de planche, MAX, pilules du style (texte jaune saturé sur pilule bleu-gris)
 CATALOGUE += [(t, 'marker', (320, 256, 0, 960, 455, u, 240, 64, 16), None, 'type') for t, u in [('TYPE-1', 0), ('TYPE-2', 64), ('TYPE-3', 128), ('SPECIAL', 192)]]
@@ -485,10 +513,18 @@ def raster(polys, W, H, ss=4):
     return acc.reshape(H, ss, W, ss).mean((1, 3))
 
 
-def place(font, text, skew, track, box):
-    """polygones du texte, penchés de skew, mis dans la boîte box = (x0, y0, x1, y1) en texels"""
+SKEWS = (0, -0.06, -0.12, 0.06)   # pentes essayées ; mises par mesure_partielle (entrée skews : noms en italique des photos)
+ROTS = (0,)   # angles essayés (degrés, positif : le texte monte vers la droite) ; mis par mesure_partielle (entrée rots)
+
+
+def place(font, text, skew, track, box, rot=0):
+    """polygones du texte, penchés de skew, tournés de rot degrés (BEST en biais du Big Air), mis dans la boîte
+    box = (x0, y0, x1, y1) en texels"""
     cs = layout(font, text, track)
     cs = [[(x - skew * y, y, on) for x, y, on in c] for c in cs]
+    if rot:
+        ca, sa = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+        cs = [[(x * ca + y * sa, y * ca - x * sa, on) for x, y, on in c] for c in cs]
     polys = [flatten(c) for c in cs]
     allp = np.array([p for P in polys for p in P])
     mx, my = allp.min(0); Mx, My = allp.max(0)
@@ -590,16 +626,17 @@ def fit(font, text, t, plein=False):
     if '|' in text: return fit_multi(font, text, t, c, alpha, fill)
     best = None
     tracks = (0,) if len(text) == 1 else (-0.04, -0.02, 0, 0.02, 0.05)
-    for skew in (0, -0.06, -0.12, 0.06):
-        for track in tracks:
-            for dx0 in (-0.5, 0, 0.5):
-                for dx1 in (-0.5, 0, 0.5):
-                    box = (box0[0] + dx0, box0[1], box0[2] + dx1, box0[3])
-                    P, _ = place(font, text, skew, track, box)
-                    s = iou(raster(P, W, H) >= 0.5, fill)
-                    if not best or s > best[0]: best = (s, skew, track, box)
-    s, skew, track, box = best
-    P, C = place(font, text, skew, track, box)
+    for rot in ROTS:
+        for skew in SKEWS:
+            for track in tracks:
+                for dx0 in (-0.5, 0, 0.5):
+                    for dx1 in (-0.5, 0, 0.5):
+                        box = (box0[0] + dx0, box0[1], box0[2] + dx1, box0[3])
+                        P, _ = place(font, text, skew, track, box, rot)
+                        s = iou(raster(P, W, H) >= 0.5, fill)
+                        if not best or s > best[0]: best = (s, skew, track, box, rot)
+    s, skew, track, box, rot = best
+    P, C = place(font, text, skew, track, box, rot)
     wg = 0                                                  # graisse : essayée, déforme (BIG AIR) ; gardée à 0
     dark = alpha & ~fill
     bs = (iou(fill, alpha), 0, 0, 0)
@@ -616,8 +653,8 @@ def fit(font, text, t, plein=False):
     x0, y0, x1, y1 = box
     nb = (max(x0, m), max(y0, m), min(x1, W - m - sdx), min(y1, H - m - sdy))
     if nb != tuple(box) and nb[2] - nb[0] > 1 and nb[3] - nb[1] > 1:
-        box = nb; P, C = place(font, text, skew, track, box)
-    R = dict(score=s, ombre_score=bs[0], skew=skew, track=track, box=box, C0=C, contours=contain(C, W, H, ro, sdx, sdy),
+        box = nb; P, C = place(font, text, skew, track, box, rot)
+    R = dict(rot=rot, score=s, ombre_score=bs[0], skew=skew, track=track, box=box, C0=C, contours=contain(C, W, H, ro, sdx, sdy),
              orad=ro, sdx=sdx, sdy=sdy, wg=wg)
     R.update(colors(t, c, alpha, fill))
     return R
@@ -937,7 +974,7 @@ def aligne(G, fonts, rapport):
     """membres G d'une famille (paramètres déjà unifiés) : contours replacés, par groupe (famille, taille de case)"""
     groupes = {}
     for R in G:
-        if R.get('calque') or 'layers' in R or not R.get('pk'): continue
+        if R.get('calque') or 'layers' in R or not R.get('pk') or R.get('rot'): continue   # (texte tourné : laissé tel que mesuré)
         groupes.setdefault((R['fam'], R['w'], R['h']), []).append(R)
     for (fam, W, H), M in sorted(groupes.items()):
         ro = M[0]['orad'] + max(0, M[0]['wg']); sdx, sdy = M[0]['sdx'], M[0]['sdy']
@@ -1060,7 +1097,7 @@ def mesure(fonts, text, fk, t, h, cache, plein=False):
     best = None
     for tx in textes:
         for pk in polices:
-            key = (VERSION_MESURE, tx, str(pk), h, t.shape[1], t.shape[0]) + ((True,) if plein else ())
+            key = (VERSION_MESURE, tx, str(pk), h, t.shape[1], t.shape[0]) + ((True,) if plein else ()) + ((ROTS,) if ROTS != (0,) else ()) + ((SKEWS,) if SKEWS != (0, -0.06, -0.12, 0.06) else ())
             R = cache[key] if key in cache else False
             if R is False or (R and '|' in tx and 'segs' not in R):       # (segs : boîtes des morceaux, ajoutées après les premières mesures)
                 R = fit([fonts[k] for k in pk] if isinstance(pk, tuple) else fonts[pk], tx, t, plein)
@@ -1144,6 +1181,7 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
     for els, vr in dumps:
         if not ent.get('vram') and not all(present(els, tuple(r), None) for r, _, _ in pieces): continue   # vram : empreinte want dans la mémoire vidéo
         dec = [decode(vr, tuple(r)) for r, _, _ in pieces]
+        if ent.get('si') is not None and fnv(dec[0]) != ent['si']: continue   # dans cette image seulement (photo d'un parcours)
         W = max(dx + r[7] for r, dx, _ in pieces); H = max(dy + r[8] for r, _, dy in pieces)
         canvas = np.zeros((H, W), np.uint16)
         for t, (r, dx, dy) in zip(dec, pieces): canvas[dy:dy + r[8], dx:dx + r[7]] = t
@@ -1160,8 +1198,11 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
     for hz, (tz, dec) in variants.items():
         t = tz.copy(); t[fond_masque(tz, ent.get('fond'), ent.get('tol', 3), ent.get('texte'))] = 0
         if (t != 0).sum() < 4: print('  rejeté %-14s %08x (zone vide hors du fond)' % (nom, hz)); continue
+        global ROTS, SKEWS
+        ROTS = tuple(ent.get('rots', (0,))); SKEWS = tuple(ent.get('skews', (0, -0.06, -0.12, 0.06)))
         R = mesure(fonts, ent['text'], ent['font'], t, hz, cache, ent.get('plein') or ent.get('fam') in PLEIN)
-        if not R or R['score'] < SEUILS.get((ent.get('fam'), nom), SEUIL): print('  rejeté %-14s %08x %s' % (nom, hz, R and round(R['score'], 2))); continue
+        ROTS = (0,); SKEWS = (0, -0.06, -0.12, 0.06)
+        if not R or R['score'] < SEUILS.get((ent.get('fam'), nom), SEUILS.get((ent.get('fam'), None), SEUIL)): print('  rejeté %-14s %08x %s' % (nom, hz, R and round(R['score'], 2))); continue
         if ent.get('force'):                                  # contour / ombre imposés (fond trop sombre pour les mesurer)
             R.update(ent['force']); R['contours'] = contain(R['C0'], zw, zh, R['orad'] + max(0, R['wg']), R['sdx'], R['sdy'])
         print('%-18s %08x  recouvrement %.2f  silhouette %.2f  penche %.2f  espace %.2f  contour %.1f  ombre (%d,%d)  graisse %+.2f  %s (partielle)' % (
