@@ -228,7 +228,9 @@
   if (window.Galerie) for (const ty of ['tenue', 'planche']) Galerie.chargerIndex('galerie/', { type: ty }).then((l) => { COMM[ty] = l; if (l.length) rerender(); }).catch(() => {});
   const examples = () => {   // the site's examples, the folder's outfits (customcostumes/), the community's
     const L = (S.skinIdx || []).map((k) => ({ src: 'site', rider: k.rider, slot: k.slot, name: (I18N.lang === 'en' && k.name_en) || k.name, author: k.author, json: () => fetchJson('skins/' + k.file), key: 'site:' + k.file }));
-    if (St.G) St.G.costumes.forEach((c) => L.push({ src: 'mine', rider: c.j.rider, slot: c.slot, name: c.name, file: c.file, json: async () => c.j, key: 'mine:' + c.file }));
+    // a copy of one of the site's examples in the folder (the PC kit puts them there) is shown once, as the example
+    const isEx = (c) => (S.skinIdx || []).some((k) => k.file === c.file && k.name === c.j.name && k.slot === c.slot);
+    if (St.G) St.G.costumes.filter((c) => !isEx(c)).forEach((c) => L.push({ src: 'mine', rider: c.j.rider, slot: c.slot, name: c.name, file: c.file, json: async () => c.j, key: 'mine:' + c.file }));
     COMM.tenue.forEach((c) => L.push({ src: 'comm', rider: c.rider, slot: c.slot, name: c.name, author: c.author, comm: c, key: 'comm:' + c.dir }));
     return L.filter((x) => RIDERS.some((r) => r.id === x.rider && r.slots.some((s) => s.id === x.slot)));
   };
@@ -328,6 +330,8 @@
     const prev = mk('div', 'bprev'), pc = mk('canvas'); pc.width = 256; pc.height = 64; prev.append(pc); col.append(prev);
     const blk = (id, k) => { const d = mk('div', 'pblk'), h = mk('label', 'plab'), s = mk('select', 'lbox'); s.id = id; h.htmlFor = id; h.dataset.k = k; s.size = 6; d.append(h, s); col.append(d); return { d, h, s }; };
     const G = blk('bkG', 'bListGame'), M = blk('bkM', 'bListMine'); M.d.classList.add('mine');
+    G.seg = mk('span', 'seg bseg'); G.h.after(G.seg);   // the 3 styles, one at a time (like the game's BOARD screen)
+    Board.STYLES.forEach((n, i) => { const b = mk('button', null, n); b.type = 'button'; b.dataset.s = i; b.onclick = () => { B.gs = i; fillBoards(); }; G.seg.append(b); });
     const acts = mk('div', 'pacts'); col.append(acts);
     $('#bwork').prepend(col);
     return { pc, G, M, acts };
@@ -346,13 +350,20 @@
     BITEMS = [];
     const add = (sel, grp, name, go, on) => { const o = mk('option', null, name); o.value = BITEMS.length; o.selected = !!on; BITEMS.push(go); (grp || sel).append(o); };
     G.s.innerHTML = ''; G.s.disabled = !BD.origs.length;
-    BD.origs.forEach((o, idx) => { const name = o.special ? 'SPECIAL ' + Board.STYLES[o.style] : Board.STYLES[o.style] + ' ' + (o.n + 1);
+    if (B.gs == null) B.gs = B.pick && /^g\d+$/.test(B.pick.k) && BD.origs[+B.pick.k.slice(1)] ? BD.origs[+B.pick.k.slice(1)].style : 0;
+    G.seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', +x.dataset.s === B.gs));
+    BD.origs.forEach((o, idx) => { if (o.style !== B.gs) return;   // its 6 boards, then its SPECIAL board
+      const name = o.special ? '★ SPECIAL ' + Board.STYLES[o.style] : Board.STYLES[o.style] + ' ' + (o.n + 1);
       add(G.s, null, name, () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name, k: 'g' + idx }); }, B.pick && B.pick.k === 'g' + idx); });
     if (!BD.origs.length) { const o = mk('option', null, t(S.disc ? 'bListWait' : 'bListNoDisc')); o.disabled = true; G.s.append(o); }
     M.s.innerHTML = '';
     const og = (k) => { const g = mk('optgroup'); g.label = t(k); M.s.append(g); return g; };
     const own = (x, k) => () => { const name = x.name || t('bNameDef'); BD.load(x, !x.file); paint({ name, mine: true, b: x, copy: !x.file, k }); };
-    const mine = [...(St.G ? St.G.boards : [])], cb = cardBoard();
+    // the folder's copies of the Remix examples (same pixels, give or take the canvas's anti-aliasing of another
+    // browser) stay in « Exemples du Remix » only
+    const exPx = BD.EX.map((k) => BD.exRGBA(k));
+    const same = (a, b) => { if (!a || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]); return d < a.length * 2; };
+    const mine = (St.G ? St.G.boards : []).filter((x) => !exPx.some((e) => same(x.rgba, e))), cb = cardBoard();
     if (mine.length || cb) { const g = og('bGrpMine'); mine.forEach((x, i) => add(M.s, g, x.name || x.file || t('bNameDef'), own(x, 'm' + i), B.pick && B.pick.k === 'm' + i)); if (cb) add(M.s, g, (cb.name || t('bNameDef')) + ' · ' + t('tagCard'), own(cb, 'card'), B.pick && B.pick.k === 'card'); }
     const ge = og('bGrpEx');
     BD.EX.forEach((k) => { const name = t('ex' + k[0].toUpperCase() + k.slice(1)); add(M.s, ge, name, () => { BD.load({ rgba: BD.exRGBA(k), style: 0, type: 0, name }); paint({ name, k: 'x' + k }); }, B.pick && B.pick.k === 'x' + k); });
