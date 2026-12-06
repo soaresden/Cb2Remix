@@ -1067,10 +1067,146 @@ static double gp_now(void) { static LARGE_INTEGER f; LARGE_INTEGER t; if (!f.Qua
 #else
 static double gp_now(void) { return 0; }
 #endif
+/* Coutures entre deux morceaux du décor (paroi du White Resort) : le jeu pose côte à côte des morceaux dont les bords
+ * se touchent en coordonnées entières (x1 : pas de trou), mais pas avec les positions exactes du GTE (sous-pixel) :
+ * sommet d'un morceau au milieu de l'arête de l'autre (joint en T), ou bords parallèles décalés. L'écart va jusqu'à un
+ * demi-pixel d'origine ; en x4 on voit le fond (ciel) à travers : fine couture claire, absente en x1 et sans le
+ * sous-pixel. Avant le dessin agrandi, chaque sommet de contact est posé sur la droite de l'arête de l'autre morceau, un
+ * 64e de pixel du côté de celui-ci ; comme les sommets des deux bords bougent ainsi l'un vers l'autre, les deux morceaux
+ * se recouvrent d'un rien au lieu de laisser une fente. Sommet de contact : sommet 3D posé (en entiers, à 0,75 pixel,
+ * bouts compris) sur l'arête d'un triangle 3D d'un autre morceau, à moins d'un pixel de sa droite en exact, de même
+ * profondeur (5 %), son morceau étant de l'autre côté de l'arête (pas deux surfaces qui se recouvrent : rider, objets) ;
+ * la plus proche si plusieurs. La décision ne dépend que de la position du sommet : la même dans tous ses triangles.
+ * La mémoire vidéo d'origine n'est pas touchée (affichage seulement). */
+static int tri_setup(Prim *p);
+#define JT_C 8                            /* cellules de 8 x 8 pixels d'origine */
+#define JT_H (1 << 14)
+static int jt_cnt[JT_H], *jt_ent, jt_cap, *jt_mk, jt_mkcap;   /* jt_mk : nouvelle position (x, y) de chaque sommet */
+typedef struct { int fx, fy, nx, ny, ok; u32 gen; } JtPos;
+static JtPos *jt_pos; static int jt_pcap; static u32 jt_gen;
+static inline u32 jt_cell(int cx, int cy) { return ((u32)cx * 73856093u ^ (u32)cy * 19349663u) & (JT_H - 1); }
+static inline int jt_3d(const Prim *p) { return p->kind == 0 && p->v[0].z > 0 && p->v[1].z > 0 && p->v[2].z > 0; }
+static inline int jt_fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+static inline int jt_has(const Prim *q, const Vtx *v) {
+    return (q->v[0].fx == v->fx && q->v[0].fy == v->fy) || (q->v[1].fx == v->fx && q->v[1].fy == v->fy) || (q->v[2].fx == v->fx && q->v[2].fy == v->fy);
+}
+/* 1 si le sommet v touche l'arête d'un autre morceau (cellule [s0, s1)) : *nx, *ny = sa nouvelle position */
+static int jt_contact(const Prim *list, const Vtx *v, int s0, int s1, int *nx, int *ny) {
+    double best = 1.0 * FP; int found = 0;
+    int inc[32], ninc = 0;                    /* triangles qui ont ce sommet (leurs arêtes vers lui sont dans la cellule) */
+    for (int s = s0; s < s1; s++) {
+        int j = jt_ent[s] / 3; if (!jt_has(&list[j], v)) continue;
+        int dup = 0; for (int u = 0; u < ninc; u++) dup |= inc[u] == j;
+        if (!dup && ninc < 32) inc[ninc++] = j;
+    }
+    for (int s = s0; s < s1; s++) {
+        int j = jt_ent[s] / 3, e = jt_ent[s] % 3;
+        const Prim *q = &list[j];
+        if (jt_has(q, v)) continue;
+        const Vtx *a = &q->v[e], *b = &q->v[(e + 1) % 3], *c = &q->v[(e + 2) % 3];
+        /* en entiers : sur l'arête (bouts compris), à 0,75 pixel */
+        double ix = b->x - a->x, iy = b->y - a->y, il2 = ix * ix + iy * iy;
+        if (il2 < 1) continue;
+        double it = ((v->x - a->x) * ix + (v->y - a->y) * iy) / il2;
+        if (it < 0 || it > 1) continue;
+        double icr = ix * (v->y - a->y) - iy * (v->x - a->x);
+        if (icr * icr > 0.5625 * il2) continue;
+        /* en exact : à moins d'un pixel de la droite, pas plus d'un pixel au-delà des bouts */
+        double ax = a->fx, ay = a->fy, ex = (double)b->fx - ax, ey = (double)b->fy - ay, l2 = ex * ex + ey * ey;
+        if (l2 < (double)FP * FP) continue;
+        double L = sqrt(l2), t = ((v->fx - ax) * ex + (v->fy - ay) * ey) / l2, m = FP / L;
+        if (t < -m || t > 1 + m) continue;
+        double d = (ex * (v->fy - ay) - ey * (v->fx - ax)) / L;
+        if (fabs(d) >= best) continue;
+        /* même profondeur (1/z interpolé le long de l'arête, comme à l'écran) */
+        double tc = t < 0 ? 0 : t > 1 ? 1 : t, iz = (1 - tc) / a->z + tc / b->z, vz = 1.0 / v->z;
+        if (fabs(vz - iz) > 0.05 * iz) continue;
+        /* le morceau du sommet est de l'autre côté de l'arête que le triangle voisin */
+        double sc = ex * ((double)c->fy - ay) - ey * ((double)c->fx - ax), sg = sc >= 0 ? 1 : -1;
+        int loin = 0, chevauche = 0;
+        for (int u = 0; u < ninc; u++) for (int w = 0; w < 3; w++) {
+            const Vtx *W = &list[inc[u]].v[w];
+            if (W->fx == v->fx && W->fy == v->fy) continue;
+            double dw = sg * (ex * ((double)W->fy - ay) - ey * ((double)W->fx - ax)) / L;
+            if (dw > 0.25 * FP) chevauche = 1; else if (dw < -0.5 * FP) loin = 1;
+        }
+        if (chevauche || !loin) continue;
+        best = fabs(d); found = 1;
+        *nx = (int)lround(ax + t * ex + sg * (-ey / L) * (FP / 64.0)); *ny = (int)lround(ay + t * ey + sg * (ex / L) * (FP / 64.0));
+    }
+    return found;
+}
+static void joints_t(Prim *list, int n) {
+    if (gpu_scale < 2 || !(gpu_subpixel || gpu_interp) || n < 2) return;
+    /* arêtes des triangles 3D, rangées par cellule (boîte de l'arête élargie d'un pixel) */
+    memset(jt_cnt, 0, sizeof jt_cnt);
+    long tot = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < n; i++) {
+            const Prim *p = &list[i]; if (!jt_3d(p)) continue;
+            for (int e = 0; e < 3; e++) {
+                const Vtx *a = &p->v[e], *b = &p->v[(e + 1) % 3];
+                int x0 = jt_fdiv((a->x < b->x ? a->x : b->x) - 1, JT_C), x1 = jt_fdiv((a->x > b->x ? a->x : b->x) + 1, JT_C);
+                int y0 = jt_fdiv((a->y < b->y ? a->y : b->y) - 1, JT_C), y1 = jt_fdiv((a->y > b->y ? a->y : b->y) + 1, JT_C);
+                if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) continue;   /* arête immense (sol tout proche) : ignorée */
+                for (int cy = y0; cy <= y1; cy++) for (int cx = x0; cx <= x1; cx++) {
+                    u32 h = jt_cell(cx, cy);
+                    if (!pass) { jt_cnt[h]++; tot++; } else jt_ent[--jt_cnt[h]] = i * 3 + e;
+                }
+            }
+        }
+        if (!pass) {
+            if (!tot || tot > (1 << 22)) return;
+            if (tot > jt_cap) { int *q = realloc(jt_ent, sizeof *q * tot); if (!q) return; jt_ent = q; jt_cap = (int)tot; }
+            for (int h = 1; h < JT_H; h++) jt_cnt[h] += jt_cnt[h - 1];   /* fin de chaque cellule ; remplie à rebours */
+        }
+    }
+    /* cellule h : [jt_cnt[h], h + 1 < JT_H ? jt_cnt[h + 1] : tot) */
+    if (n * 3 > jt_mkcap) { int *q = realloc(jt_mk, sizeof *q * n * 6); if (!q) return; jt_mk = q; jt_mkcap = n * 3; }
+    if (jt_pcap < n * 6) {
+        int c = 1024; while (c < n * 6) c *= 2;
+        JtPos *q = realloc(jt_pos, sizeof *q * c); if (!q) return;
+        jt_pos = q; jt_pcap = c; memset(jt_pos, 0, sizeof *q * c); jt_gen = 0;
+    }
+    if (++jt_gen == 0) { memset(jt_pos, 0, sizeof *jt_pos * jt_pcap); jt_gen = 1; }
+    int any = 0;
+    for (int i = 0; i < n; i++) {
+        const Prim *p = &list[i];
+        for (int k = 0; k < 3; k++) {
+            int *o = &jt_mk[(i * 3 + k) * 2]; o[0] = INT32_MIN;
+            if (!jt_3d(p)) continue;
+            const Vtx *v = &p->v[k];
+            /* même position, même réponse : calculée une fois (un sommet est dans 4 à 8 triangles) */
+            u32 hp = ((u32)v->fx * 2654435761u ^ (u32)v->fy * 2246822519u) & (jt_pcap - 1);
+            while (jt_pos[hp].gen == jt_gen && (jt_pos[hp].fx != v->fx || jt_pos[hp].fy != v->fy)) hp = (hp + 1) & (jt_pcap - 1);
+            JtPos *e = &jt_pos[hp];
+            if (e->gen != jt_gen) {
+                u32 h = jt_cell(jt_fdiv(v->x, JT_C), jt_fdiv(v->y, JT_C));
+                e->gen = jt_gen; e->fx = v->fx; e->fy = v->fy;
+                e->ok = jt_contact(list, v, jt_cnt[h], h + 1 < JT_H ? jt_cnt[h + 1] : (int)tot, &e->nx, &e->ny);
+            }
+            if (e->ok) { o[0] = e->nx; o[1] = e->ny; any = 1; }
+        }
+    }
+    if (!any) return;
+    for (int i = 0; i < n; i++) {
+        Prim *p = &list[i];
+        const int *o = &jt_mk[i * 6];
+        if (o[0] == INT32_MIN && o[2] == INT32_MIN && o[4] == INT32_MIN) continue;
+        Prim q = *p;
+        for (int k = 0; k < 3; k++) if (o[k * 2] != INT32_MIN) { q.v[k].fx = o[k * 2]; q.v[k].fy = o[k * 2 + 1]; }
+        /* le triangle garde son sens (tri_setup l'a mis en sens direct) : sinon (presque plat), tel quel */
+        s64 area = (s64)(q.v[1].fx - q.v[0].fx) * (q.v[2].fy - q.v[0].fy) - (s64)(q.v[1].fy - q.v[0].fy) * (q.v[2].fx - q.v[0].fx);
+        if (area <= 0) continue;
+        if (tri_setup(&q)) *p = q;
+    }
+}
+
 /* dessine la liste dans une mémoire à l'échelle gpu_scale (le processeur émulé attend : aucune course) */
 static void render_list(Prim *list, int n, u16 *buf) {
     if (!n || !buf) return;
     sync_rendu();
+    joints_t(list, n);
     double t0 = gpu_perf_on ? gp_now() : 0; int k = buf == gpu_hvram ? 0 : 4;
     if ((gpu_hdtex || gpu_hd2d || gpu_arbres || costumes_on) && gpu_scale > 1) { costumes_pass(); hd_prepass(list, n); if (hd_nb) run_job(hd_build_part); if (costumes_pending()) run_job(costumes_build_part); }   /* costumes_* : tissus HD (costumes.c) */
     else for (int i = 0; i < n; i++) { list[i].hd = 0; list[i].nrep = 0; list[i].rpart = 0; list[i].tissu = 0; }
@@ -1930,6 +2066,35 @@ void gpu_fige(const GpuFige *f) { if (f) fz = *f; else fz.on = 0; }
 u32 gpu_frames(void) { return fz.on ? fz.frames : P ? P->frames : 0; }
 float gpu_hproj(void) { return fz.on ? fz.hproj : gte_hproj; }
 
+/* Affichage sans images enregistrées (sans interpolation, captures --shot) juste après une sauvegarde rapide rechargée :
+ * la copie agrandie est refaite depuis la mémoire vidéo d'origine (gpu_state), donc l'image affichée et la suivante (déjà
+ * en partie dessinée avant la sauvegarde) sortaient en graphismes d'origine. L'essai de main.c (etat_chauffe) va jusqu'à
+ * la 2e image du jeu, dessinée entièrement en HD : gpu_garde_prendre en copie la partie affichée de l'image agrandie ;
+ * au rechargement, l'affichage la montre (gpu_garde) jusqu'à ce que le jeu ait redessiné son image après le chargement
+ * (2e changement d'image), comme gpu_rec_garde avec l'interpolation. Affichage seulement : rien du jeu n'est touché. */
+static u16 *hg_buf; static int hg_pret, hg_on, hg_x, hg_y, hg_w, hg_h, hg_S; static u32 hg_f0;
+void gpu_garde_prendre(void) {
+    hg_pret = 0;
+    if (!gpu_hvram) return;
+    sync_rendu(); gpu_flush();
+    if (hv_stale) return;                         /* mode fluide : l'image agrandie n'est pas dessinée (images enregistrées) */
+    int x, y, w, h, is24; gpu_display_rect(&x, &y, &w, &h, &is24);
+    if (w <= 0 || is24) return;
+    if (h > 576) h = 576;
+    int S = gpu_scale; size_t st = (size_t)1024 * S;
+    if (!hg_buf || hg_S != S) { free(hg_buf); hg_buf = malloc(st * 512 * S * 2); hg_S = hg_buf ? S : 0; if (!hg_buf) return; }
+    for (int j = 0; j < h * S; j++) { size_t r = (size_t)((y * S + j) % (512 * S)) * st; memcpy(hg_buf + r, gpu_hvram + r, st * 2); }
+    hg_x = x; hg_y = y; hg_w = w; hg_h = h; hg_pret = 1;
+}
+/* 1 : montrer l'image gardée (*buf, coin *x, *y, même format que gpu_hvram) au lieu de l'image affichée de taille w x h */
+int gpu_garde(const u16 **buf, int *x, int *y, int w, int h) {
+    if (!hg_on) return 0;
+    if (gpu_flips - hg_f0 >= 2 || !gpu_hvram || hg_S != gpu_scale || w != hg_w || (h > 576 ? 576 : h) != hg_h) {
+        hg_on = 0; free(hg_buf); hg_buf = 0; hg_S = 0; return 0;
+    }
+    *buf = hg_buf; *x = hg_x; *y = hg_y; return 1;
+}
+
 /* sauvegarde rapide (etat.c) : mémoire vidéo d'origine et registres du GPU. Au chargement, la copie agrandie est refaite
  * à partir de la mémoire vidéo (comme un changement de résolution) et les images enregistrées pour l'interpolation sont
  * oubliées (affichage seulement : le jeu redessine tout à l'image suivante). */
@@ -1947,6 +2112,7 @@ void gpu_state(StIo io, int load) {
     if (ncmd < 0 || ncmd > 16) ncmd = need = 0;
     tex_src = vram_buf;
     if (gpu_hvram) { int s = gpu_scale; gpu_scale = 0; gpu_set_scale(s); }
+    hg_on = hg_pret && gpu_hvram && hg_S == gpu_scale; hg_pret = 0; hg_f0 = gpu_flips;   /* image gardée de l'essai (gpu_garde) */
     rec_skip = 0;
     if (gpu_rec_garde && rec_k2 >= 0 && rec_cnt <= 3 && recs[rec_k2].n) {   /* 2e image de l'essai, montrée telle quelle */
         r_last = rec_k2; recs[r_last].shown = P->frames; r_prev = -1; rec_skip = 1;
