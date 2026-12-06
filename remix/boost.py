@@ -139,8 +139,10 @@ def main_code(tables, P=None):
          'sw s0, 0x24(sp)', 'sw s1, 0x28(sp)', 'sw s2, 0x2c(sp)', 'sw s3, 0x30(sp)', 'sw s4, 0x34(sp)', 'sw s5, 0x38(sp)',
          'sw s6, 0x3c(sp)', 'sw s7, 0x40(sp)',
          f'lui t0, {H(OPT_FLAGS)}', f'lw t0, {L(OPT_FLAGS)}(t0)', f'lui t1, {(1 << BOOST_BIT) >> 16:#x}', 'and t0, t0, t1', 'bnez t0, bout', 'nop',
-         # v71: nothing in the replay (the race loop's state word P['phase'] is 6; 2 in the race)
-         f'lui t0, {H(P["phase"])}', f'lw t0, {L(P["phase"])}(t0)', 'addiu t1, zero, 6', 'beq t0, t1, bout', 'nop',
+         # v71: nothing in the replay (the race loop's state word P['phase'] is 6; 2 in the race); v102: nor in the demo
+         # (attract mode: 8, measured in FREE; the owner: « pas de barre de boost dans la demo »)
+         f'lui t0, {H(P["phase"])}', f'lw t0, {L(P["phase"])}(t0)', 'addiu t1, zero, 6', 'beq t0, t1, bout', 'addiu t1, zero, 8',
+         'beq t0, t1, bout', 'nop',
          f'lui t0, {H(RIDERS)}', f'lw s0, {L(RIDERS)}(t0)', 'nop', 'beqz s0, bout', 'nop',
          *(la('s1', VARS) if not P.get('vs') else [f'lui t0, {H(VS_CUR)}', f'lw s1, {L(VS_CUR) + 4}(t0)']),
          # this frame's move

@@ -1201,3 +1201,9 @@ moment du paquet. Hors de `options.SIGN_BOX` : il reste quand l'interrupteur SIG
 - **À chaque nouvelle version : refaire les ops `sign` et `sign_r`** après avoir monté `remix/VERSION`
   (`titlesign.ops(disc, pkg)` ; `build_package.py` le fait, et sous Windows ne reprendre que ces deux-là en plus des
   mods modifiés). Le champ `version` du paquet reste 26.
+
+v102 : **Pas de barre de boost dans la démo** (`radar` / `boost`, demande du propriétaire). Le mot d'état de la boucle de
+course (`P['phase']`, déjà lu depuis la v71 pour le replay = 6) vaut 8 pendant la démo (mesuré dans FREE, 0x8009E230 ;
+2 en course) : `bmain` sort aussi sur 8 (ni barre, ni traînée, ni boost). Même test dans les images SBC2 et VS (leur
+démo, s'il y en a, n'a pas été vue). Paquet : seules les ops `w` des images de `boost` (SBC1, SBC2, FREE, VS) changent
+(2 mots de plus par image). Vérifié dans le portage : démo sans barre, course Free Style avec la barre.
