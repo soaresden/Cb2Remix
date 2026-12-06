@@ -140,6 +140,22 @@ entendre le son 8 de l'autre disque (même banque), décodé à la même hauteur
 jeu ne change pas (même empreinte `--hash`). Vérifié par corrélation avec les sons décodés des disques : 1,00 pour le
 menu (disque européen, son américain), 0,97 pour la course (disque américain, son européen).
 
+**Quand le jeu la joue** (MODE_SEL et MAIN_SEL ; overlays chargés à 0x8005AEA8 en Europe, 0x8005AB68 aux USA ; mode
+de jeu 0x80057420 / 0x800570E0) :
+
+| Moment | Europe | USA |
+|---|---|---|
+| départ de l'écran des modes (« Now Loading » avant l'écran du rider) | oui, hauteur 0x1000 | non (appels retirés) |
+| départ d'une course, mode 0 (Compétition) | oui, 0xDC9 | oui, 0xDC9 |
+| départ d'une course, autre mode (Free Style…) | oui, 0x1000 | non (`bnez` sur le mode, 0x8005B624) |
+| retour à l'écran des modes, mode différent de 0 | oui, 0x1000 | non |
+
+Vérifié en jouant (Beetle PSX et portage, disque américain d'origine, Free Style) : silence pendant les deux
+chargements ; en Compétition, la voix 23 part au départ de la course. En mettant le mode à 0 au BOARDER américain
+(Beetle), la boucle joue pendant tout le chargement de la course. L'option « Musique pendant les chargements » du
+portage (onglet VERSIONS, disque américain, activée par défaut) fait jouer la boucle aux trois moments manquants, par
+la fonction des bruitages du jeu, comme le jeu européen (RMS pendant le chargement ≈ 2 500 à 2 750, comme l'européen).
+
 ## Autres différences
 
 - Parcours (`DATA/CRS/*.DAT`, 17 fichiers, et `DATA/CRS/VS/*`) : tailles et contenus différents (jusqu'à 28 % des octets

@@ -26,6 +26,7 @@
 
 int fx_snow, fx_light;
 FxG *fx_cur;
+static float fx_hp;                            /* distance de projection du GTE pour le lot (gpu_hproj : figée pendant un rendu à part) */
 static float fx_step = 1;                      /* taille des blocs de pixels calculés ensemble (fx_resolve) */
 
 /* mesure du temps (FX_PROF=1 : moyennes sur la sortie d'erreur) */
@@ -35,9 +36,9 @@ static double now_ms(void) { static LARGE_INTEGER f; LARGE_INTEGER t; if (!f.Qua
 #else
 static double now_ms(void) { return 0; }
 #endif
-static int prof = -1; static double pr_t0, pr_draw, pr_post; static int pr_nd, pr_np;
+static int prof = -1; static double pr_t0, pr_draw, pr_post, pr_res, ab_d, ab_p; static int pr_nd, pr_np, ab = -1;
 static void prof_show(void) {
-    if (pr_np >= 100) { fprintf(stderr, "fx : dessin %.2f ms (%d lots), retouche %.2f ms (%d images)\n", pr_draw / pr_np, pr_nd, pr_post / pr_np, pr_np); pr_draw = pr_post = 0; pr_nd = pr_np = 0; }
+    if (pr_np >= 100) { fprintf(stderr, "fx : dessin %.2f ms (%d lots, dont neige différée %.2f ms), retouche %.2f ms (%d images)\n", pr_draw / pr_np, pr_nd, pr_res / pr_np, pr_post / pr_np, pr_np); pr_draw = pr_post = pr_res = 0; pr_nd = pr_np = 0; }
 }
 
 /* ------------------------------------------------------------------ réglages fins (FX_TUNE="nom=valeur,..." pour essayer) */
@@ -45,30 +46,33 @@ static struct { const char *n; float v; } T[] = {
     { "gs", 7.0f },     /* grain : taille (unités de la caméra) */
     { "ga", 0.025f },   /* grain : variation de blancheur */
     { "h1", 420.0f }, { "p1", 0.0f },   /* relief, 4 tailles (unités de la caméra) et leurs pentes : ondulations, */
-    { "h2", 110.0f }, { "p2", 0.06f },   /* mottes, */
-    { "h3", 30.0f },  { "p3", 0.16f },   /* grains, */
-    { "h4", 10.0f },  { "p4", 0.22f },   /* grain fin (seulement tout près) */
+    { "h2", 110.0f }, { "p2", 0.0f },    /* mottes (coupées : elles faisaient des vagues grises), */
+    { "h3", 30.0f },  { "p3", 0.07f },   /* grains, */
+    { "h4", 10.0f },  { "p4", 0.10f },   /* grain fin (seulement tout près) : poudreuse, relief à peine visible */
     { "amb", 0.60f },   /* part de lumière ambiante (ciel) dans l'ombrage du relief */
     { "cs", 10.0f },    /* paillettes : taille de cellule */
     { "sd", 0.85f },    /* paillettes : part des cellules qui ont un cristal */
     { "st", 0.50f },    /* paillettes : inclinaison des facettes */
     { "sl", 0.985f },   /* paillettes : cosinus du lobe de reflet */
     { "si", 1.0f },     /* paillettes : intensité */
-    { "exp", 1.01f },   /* exposition de la neige (compense l'ombrage moyen du relief : la teinte moyenne de chaque
+    { "exp", 1.05f },   /* exposition de la neige (compense l'ombrage moyen du relief : la teinte moyenne de chaque
                          * texture du jeu reste la même) */
     { "lx", -0.40f }, { "ly", -0.75f }, { "lz", 0.55f },   /* direction du soleil (vers le soleil), par rapport à la caméra */
     { "aor", 130.0f },  /* occlusion : rayon (unités de la caméra) */
     { "aok", 0.50f },   /* occlusion : force */
+    { "aos", 0.35f },   /* occlusion : pente (hauteur au-dessus du plan / distance le long du plan) au-dessous de laquelle
+                         * un occultant ne compte pas (pli du sol entre deux triangles ; un objet posé sur la neige compte) */
     { "fz0", 2500.0f }, /* brume : profondeur où elle commence */
     { "fzs", 9000.0f }, /* brume : distance caractéristique */
     { "fmx", 0.35f },   /* brume : part maximale */
     { "emin", 80.0f }, /* sol : plus grand côté d'un triangle (unités de la caméra) */
     { "sco", 0.30f },   /* échelle modèle -> caméra au-dessous de laquelle c'est un objet (rider : ~0,17) */
     { "wall", 0.50f },  /* paroi : composante verticale de la normale au-dessous de laquelle ce n'est plus un sol (60 degrés) */
+    { "smn", 0.94f }, { "smx", 1.05f },   /* ombrage du relief borné : jamais de taches grises */
     { "dbg", 0.0f },    /* 1 : neige repérée ; 2 : statistiques (à partir de l'image dbf) */
     { "dbf", 0.0f },
 };
-enum { GS, GA, H1, P1, H2, P2, H3, P3, H4, P4, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, FZ0, FZS, FMX, EMIN, SCO, WALL, DBG, DBF, NT };
+enum { GS, GA, H1, P1, H2, P2, H3, P3, H4, P4, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, AOS, FZ0, FZS, FMX, EMIN, SCO, WALL, SMN, SMX, DBG, DBF, NT };
 static int tuned;
 static void tune(void) {
     if (tuned) return; tuned = 1;
@@ -92,7 +96,7 @@ static u16 texel(const FxPoly *p, int u, int v) {
     }
 }
 /* cache par texture (page, palette, rectangle d'UV) ; refait si les texels échantillonnés changent */
-typedef struct { u32 key, sum; int snow; } CEnt;
+typedef struct { u32 key, sum; int snow; u16 moy; } CEnt;
 #define CN 4096
 static CEnt cache[CN];
 static int tex_snow(const FxPoly *p, int u0, int v0, int u1, int v1) {
@@ -102,24 +106,28 @@ static int tex_snow(const FxPoly *p, int u0, int v0, int u1, int v1) {
     u32 sum = 2166136261u;
     for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) sum = (sum ^ texel(p, u0 + (u1 - u0) * i / 3, v0 + (v1 - v0) * j / 3)) * 16777619u;
     CEnt *e = &cache[(k * 2654435761u) >> 20];
-    if (e->key == k && e->sum == sum) return e->snow;
+    if (e->key == k && e->sum == sum) { fx_snow_moy = e->moy; return e->snow; }
     /* statistiques des texels (au plus 32 x 32 échantillons) */
-    int n = 0, nsnow = 0, ncol = 0, ndark = 0;
+    int n = 0, nsnow = 0, ncol = 0, ndark = 0, sr = 0, sg = 0, sb = 0;
     int su = (u1 - u0) / 32 + 1, sv = (v1 - v0) / 32 + 1;
     for (int v = v0; v <= v1; v += sv) for (int u = u0; u <= u1; u += su) {
         u16 t = texel(p, u, v); if (!t) continue;
         int r = t & 31, g = (t >> 5) & 31, b = (t >> 10) & 31;
         int mn = r < g ? (r < b ? r : b) : (g < b ? g : b), mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
-        n++;
+        n++; sr += r; sg += g; sb += b;
         if (mn >= 15 && mx - mn <= 8 && b >= r - 2) nsnow++;
         if (mx - mn > 10 || r > b + 3) ncol++;
         if (mx < 12) ndark++;
     }
     int snow = n >= 4 && nsnow * 100 >= n * 85 && ncol * 100 <= n * 4 && ndark * 100 <= n * 5;
     e->key = k; e->sum = sum; e->snow = snow;
+    e->moy = snow ? (u16)(0x8000 | ((sr + n / 2) / n) | ((sg + n / 2) / n) << 5 | ((sb + n / 2) / n) << 10) : 0;
+    fx_snow_moy = e->moy;
     return snow;
 }
+u16 fx_snow_moy;
 int fx_classify(const FxPoly *p) {
+    fx_snow_moy = 0;
     if (!p->has3d || p->semi) return 0;
     for (int i = 0; i < 3; i++) {             /* couleurs des sommets : neutres ou bleutées */
         int r = p->r[i], g = p->g[i], b = p->b[i];
@@ -165,7 +173,7 @@ static void clear_part(int t, int N) {
 }
 static void perm_init(void), inv_init(void);
 void fx_begin(const u16 *buf, int S) {
-    fx_cur = 0;
+    fx_cur = 0; fx_hp = gpu_hproj();
     if (prof < 0) prof = getenv("FX_PROF") != 0;
     if (prof) pr_t0 = now_ms();
     if (!(fx_snow || fx_light || fx_speed) || S < 2) return;
@@ -185,7 +193,7 @@ const FxG *fx_info(const u16 *buf, int S) {
     const FxG *g = g_for(buf);
     return g && g->w && g->S == S && !(g == &gh && gpu_interp) ? g : 0;
 }
-void fx_end(void) { fx_cur = 0; if (prof > 0) { pr_draw += now_ms() - pr_t0; pr_nd++; } }
+void fx_end(void) { fx_cur = 0; if (prof > 0) { double d = now_ms() - pr_t0; pr_draw += d; ab_d += d; pr_nd++; } }
 void fx_clear_rect(const u16 *buf, int S, int x, int y, int w, int h) {
     FxG *g = g_for(buf);
     if (g) g->gen++;
@@ -330,7 +338,24 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
             d[i] = sqrt((double)v[i]->vx * v[i]->vx + (double)v[i]->vy * v[i]->vy + (double)v[i]->vz * v[i]->vz);
         }
         double dmn = fmin(d[0], fmin(d[1], d[2])), dmx = fmax(d[0], fmax(d[1], d[2]));
-        if (dmx < dmn * 1.03 && e > dmn * dmn * 0.04) { t->mode = 3; t->info = FX_SKY; return; }
+            if (dmx < dmn * 1.03 && e > dmn * dmn * 0.04) { t->mode = 3; t->info = FX_SKY; return; }
+        /* dôme du ciel vu d'ailleurs que son centre (replay du Big Air : caméra sous le rider) : sommets à la même distance
+         * de l'origine de leur modèle (sphère de rayon 4096), triangle tangent à la sphère ; vu de l'intérieur, ses plis
+         * faisaient des losanges sombres (occlusion) */
+        double mr[3], em = 0;
+        for (int i = 0; i < 3; i++) {
+            int j = (i + 1) % 3; double dx = v[i]->m[0] - v[j]->m[0], dy = v[i]->m[1] - v[j]->m[1], dz = v[i]->m[2] - v[j]->m[2];
+            em = fmax(em, dx * dx + dy * dy + dz * dz);
+            mr[i] = sqrt((double)v[i]->m[0] * v[i]->m[0] + (double)v[i]->m[1] * v[i]->m[1] + (double)v[i]->m[2] * v[i]->m[2]);
+        }
+        double mmn = fmin(mr[0], fmin(mr[1], mr[2])), mmx = fmax(mr[0], fmax(mr[1], mr[2]));
+        if (mmn > 1000 && mmx < mmn * 1.01 && em > mmn * mmn * 0.01) {
+            double a[3], b[3], nm[3];
+            for (int c = 0; c < 3; c++) { a[c] = v[1]->m[c] - v[0]->m[c]; b[c] = v[2]->m[c] - v[0]->m[c]; }
+            cross3(a, b, nm);
+            double ln = sqrt(dot3(nm, nm)), cm[3] = { v[0]->m[0], v[0]->m[1], v[0]->m[2] };
+            if (ln > 1e-9 && fabs(dot3(nm, cm)) > 0.95 * ln * mr[0]) { t->mode = 3; t->info = FX_SKY; return; }
+        }
     }
     if (P_(DBG) == 4 && mat != 1) t->info = FX_3D | FX_SNOW | 0x20;
     if (P_(DBG) == 6 && P->frames >= (u32)P_(DBF) && (z[0] > 12000 || z[1] > 12000 || z[2] > 12000) && v[0]->ok && v[1]->ok && v[2]->ok) {
@@ -351,7 +376,7 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
     /* neige sans relief possible (pas un sol, sommets de morceaux différents, objet du rider) : couleur de la neige
      * seulement, ombrage neutre, pour ne pas ressortir plus clair que la neige voisine */
     t->info = FX_3D | FX_SNOW | (obj ? FX_OBJ : 0) | 128;
-    if (!(v[0]->ok && v[1]->ok && v[2]->ok) || gte_hproj < 1 || obj) return;
+    if (!(v[0]->ok && v[1]->ok && v[2]->ok) || fx_hp < 1 || obj) return;
     /* positions dans la caméra (V) et dans le modèle (M) */
     double V[3][3], M[3][3]; Frame f;
     for (int k = 0; k < 3; k++) { V[k][0] = v[k]->vx; V[k][1] = v[k]->vy; V[k][2] = v[k]->vz; for (int c = 0; c < 3; c++) M[k][c] = v[k]->m[c]; }
@@ -406,7 +431,7 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
         t->my[k] = (B[0] * a0 + B[1] * a1 + B[2] * a2) * inv;
     }
     t->k = (float)sc;
-    t->fpk = (float)(1.0 / (gte_hproj * S));
+    t->fpk = (float)(1.0 / (fx_hp * S));
     t->mode = 2;
     if (P_(DBG) == 2) {
         static int nd; if (P->frames >= (u32)P_(DBF) && nd++ % 37 == 0 && nd < 3000) fprintf(stderr, "%u neige : n=(%.2f %.2f %.2f) nv=(%.2f %.2f %.2f) L=(%.2f %.2f %.2f) M0=(%.0f %.0f %.0f) emax=%.0f sc=%.3f z=%.0f\n",
@@ -469,6 +494,7 @@ static u32 snow_px(const FxTri *t, const FxView *w, double q, double dx, double 
     /* grain : blancheur qui varie un peu d'un grain à l'autre */
     float wg = clampf(P_(GS) * ifp - 1, 0, 1);
     if (wg > 0) shade *= 1 + P_(GA) * 2 * wg * (vnoise(a * igs, b * igs, 11, 0, 0) - 0.5f);
+    shade = clampf(shade, P_(SMN), P_(SMX));
     /* paillettes : un cristal par cellule (au hasard), qui brille quand sa facette renvoie le soleil vers l'œil ;
      * cellules plus grandes au loin (au moins 3 pixels), deux tailles mélangées */
     const float *Hh = w->Hh;
@@ -483,14 +509,14 @@ static u32 snow_px(const FxTri *t, const FxView *w, double q, double dx, double 
         u32 h2 = hsh(ci, cj, 202 + (u32)Lv * 7919u), h3 = hsh(ci, cj, 303 + (u32)Lv * 7919u);
         float px = (fa + 0.2f + 0.6f * h01(h2)) * c, py = (fb + 0.2f + 0.6f * h01(h3)) * c;
         float r = fmaxf(0.75f * fpe, 0.05f * c), d2 = ((a - px) * (a - px) + (b - py) * (b - py)) / (r * r);
-        if (d2 >= 1) continue;
+        if (d2 >= 4) continue;                  /* jusqu'à 2 rayons : halo (la lumière du cristal bave un peu autour) */
         float sx = (h01(h2 * 2654435761u + 1) * 2 - 1) * st, sy = (h01(h3 * 2246822519u + 7) * 2 - 1) * st;
         float fn[3]; for (int k = 0; k < 3; k++) fn[k] = nn[k] + sx * t->ta[k] + sy * t->tb[k];
         float l = sqrtf(fn[0] * fn[0] + fn[1] * fn[1] + fn[2] * fn[2]);
         float g = (fn[0] * Hh[0] + fn[1] * Hh[1] + fn[2] * Hh[2]) / l;
         if (g <= sl) continue;
         float lobe = (g - sl) / (1 - sl); lobe = lobe * lobe * (3 - 2 * lobe);
-        float spot = (1 - d2) * (1 - d2);
+        float spot = d2 < 1 ? 1.3f * (1 - d2) * (1 - d2) + 0.3f : 0.3f * (4 - d2) * (4 - d2) * (1 / 9.0f);
         spark += wl * spot * lobe * (0.45f + 0.55f * h01(h * 747796405u));
     }
     spark *= P_(SI);
@@ -501,11 +527,14 @@ static u32 snow_px(const FxTri *t, const FxView *w, double q, double dx, double 
 
 /* ------------------------------------------------------------------ neige différée */
 #define ARN 16384
-static FxTri *ar[16]; static int dn[16], bx0[16], by0[16], bx1[16], by1[16];
+static FxTri *ar[FX_TR]; static int dn[FX_TR], an[FX_TR], bx0[FX_TR], by0[FX_TR], bx1[FX_TR], by1[FX_TR];   /* par tranche (gpu_rows) */
 void fx_defer(FxTri *f, int t, int X1, int Y1, int X2, int Y2) {
-    if (f->mode != 2 || t < 0 || t >= 16) return;
-    if (!ar[t]) ar[t] = malloc(ARN * sizeof(FxTri));
-    if (!ar[t] || dn[t] >= ARN) return;          /* plein : calcul immédiat */
+    if (f->mode != 2 || t < 0 || t >= FX_TR) return;
+    if (dn[t] >= an[t] && an[t] < ARN) {          /* place agrandie au besoin (jusqu'à ARN) */
+        int nc = an[t] ? an[t] * 2 : 1024; FxTri *na = realloc(ar[t], nc * sizeof(FxTri));
+        if (na) { ar[t] = na; an[t] = nc; }
+    }
+    if (!ar[t] || dn[t] >= an[t]) return;        /* plein : calcul immédiat */
     int k = dn[t]++;
     f->X1 = X1; f->Y1 = Y1; ar[t][k] = *f;
     f->mode = 1; f->info = FX_3D | FX_SNOW | FX_DEF | (u32)k;
@@ -513,16 +542,17 @@ void fx_defer(FxTri *f, int t, int X1, int Y1, int X2, int Y2) {
     else { if (X1 < bx0[t]) bx0[t] = X1; if (Y1 < by0[t]) by0[t] = Y1; if (X2 > bx1[t]) bx1[t] = X2; if (Y2 > by1[t]) by1[t] = Y2; }
 }
 void fx_resolve(int t, int N) {
-    if (t < 0 || t >= 16 || !dn[t]) return;
+    if (t < 0 || t >= FX_TR || !dn[t]) return;
+    double pt0 = prof > 0 && t == 0 ? now_ms() : 0;   /* (fil 0 seulement : les autres font autant en même temps) */
     FxG *G = fx_cur; size_t st = (size_t)1024 * G->S; const FxTri *a = ar[t];
     /* en x3 / x4, un calcul par bloc de 2 x 1 / 2 x 2 pixels agrandis (au centre du bloc, avec le triangle du pixel) :
      * les détails plus fins que 2 blocs sont effacés (fx_step), le bloc ne se voit pas */
     int sx = G->S >= 3 ? 2 : 1, sy = G->S >= 4 ? 2 : 1;
-    static u32 ck[16][4096], cv[16][4096]; static int cy[16][4096];
+    static u32 ck[FX_TR][4096], cv[FX_TR][4096]; static int cy[FX_TR][4096];
     if (bx1[t] >= (int)st || bx1[t] / sx >= 4096) return;
     for (int i = bx0[t] / sx; i <= bx1[t] / sx; i++) cy[t][i] = -1;
-    for (int Y = by0[t]; Y <= by1[t]; Y++) {
-        if (N > 1 && ((Y >> 3) % N) != t) continue;
+    int oy0, oy1; gpu_rows(t, N, &oy0, &oy1);   /* lignes de la tranche */
+    for (int Y = by0[t] > oy0 ? by0[t] : oy0; Y <= by1[t] && Y < oy1; Y++) {
         u32 *in = G->info + (size_t)Y * st; const float *w = G->w + (size_t)Y * st;
         u32 vk = 0; int bk = -1; FxView vw;       /* regard du bloc de 4 pixels en cours */
         int by = Y / sy; double cyy = by * sy + (sy - 1) * 0.5;
@@ -544,6 +574,7 @@ void fx_resolve(int t, int N) {
         }
     }
     dn[t] = 0;
+    if (pt0 > 0) pr_res += now_ms() - pt0;
 }
 
 /* ------------------------------------------------------------------ image affichée */
@@ -571,7 +602,7 @@ static void ao_init(void) {
     }
 }
 static void ao_part(int t, int N) {
-    int a = pp.a; float Rv = P_(AOR), H = gte_hproj > 1 ? gte_hproj : 300;
+    int a = pp.a; float Rv = P_(AOR), H = fx_hp > 1 ? fx_hp : 300, aos = P_(AOS);
     static const int bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     for (int gy = t; gy < pp.gh; gy += N) for (int gx = 0; gx < pp.gw; gx++) {
         int i = gx * a + a / 2, j = gy * a + a / 2;
@@ -584,17 +615,36 @@ static void ao_part(int t, int N) {
             float r = Rv * H * pp.S * q; r = clampf(r, 2.0f * a, 40.0f * pp.S);
             const float (*dr)[3] = aodir[bayer[(gx & 3) + (gy & 3) * 4]];
             float z = 1 / q;
+            /* le point, le plan de la surface (pentes de 1/z) et les échantillons en 3D, dans la caméra (centre de
+             * l'image pour axe) : la pente se mesure sur la surface ; à l'écran, un sol vu de biais est raccourci et un
+             * simple pli entre deux triangles du sol comptait comme un occultant (traits sombres le long des arêtes) */
+            float fo = H * pp.S, cxp = pp.W * 0.5f, cyp = pp.H * 0.5f, ifo = 1 / fo;
+            float P0[3] = { (i - cxp) * z * ifo, (j - cyp) * z * ifo, z }, nn[3];
+            {
+                float qx1 = q + dqx * a, qy1 = q + dqy * a;
+                float zx = qx1 > 0 ? 1 / qx1 : z, zy = qy1 > 0 ? 1 / qy1 : z;
+                float Tx[3] = { (i + a - cxp) * zx * ifo - P0[0], (j - cyp) * zx * ifo - P0[1], zx - z };
+                float Ty[3] = { (i - cxp) * zy * ifo - P0[0], (j + a - cyp) * zy * ifo - P0[1], zy - z };
+                nn[0] = Tx[1] * Ty[2] - Tx[2] * Ty[1]; nn[1] = Tx[2] * Ty[0] - Tx[0] * Ty[2]; nn[2] = Tx[0] * Ty[1] - Tx[1] * Ty[0];
+                float ln = sqrtf(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]);
+                if (ln < 1e-12f) { nn[0] = nn[1] = 0; nn[2] = -1; ln = 1; }
+                if (nn[0] * P0[0] + nn[1] * P0[1] + nn[2] * P0[2] > 0) ln = -ln;   /* vers la caméra */
+                nn[0] /= ln; nn[1] /= ln; nn[2] /= ln;
+            }
             for (int k = 0; k < NS; k++) {
-                float ox = dr[k][0] * r, oy = dr[k][1] * r, rad = r * dr[k][2];
-                float qs = wat(i + (int)ox, j + (int)oy);
+                int ox = (int)(dr[k][0] * r), oy = (int)(dr[k][1] * r);
+                float qs = wat(i + ox, j + oy);
                 if (qs <= 0) continue;
-                float pred = q + dqx * (int)ox + dqy * (int)oy;
+                float pred = q + dqx * ox + dqy * oy;
                 if (qs <= pred * 1.002f) continue;
-                /* hauteur de l'occultant au-dessus du plan, rapportée à sa distance sur le plan (pente) : une
-                 * courbure douce du terrain ne compte pas, un objet posé sur la neige oui */
-                float dz = (pred > 0 ? 1 / pred : z * 4) - 1 / qs, dl = rad * z / (H * pp.S) + 1;
-                float wr = clampf(2 - dz / Rv, 0, 1);
-                occ += wr * clampf((dz / dl - 0.15f) * 1.6f, 0, 1);
+                /* hauteur de l'occultant au-dessus du plan, rapportée à sa distance le long du plan (pente) : un pli
+                 * doux du terrain ne compte pas, un objet posé sur la neige oui */
+                float zs = 1 / qs, v[3] = { (i + ox - cxp) * zs * ifo - P0[0], (j + oy - cyp) * zs * ifo - P0[1], zs - z };
+                float h = v[0] * nn[0] + v[1] * nn[1] + v[2] * nn[2];
+                if (h <= 0) continue;
+                float d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - h * h;
+                float wr = clampf(2 - h / Rv, 0, 1);
+                occ += wr * clampf((h / sqrtf(d2 > 0 ? d2 + 1 : 1) - aos) * 1.6f, 0, 1);
             }
             occ /= NS;
         }
@@ -651,15 +701,6 @@ static void color_part(int t, int N) {
             if (snow && fx_snow) {
                 float f = (inf & 255) / 128.0f, sp = ((inf >> 8) & 255) / 255.0f;
                 if (P_(DBG) == 5) r = g = b = 150;
-                /* halo des paillettes : un peu de la lumière des voisins (à 1 et 2 pixels) */
-                {
-                    float h = 0;
-                    if (i > 1 && i < pp.W - 2 && j > 1 && j < pp.H - 2) {
-                        static const int ox[8] = { 1, -1, 0, 0, 2, -2, 0, 0 }, oy[8] = { 0, 0, 1, -1, 0, 0, 2, -2 };
-                        for (int n = 0; n < 8; n++) { u32 e = pp.g->info[gidx(i + ox[n], j + oy[n])]; if (e & FX_SNOW) h += ((e >> 8) & 255) * (n < 4 ? 0.45f : 0.18f); }
-                    }
-                    sp += h / 255.0f;
-                }
                 float lum = (0.30f * r + 0.59f * g + 0.11f * b) / 255.0f, ex = P_(EXPO);
                 r *= ex; g *= ex; b *= ex;
                 /* ombrage du relief, relatif à la couleur du jeu (neige blanche, bleue, grise : sa teinte moyenne reste) ;
@@ -688,6 +729,10 @@ static void color_part(int t, int N) {
 
 void fx_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     if (prof > 0) { pr_np++; prof_show(); }
+    /* FX_PROF=2 : neige coupée une image sur deux (par séries de 8) et temps de chaque image sur la sortie d'erreur
+     * (« fxab neige dessin retouche ») : comparaison avec / sans dans la même charge de la machine */
+    if (prof > 0 && ab < 0) { const char *e = getenv("FX_PROF"); ab = e && atoi(e) == 2 ? fx_snow : 0; }
+    if (ab > 0) { static int n; fprintf(stderr, "fxab %d %.3f %.3f\n", fx_snow, ab_d, ab_p); ab_d = ab_p = 0; fx_snow = (++n >> 3) & 1; }
     if (!(fx_snow || fx_light) || S < 2) return;
     double t0 = prof > 0 ? now_ms() : 0;
     const FxG *g = g_for(buf);
@@ -702,11 +747,11 @@ void fx_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     if (keep && ca.ok && ca.g == g && ca.gen == g->gen && ca.S == S && ca.X == X && ca.Y == Y && ca.W == W && ca.H == H &&
         ca.snow == fx_snow && ca.light == fx_light && !memcmp(ca.smp, smp, ns * 4)) {
         memcpy(fb, ca.out, npx * 4);
-        if (prof > 0) pr_post += now_ms() - t0;
+        if (prof > 0) { pr_post += now_ms() - t0; ab_p += now_ms() - t0; }
         return;
     }
     ca.ok = 0;
-    pp.fb = fb; pp.g = g; pp.S = S; pp.X = X; pp.Y = Y; pp.W = W; pp.H = H;
+    pp.fb = fb; pp.g = g; pp.S = S; pp.X = X; pp.Y = Y; pp.W = W; pp.H = H; fx_hp = gpu_hproj();
     static size_t rows[512 * 4];
     if (H > 512 * 4) return;
     pp.st = 1024 * S; pp.wrap = X + W > pp.st; pp.row = rows;
@@ -734,5 +779,5 @@ void fx_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
         double s[4] = { 0, 0, 0, 0 }; for (int t = 0; t < 16; t++) for (int c = 0; c < 4; c++) s[c] += skysum[t][c];
         if (s[3] > 50) for (int c = 0; c < 3; c++) { float m = (float)(s[c] / s[3]); m = m + (255 - m) * 0.25f; fogc[c] += (m - fogc[c]) * 0.1f; }
     }
-    if (prof > 0) pr_post += now_ms() - t0;
+    if (prof > 0) { pr_post += now_ms() - t0; ab_p += now_ms() - t0; }
 }

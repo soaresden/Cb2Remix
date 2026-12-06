@@ -21,6 +21,7 @@ typedef struct {
     int has3d;                         /* tous les sommets ont une profondeur et des coordonnées dans le modèle */
 } FxPoly;
 int fx_classify(const FxPoly *p);      /* 1 : neige, 0 : autre */
+extern u16 fx_snow_moy;                /* après fx_classify : teinte moyenne de la texture de neige (15 bits, bit 15 mis ; 0 : aucune) */
 /* triangle de neige (sommets connus), dans l'ordre où le jeu les envoie ; tag : image du jeu. Un triangle cohérent
  * (même repère du modèle pour ses trois sommets) note le passage caméra -> modèle de son morceau de décor ; un triangle
  * à cheval sur deux morceaux voit ses coordonnées du modèle refaites dans le repère de l'un d'eux. */
@@ -55,6 +56,8 @@ u32 fx_snow_px(const FxTri *t, double q, int dx, int dy);
 /* neige différée : le triangle est rangé (cœur t) et ses pixels ne notent que son numéro ; fx_resolve calcule à la fin
  * du lot les seuls pixels restés visibles (le décor se recouvre beaucoup) */
 #define FX_DEF 0x20000000u
+#define FX_TR 64                       /* tranches au plus (gpu.c, gpu_rows) */
+void gpu_rows(int t, int N, int *y0, int *y1);   /* lignes de la tranche t sur N (gpu.c) */
 void fx_defer(FxTri *f, int t, int X1, int Y1, int X2, int Y2);
 void fx_resolve(int t, int N);
 

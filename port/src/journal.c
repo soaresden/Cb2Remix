@@ -111,12 +111,16 @@ static double ti[NT]; static float du[NT]; static int nt;   /* instants et duré
 static double j_last; static u32 jg_f[64]; static double jg_t[64]; static int ng;
 static long n_img, n_lag; static double t_first;
 static int lag_sec; static double lag_t;
+/* régularité, après les 3 premières secondes (chargement) : écarts entre deux images affichées, plus de 20 ms (un
+ * rafraîchissement manqué à 60 Hz), le pire, la moyenne */
+static long r_n, r_late; static double r_sum, r_max;
 void journal_options(const char *txt) { lock(); snprintf(j_opts, sizeof j_opts, "%s", txt); unlock(); }
 void journal_image(double t, int pause) {
     if (!t_first) t_first = t;
     if (pause || !j_last) { j_last = pause ? 0 : t; return; }
     float d = (float)(t - j_last); j_last = t;
     ti[nt % NT] = t; du[nt % NT] = d; nt++; n_img++;
+    if (t - t_first > 3000) { r_n++; r_sum += d; if (d > r_max) r_max = d; if (d > 20.0f) r_late++; }
     jg_f[ng % 64] = gpu_flips; jg_t[ng % 64] = t; ng++;
     if (d > 33.0f) {
         n_lag++;
@@ -145,5 +149,55 @@ void journal_ferme(void) {
     if (!jf) return;
     double t = now_ms(), s = (t - j_t0) / 1000, sv = t_first ? (t - t_first) / 1000 : 0;
     journal("fin : %.0f s, %u VBlank, %ld images affichées (%.1f par seconde en moyenne), %ld lags (> 33 ms)", s, P ? P->frames : 0, n_img, sv > 0 ? n_img / sv : 0.0, n_lag);
+    if (r_n) journal("régularité (après 3 s) : %ld images, écart moyen %.2f ms, pire %.1f ms, %ld écarts de plus de 20 ms (%.1f par 10 s)",
+                     r_n, r_sum / r_n, r_max, r_late, r_sum > 0 ? r_late * 10000.0 / r_sum : 0.0);
     lock(); fclose(jf); jf = 0; unlock();
 }
+
+/* ------------------------------------------------------------------ chien de garde (voir journal.h)
+ * La boucle principale (fenêtre : main.c, win_vblank) appelle journal_progres à chaque tour ; un fil à part regarde
+ * toutes les 250 ms si le compteur a bougé. Gel = plus de 3 s sans un tour : une ligne « GEL » (étape du fil principal,
+ * dernier événement, état de la fenêtre et du jeu), redite toutes les 10 s, puis « reprise » quand ça repart. Ce fil
+ * ne prend que le verrou du journal (tenu le temps d'un fprintf) : il écrit même si le fil principal est bloqué. */
+static volatile long j_prog;
+static const char *volatile j_etape = "démarrage";
+static char j_evt[2][240]; static double j_evt_t[2]; static volatile long j_evt_i = -1;
+static void (*j_etat)(char *, size_t);
+void journal_progres(void) { j_prog++; }
+void journal_etape(const char *e) { j_etape = e; }
+void journal_evenement(const char *fmt, ...) {
+    int i = j_evt_i < 0 ? 0 : !j_evt_i;           /* deux places : le chien lit l'une pendant qu'on écrit l'autre */
+    va_list ap; va_start(ap, fmt); vsnprintf(j_evt[i], sizeof j_evt[i], fmt, ap); va_end(ap);
+    j_evt_t[i] = now_ms(); j_evt_i = i;
+}
+#ifdef _WIN32
+static DWORD WINAPI chien(LPVOID arg) {
+    (void)arg;
+    long vu = j_prog; double t_vu = now_ms(), dit = 0;
+    for (;;) {
+        Sleep(250);
+        double t = now_ms(); long p = j_prog;
+        if (p != vu) {
+            if (dit) { journal("chien de garde : la boucle principale repart après %.1f s", (t - t_vu) / 1000); journal_vide(); }
+            vu = p; t_vu = t; dit = 0;
+        } else if (t - t_vu > 3000 && (!dit || t - dit >= 10000)) {
+            char e[700] = "", ev[300] = "aucun"; long i = j_evt_i;
+            if (i >= 0) snprintf(ev, sizeof ev, "%s, il y a %.1f s", j_evt[i], (t - j_evt_t[i]) / 1000);
+            if (j_etat) j_etat(e, sizeof e);
+            journal("GEL : la boucle principale ne progresse plus depuis %.1f s (étape : %s ; dernier événement : %s) ; %s",
+                    (t - t_vu) / 1000, j_etape ? j_etape : "?", ev, e);
+            journal_vide(); dit = t;
+        }
+        if (jf && t - j_flush > 1000) journal_vide();
+    }
+    return 0;
+}
+void journal_chien(void (*etat)(char *, size_t)) {
+    static int on; if (on || !jf) return;
+    j_etat = etat; lock(); unlock();               /* verrou créé ici, pas par deux fils à la fois */
+    HANDLE h = CreateThread(0, 0, chien, 0, 0, 0);
+    if (h) { CloseHandle(h); on = 1; }
+}
+#else
+void journal_chien(void (*etat)(char *, size_t)) { (void)etat; }
+#endif
