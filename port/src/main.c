@@ -23,7 +23,9 @@
  *   --ibench F           test de vitesse : 2 images interpolées par VBlank, temps moyen à partir de l'image F
  *   --interp             enregistre les images pour l'interpolation ; --ishot F:alpha:img.png capture l'image
  *                        interpolée (alpha 0 : image précédente du jeu, 1 : dernière) à l'image F ; --tshot F:r:img.png
- *                        capture ce que montrerait la fenêtre r VBlank avant la fin de l'image F
+ *                        capture ce que montrerait la fenêtre r VBlank avant la fin de l'image F ; --pshot F:alpha:img.png
+ *                        comme --ishot, mais dessinée par le fil de rendu pendant l'émulation de l'image F + 1 (même
+ *                        image attendue : test du rendu en parallèle des images fluides)
  *   --no-perspective     textures plaquées sans perspective, comme la console
  *   --hdtex / --no-hdtex textures lissées en x2..x4 (essai) / d'origine
  *   --arbres / --no-arbres arbres redessinés en x2..x4 (sapins, haies ; en test : coupés sauf --arbres)
@@ -227,7 +229,8 @@ static void conv_part(int t, int N) {
         else for (int i = 0; i < cv.W; i++) o[i] = c15[row[(cv.X + i) % cv.st] & 0x7fff];
     }
 }
-static void grab_from(const u16 *buf, int S, int x, int y, int w, int h) {
+/* fige : état de la sensation de vitesse pris ici (sinon par pipe_launch, avant le dessin dans le fil de rendu) */
+static void grab_from_ex(const u16 *buf, int S, int x, int y, int w, int h, int fige) {
     if (!c15[0x7fff]) for (u32 c = 0; c < 32768; c++) c15[c] = (c & 31) << 19 | ((c >> 5) & 31) << 11 | ((c >> 10) & 31) << 3;
     int st = 1024 * S, W = w * S, H = h * S, X = x * S, Y = y * S;
     double t0 = perf_on ? now_ms() : 0;
@@ -236,9 +239,13 @@ static void grab_from(const u16 *buf, int S, int x, int y, int w, int h) {
     gpu_parallel(conv_part);
     if (perf_on) { double t1 = now_ms(); pf[2] += t1 - t0; t0 = t1; }
     fx_post(fb, buf, S, X, Y, W, H);                   /* neige poudreuse, éclairage (fx.c) */
-    if (fx_speed && S > 1) { vit_course = race_now(); vit_post(fb, buf, S, X, Y, W, H); }   /* sensation de vitesse (vitesse.c) */
+    if (fx_speed && S > 1) {                           /* sensation de vitesse (vitesse.c) */
+        if (fige) { vit_course = race_now(); vit_fige(vit_alpha, W, H, S); }
+        vit_post(fb, buf, S, X, Y, W, H);
+    }
     if (perf_on) pf[3] += now_ms() - t0;
 }
+static void grab_from(const u16 *buf, int S, int x, int y, int w, int h) { grab_from_ex(buf, S, x, y, w, h, 1); }
 
 static void grab(void) {
     int x, y, w, h, is24; gpu_display_rect(&x, &y, &w, &h, &is24);
@@ -315,6 +322,60 @@ static void grab_at(double t, double force_alpha) {
     grab();
 }
 static void save_png(const char *path) { save_png_buf(path, fb, fb_w, fb_h); }
+
+/* ------------------------------------------------------------------ image fluide dessinée pendant l'émulation
+ * Une image interpolée coûte plus que l'émulation d'un VBlank (x4 : dessin, effets, sensation de vitesse). Le fil de
+ * rendu la dessine pendant que le fil principal émule le VBlank suivant, et elle est montrée au tour suivant (une
+ * image de retard, toujours la même). Ce que le rendu lit de l'émulation est figé au lancement (gpu_fige_prendre,
+ * vit_fige) ; ce qui toucherait au reste attend la fin du rendu (pipe_join : gpu_attente dans gpu.c, réglages changés,
+ * menu, sauvegardes rapides). Le résultat est le même que grab_at au moment du lancement (--pshot). */
+#ifdef _WIN32
+static HANDLE rd_go, rd_done; static DWORD rd_tid; static volatile int rd_busy; static int rd_fail;
+static struct { GpuFige fz; double a; int w, h, ok; } rj;
+static volatile double rd_ms;                 /* durée du dessin de la dernière image (qualité automatique) */
+static void rd_work(void) {
+    gpu_fige(&rj.fz);
+    int dx, dy; double t0 = now_ms();
+    rj.ok = gpu_interp_render(rj.a, &dx, &dy);
+    if (perf_on) pf[1] += now_ms() - t0;
+    if (rj.ok) grab_from_ex(gpu_ivram, gpu_scale, dx, dy, rj.w, rj.h, 0);
+    gpu_fige(0);
+    rd_ms = now_ms() - t0;
+}
+static DWORD WINAPI rd_thread(LPVOID a) { (void)a; for (;;) { WaitForSingleObject(rd_go, INFINITE); rd_work(); SetEvent(rd_done); } return 0; }
+/* attend l'image en cours de dessin (rien à faire dans le fil de rendu lui-même, ni sans image en cours) */
+static void pipe_join(void) {
+    if (!rd_busy || GetCurrentThreadId() == rd_tid) return;
+    WaitForSingleObject(rd_done, INFINITE);
+    rd_busy = 0; gpu_fige_rendre();
+    if (!rj.ok) grab();                       /* pas redessinée (mémoire) : l'image réelle */
+}
+/* lance le dessin de l'image à l'instant t (comme grab_at) ; 0 : impossible ici, à faire tout de suite par grab_at */
+static int pipe_launch(double t, double force_alpha) {
+    if (rd_fail) return 0;
+    pipe_join();
+    int x, y, w, h, is24; gpu_display_rect(&x, &y, &w, &h, &is24);
+    if (w <= 0 || is24 || large_want()) return 0;
+    u32 shown, dt; int st = gpu_interp_info(&shown, &dt);
+    if (!st) return 0;
+    if (!rd_go) {
+        rd_go = CreateEvent(0, FALSE, FALSE, 0); rd_done = CreateEvent(0, FALSE, FALSE, 0);
+        HANDLE th = rd_go && rd_done ? CreateThread(0, 0, rd_thread, 0, 0, &rd_tid) : 0;
+        if (!th) { rd_fail = 1; return 0; }
+        SetThreadPriority(th, THREAD_PRIORITY_ABOVE_NORMAL); CloseHandle(th);
+    }
+    if (h > 576) h = 576;
+    rj.a = st == 2 ? 1 : force_alpha >= 0 ? force_alpha : (t - shown) / dt; rj.w = w; rj.h = h;
+    gpu_fige_prendre(&rj.fz);
+    fb_wide = 0; large_invalidate();
+    if (fx_speed && gpu_scale > 1) { vit_course = race_now(); vit_fige((float)rj.a, w * gpu_scale, h * gpu_scale, gpu_scale); }
+    rd_busy = 1; SetEvent(rd_go);
+    return 1;
+}
+#else
+static void pipe_join(void) {}
+static int pipe_launch(double t, double force_alpha) { (void)t; (void)force_alpha; return 0; }
+#endif
 static const u32 *rec_grab(double t, int *w, int *h) { grab_at(t, -1); *w = fb_w; *h = fb_h; return fb; }   /* --record */
 
 /* ------------------------------------------------------------------ fenêtre */
@@ -729,45 +790,56 @@ static void present(void) {
     SetEvent(pr_ready);
 }
 /* ------------------------------------------------------------------ qualité automatique (CONFORT, qualite_auto=1)
- * Budget du fil principal : 16,7 ms par image affichée (émulation comprise) en mode fluide, 90 % d'un VBlank (18 ms en
- * PAL) sinon. Au-dessus pendant 2 s : un cran de moins, dans l'ordre éclairage, rendu x4 -> x3, images
- * intermédiaires, neige (seuls les réglages activés comptent). Nettement en dessous (moitié du budget) pendant 5 s : un cran de
- * plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min) et revient à 10 s quand un cran rétabli
- * tient 30 s ; jamais pendant une course : un cran coupé l'était parce que la course est trop lourde, et le rétablir
- * au milieu (moins de travail une fois coupé) faisait un va-et-vient visible (neige qui disparaît et revient, cadence
- * qui passe de 60 à 25 images par seconde et retour). Chaque changement est noté dans le journal et montré en bas du menu F1. Les réglages du joueur (menu,
- * .ini) ne sont pas modifiés. */
-enum { AQ_INTERP = 1, AQ_LIGHT = 2, AQ_SNOW = 4, AQ_RES = 8 };
+ * Travail de chaque image affichée (mode fluide : le plus long du fil principal, émulation comprise, et du fil de rendu
+ * qui la dessine) ou de chaque VBlank (sinon : émulation, dessin agrandi et affichage). Budget : 16,7 ms en mode
+ * fluide, 90 % d'un VBlank (18 ms en PAL) sinon. Jugé chaque seconde sur les images les plus lentes (95e centile),
+ * pas sur la moyenne : une image sur deux trop lente (le jeu dessine une image tous les 2 VBlank) fait une saccade
+ * qu'une moyenne cachait. Au-dessus pendant 2 s : un cran de moins, dans l'ordre éclairage, rendu x4 -> x3, sensation
+ * de vitesse, images intermédiaires, neige (seuls les réglages activés comptent). Nettement en dessous (95e centile
+ * sous 60 % du budget) pendant 5 s : un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus
+ * 5 min) et revient à 10 s quand un cran rétabli tient 30 s ; jamais pendant une course : un cran coupé l'était parce
+ * que la course est trop lourde, et le rétablir au milieu (moins de travail une fois coupé) faisait un va-et-vient
+ * visible (neige qui disparaît et revient, cadence qui passe de 60 à 25 images par seconde et retour). Chaque
+ * changement est noté dans le journal et montré en bas du menu F1. Les réglages du joueur (menu, .ini) ne sont pas
+ * modifiés. */
+enum { AQ_INTERP = 1, AQ_LIGHT = 2, AQ_SNOW = 4, AQ_RES = 8, AQ_SPEED = 16 };
 static int aq_mask;                           /* crans appliqués */
-static double aq_t0, aq_bad, aq_good, aq_up_t, aq_cool = 10000, aq_cool_until; static int aq_units;
-static const char *aq_name(int b) { return b == AQ_INTERP ? "images intermédiaires coupées" : b == AQ_LIGHT ? "éclairage coupé" : b == AQ_SNOW ? "neige coupée" : "rendu x3"; }
+static double aq_t0, aq_bad, aq_good, aq_up_t, aq_cool = 10000, aq_cool_until;
+static double aq_s[512]; static int aq_ns; static double aq_last, aq_w0;   /* travail de chaque image de la seconde en cours */
+static const char *aq_name(int b) { return b == AQ_INTERP ? "images intermédiaires coupées" : b == AQ_LIGHT ? "éclairage coupé" : b == AQ_SNOW ? "neige coupée" : b == AQ_SPEED ? "sensation de vitesse coupée" : "rendu x3"; }
 static int aq_next(int down) {                /* cran suivant à appliquer (down) ou le dernier appliqué, 0 si aucun */
-    /* ordre des coupes : éclairage, x4 -> x3 (peu visible, et allège tout le reste), images intermédiaires, neige en
-     * dernier (l'effet le plus visible) */
-    static const int order[4] = { AQ_LIGHT, AQ_RES, AQ_INTERP, AQ_SNOW };
-    int avail = (cfg.interp ? AQ_INTERP : 0) | (cfg.light ? AQ_LIGHT : 0) | (cfg.snow ? AQ_SNOW : 0) | (cfg.res == 3 ? AQ_RES : 0);
-    if (down) { for (int i = 0; i < 4; i++) if ((avail & order[i]) && !(aq_mask & order[i])) return order[i]; }
-    else for (int i = 3; i >= 0; i--) if (aq_mask & order[i]) return order[i];
+    /* ordre des coupes : éclairage, x4 -> x3 (peu visible, et allège tout le reste), sensation de vitesse (un effet,
+     * avant la cadence de 60 images par seconde des images intermédiaires), images intermédiaires, neige en dernier
+     * (l'effet le plus visible) */
+    static const int order[5] = { AQ_LIGHT, AQ_RES, AQ_SPEED, AQ_INTERP, AQ_SNOW };
+    int avail = (cfg.interp ? AQ_INTERP : 0) | (cfg.light ? AQ_LIGHT : 0) | (cfg.snow ? AQ_SNOW : 0) | (cfg.res == 3 ? AQ_RES : 0) | (cfg.speed ? AQ_SPEED : 0);
+    if (down) { for (int i = 0; i < 5; i++) if ((avail & order[i]) && !(aq_mask & order[i])) return order[i]; }
+    else for (int i = 4; i >= 0; i--) if (aq_mask & order[i]) return order[i];
     return 0;
 }
 static void aq_status(void) {
     menu_auto_status[0] = 0;
-    for (int b = 1; b <= 8; b <<= 1) if (aq_mask & b) { size_t l = strlen(menu_auto_status); snprintf(menu_auto_status + l, sizeof menu_auto_status - l, "%s%s", l ? ", " : "", aq_name(b)); }
+    for (int b = 1; b <= 16; b <<= 1) if (aq_mask & b) { size_t l = strlen(menu_auto_status); snprintf(menu_auto_status + l, sizeof menu_auto_status - l, "%s%s", l ? ", " : "", aq_name(b)); }
 }
-static void aq_reset(void) { aq_mask = 0; aq_wait = 0; aq_units = 0; aq_t0 = 0; aq_bad = aq_good = aq_up_t = 0; aq_cool = 10000; aq_cool_until = 0; aq_status(); }
+static void aq_reset(void) { aq_mask = 0; aq_wait = 0; aq_ns = 0; aq_t0 = 0; aq_bad = aq_good = aq_up_t = 0; aq_cool = 10000; aq_cool_until = 0; aq_status(); }
 static void aq_change(int b, int down, double busy, double budget) {
     if (down) aq_mask |= b; else aq_mask &= ~b;
     aq_status();
-    j_opts_maj(); journal("réglage automatique : %s%s (%.1f ms de travail par image, budget %.1f ms)", aq_name(b), down ? "" : " -> rétabli", busy, budget);
+    j_opts_maj(); journal("réglage automatique : %s%s (%.1f ms de travail pour les images les plus lentes, 95e centile, budget %.1f ms)", aq_name(b), down ? "" : " -> rétabli", busy, budget);
     if (perf_on) fprintf(stderr, "perf image %u : réglage automatique : %s%s (%.1f ms, budget %.1f)\n", P->frames, aq_name(b), down ? "" : " -> rétabli", busy, budget);
 }
+static int aq_cmp(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 static void aq_tick(void) {                   /* une fois par image affichée (fluide) ou par VBlank (sinon) */
     double now = now_ms();
-    if (!aq_t0) { aq_t0 = now; aq_wait = 0; aq_units = 0; return; }
-    aq_units++;
+    if (!aq_t0) { aq_t0 = aq_last = now; aq_wait = aq_w0 = 0; aq_ns = 0; return; }
+    double w = (now - aq_last) - (aq_wait - aq_w0);   /* travail du fil principal pour cette image */
+    if (w_smooth && rd_ms > w) w = rd_ms;            /* image dessinée par le fil de rendu (pendant l'émulation) */
+    aq_last = now; aq_w0 = aq_wait;
+    if (aq_ns < 512) aq_s[aq_ns++] = w;
     if (now - aq_t0 < 1000) return;           /* bilan chaque seconde */
-    double busy = (now - aq_t0 - aq_wait) / aq_units, budget = w_smooth ? 16.7 : 900.0 / hw_hz;
-    aq_t0 = now; aq_wait = 0; aq_units = 0;
+    qsort(aq_s, aq_ns, sizeof *aq_s, aq_cmp);
+    double busy = aq_s[aq_ns * 95 / 100], budget = w_smooth ? 16.7 : 900.0 / hw_hz;
+    aq_t0 = now; aq_wait = aq_w0 = 0; aq_ns = 0;
     if (!cfg.autoq || classic) { aq_bad = aq_good = 0; return; }
     if (aq_up_t && now - aq_up_t > 30000) { aq_cool = 10000; aq_up_t = 0; }
     if (busy > budget) {
@@ -779,7 +851,7 @@ static void aq_tick(void) {                   /* une fois par image affichée (f
         }
     } else {
         aq_bad = 0;
-        if (busy < budget * 0.5 && aq_mask && !race_now()) {
+        if (busy < budget * 0.6 && aq_mask && !race_now()) {
             if (!aq_good) aq_good = now;
             if (now - aq_good >= 5000 && now >= aq_cool_until) { aq_change(aq_next(0), 0, busy, budget); aq_up_t = now; aq_good = 0; }
         } else aq_good = 0;
@@ -847,22 +919,27 @@ static void win_poll(void) {                  /* messages, manette, réglages du
     pad_buttons = menu_open ? 0 : (key_buttons | pf.p1 | wt_pad);
     pad_buttons2 = menu_open ? 0 : pf.p2; pad2_on = pf.p2_on;
     int res = classic ? 1 : cfg.res + 1; if ((aq_mask & AQ_RES) && res == 4) res = 3;   /* qualité automatique : x4 -> x3 */
-    if (gpu_scale != res) { gpu_set_scale(res); grab(); }   /* changé dans le menu, par F2 ou la qualité automatique */
+    int chg = 0;                                  /* réglage changé : rappelé au journal (j_opts) */
+    if (gpu_scale != res) { gpu_set_scale(res); grab(); chg = 1; }   /* changé dans le menu, par F2 ou la qualité automatique */
     int interp = cfg.interp && !(aq_mask & AQ_INTERP);
-    gpu_subpixel = cfg.subpix && !classic; gpu_perspective = cfg.persp && !classic;
+    /* réglage changé : l'image en cours de dessin (fil de rendu) le lit, elle est finie avant */
+#define SET(v, x) do { int nv_ = (x); if ((v) != nv_) { pipe_join(); (v) = nv_; chg = 1; } } while (0)
+    SET(gpu_subpixel, cfg.subpix && !classic); SET(gpu_perspective, cfg.persp && !classic);
     /* images enregistrées : pour les images fluides, et pour recomposer les écrans 2D en 16:9 (hors course, large.c) */
-    gpu_interp = interp || (large_on && !classic && want_wide() && !w3_race);
-    gpu_hdtex = cfg.hdtex && !classic; gpu_hd2d = cfg.hd2d && !classic; ciel_on = ciel_cfg && !classic;
-    fx_snow = cfg.snow && !classic && !(aq_mask & AQ_SNOW); fx_light = cfg.light && !classic && !(aq_mask & AQ_LIGHT);
-    { extern int gpu_arbres; gpu_arbres = cfg.arbres && !classic; }
-    fx_speed = cfg.speed && !classic; vit_gte_on = fx_speed && gpu_scale > 1;
-    costumes_on = cfg.tissus && !classic;   /* tissus HD des costumes (costumes.c) */
+    SET(gpu_interp, interp || (large_on && !classic && want_wide() && !w3_race));
+    SET(gpu_hdtex, cfg.hdtex && !classic); SET(gpu_hd2d, cfg.hd2d && !classic); SET(ciel_on, ciel_cfg && !classic);
+    SET(fx_snow, cfg.snow && !classic && !(aq_mask & AQ_SNOW)); SET(fx_light, cfg.light && !classic && !(aq_mask & AQ_LIGHT));
+    { extern int gpu_arbres; SET(gpu_arbres, cfg.arbres && !classic); }
+    SET(fx_speed, cfg.speed && !classic && !(aq_mask & AQ_SPEED)); SET(vit_gte_on, fx_speed && gpu_scale > 1);
+    SET(costumes_on, cfg.tissus && !classic);   /* tissus HD des costumes (costumes.c) */
+#undef SET
+    if (chg && wlog) j_opts_maj();
     if (want_wide() != win_wide) apply_window();   /* option 16:9 changée (menu ou écran REMIX du jeu) : la fenêtre suit */
     /* images fluides : l'émulation garde sa cadence (50 VBlank par seconde), l'affichage suit l'écran
      * (60 Hz ou plus) et redessine la dernière image du jeu à l'instant voulu, sommets interpolés */
     if (intro_ff && P->frames > 3000) intro_ff = 0;
     int smooth = interp && !turbo && !intro_ff && !menu_open && w_dwm_flush;
-    if (smooth != w_smooth) { QueryPerformanceCounter(&w_t0); w_frame = 0; w_smooth = smooth; }
+    if (smooth != w_smooth) { pipe_join(); QueryPerformanceCounter(&w_t0); w_frame = 0; w_smooth = smooth; }
     if (!smooth) gpu_interp_display = 0;
     wm_tick();                                    /* test : --fenetre-menu */
     {   /* ouverture / fermeture du menu F1 (clavier, manette, menu lui-même) : au journal */
@@ -1003,6 +1080,7 @@ static void win_vblank(void) {
         win_poll();
         if (!running) quit_now();
         if (menu_open) {                          /* menu ouvert : le jeu attend ; l'image réelle (réglages changés) sous le menu */
+            pipe_join();
             journal_etape("menu F1 : image du jeu (grab)"); wl_menu = 1;
             grab(); present(); journal_image(0, 1);
             journal_etape("menu F1 : attente");
@@ -1015,15 +1093,25 @@ static void win_vblank(void) {
             double want = (double)(now.QuadPart - w_t0.QuadPart) / w_freq.QuadPart * hw_hz;   /* VBlank voulus depuis t0 */
             if (want - w_frame > 12) { w_t0 = now; w_frame = 0; want = 0; }                 /* trop de retard : on repart */
             if ((double)w_frame < want) { if (perf_on) pf_out = now_ms(); journal_etape("émulation"); return; }   /* en retard : émuler encore */
-            grab_at(P->frames - ((double)w_frame - want), -1);
-            wt_dump(); present();                 /* le présentateur montre l'image au prochain rafraîchissement */
-            journal_image(now_ms(), 0);
-            { LARGE_INTEGER t2; QueryPerformanceCounter(&t2); wl_show += wl_ms(now.QuadPart, t2.QuadPart); wl_shown++; }
-            if (perf_on) pf_shown++;
+            double t = P->frames - ((double)w_frame - want);
+            /* l'image lancée au tour précédent (dessinée pendant l'émulation) est montrée, puis la suivante lancée ;
+             * tout de suite si elle ne peut pas être dessinée à part (écran 2D 16:9, pas d'image enregistrée) */
+            int had = rd_busy, shown = 0;
+            journal_etape("attente du fil de rendu (image lancée au tour précédent)");
+            { double tj = now_ms(); pipe_join(); aq_wait += now_ms() - tj; }   /* attente, pas travail (le dessin est compté à part : rd_ms) */
+            if (had) { wt_dump(); present(); shown = 1; }   /* le présentateur montre l'image au prochain rafraîchissement */
+            journal_etape("lancement de l'image suivante (fil de rendu)");
+            if (!pipe_launch(t, -1)) { rd_ms = 0; grab_at(t, -1); wt_dump(); present(); shown = 1; }
+            if (shown) {
+                journal_image(now_ms(), 0);
+                { LARGE_INTEGER t2; QueryPerformanceCounter(&t2); wl_show += wl_ms(now.QuadPart, t2.QuadPart); wl_shown++; }
+                if (perf_on) pf_shown++;
+            }
             gpu_interp_display = 1;
             aq_tick();
             continue;
         }
+        pipe_join();                              /* image fluide en cours (mode fluide quitté) : finie, pas montrée */
         { LARGE_INTEGER t1, t2; QueryPerformanceCounter(&t1); double tg = perf_on ? now_ms() : 0; grab(); if (perf_on) { pf[7] += now_ms() - tg; pf_shown++; } wt_dump(); present(); QueryPerformanceCounter(&t2);
           wl_show += wl_ms(t1.QuadPart, t2.QuadPart); wl_shown++; journal_image(now_ms(), turbo || intro_ff); }
         if (turbo || intro_ff) { QueryPerformanceCounter(&w_t0); w_frame = 0; aq_t0 = 0; if (perf_on) pf_out = now_ms(); journal_etape("émulation"); return; }
@@ -1048,6 +1136,7 @@ static void win_vblank(void) {
 static void etat_do(void) {
     if (menu_action) { etat_req = menu_action; menu_action = 0; }
     int r = etat_req; if (!r) return;
+    pipe_join();
     etat_req = 0; etat_pending_done();
     char msg[220];
     if (r == 1) {
@@ -1178,10 +1267,12 @@ static void hl_pad(int f) {                                   /* boutons de l'im
 /* Fin du test : une fonction lisible qui dure plusieurs images (écran qui attend une touche) fait passer les images
  * par game_vblank_hook sans rendre la main à la boucle ; à la dernière image, on en sort par longjmp. */
 static jmp_buf hl_jb; static int hl_jb_on;
+static int cmp_dbl(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 static void hl_vblank(void) {
     remix_hide_tick();
     int f = hl_f;
     if (f > headless) return;
+    for (int i = 0; i < nishots; i++) if (ishots[i].t == 3 && ishots[i].f + 1 == f) { pipe_join(); save_png(ishots[i].path); }   /* --pshot */
     journal_vblank();
     { s16 tmp[4096 * 2]; int n = spu_out_pull(tmp, 4096); if (hl_wf && n) { fwrite(tmp, 4, (size_t)n, hl_wf); hl_wav_n += (u32)n; }
 #ifdef _WIN32
@@ -1211,7 +1302,7 @@ static void hl_vblank(void) {
     }
     if (ibench && f >= ibench) {
 #ifdef _WIN32
-        static LARGE_INTEGER fq, t0, t1; static double tot, mx; static int n;
+        static LARGE_INTEGER fq, t0, t1; static double tot, mx, all[4096]; static int n;
         if (!fq.QuadPart) QueryPerformanceFrequency(&fq);
         QueryPerformanceCounter(&t0);
 #endif
@@ -1219,12 +1310,16 @@ static void hl_vblank(void) {
 #ifdef _WIN32
         QueryPerformanceCounter(&t1);
         double ms = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / fq.QuadPart / 2;
-        if (f >= ibench) { tot += ms; n++; if (ms > mx) mx = ms; }
-        if (f == headless && n) fprintf(stderr, "ibench : %d images, %.2f ms par image interpolée (%.0f images/s), pire %.2f ms\n", n, tot / n, 1000 / (tot / n), mx);
+        if (f >= ibench) { tot += ms; if (n < 4096) all[n] = ms; n++; if (ms > mx) mx = ms; }
+        if (f == headless && n) {   /* médiane et 95 % : moins sensibles aux premiers calculs (textures, fonds) */
+            int m = n < 4096 ? n : 4096; qsort(all, m, sizeof *all, cmp_dbl);
+            fprintf(stderr, "ibench : %d images, %.2f ms par image interpolée (%.0f images/s), médiane %.2f, 95 %% %.2f, pire %.2f ms\n", n, tot / n, 1000 / (tot / n), all[m / 2], all[m * 95 / 100], mx);
+        }
 #endif
     }
     for (int i = 0; i < nishots; i++) if (ishots[i].f == f) {
-        if (ishots[i].t) grab_at(P->frames - ishots[i].a, -1); else grab_at(0, ishots[i].a);   /* --tshot : instant d'affichage, comme la fenêtre */
+        if (ishots[i].t == 2 && pipe_launch(0, ishots[i].a)) { ishots[i].t = 3; continue; }   /* --pshot : vue à l'image suivante */
+        if (ishots[i].t == 1) grab_at(P->frames - ishots[i].a, -1); else grab_at(0, ishots[i].a);   /* --tshot : instant d'affichage, comme la fenêtre */
         save_png(ishots[i].path);
     }
     if (f % 100 == 0 || (P->trace && f < 30))
@@ -1247,6 +1342,7 @@ int main(int argc, char **argv) {
     P = &machine;
 #ifdef _WIN32
     main_tid = (int)GetCurrentThreadId();
+    gpu_attente = pipe_join;                       /* gpu.c : attendre l'image fluide en cours de dessin (fil de rendu) */
 #endif
     const char *collectf = 0, *gendir = 0, *proff = 0, *coverf = 0;
     const char *bios = 0, *cue = 0, *cardf = 0, *mshot = 0; int mtab = 0, scale_opt = 0, fx_on = 0, nosub = 0, nopersp = 0, interp_opt = 0, nohd = 0, nohd2d = 0, arbres_opt = 0, tissus_opt = 0;
@@ -1319,8 +1415,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--journal") && i + 1 < argc) journalf = argv[++i];     /* journal dans ce fichier (en test : seulement avec cette option) */
         else if (!strcmp(argv[i], "--vbench") && i + 1 < argc) vbench = atoi(argv[++i]);     /* test : VBlank par seconde à partir de l'image F */
         else if (!strcmp(argv[i], "--ibench") && i + 1 < argc) { interp_opt = gpu_interp_display = 1; ibench = atoi(argv[++i]); if (ibench < 1) ibench = 1; }     /* test : 2 images interpolées par VBlank */
-        else if ((!strcmp(argv[i], "--ishot") || !strcmp(argv[i], "--tshot")) && i + 1 < argc && nishots < 256) {
-            int tm = argv[i][2] == 't';
+        else if ((!strcmp(argv[i], "--ishot") || !strcmp(argv[i], "--tshot") || !strcmp(argv[i], "--pshot")) && i + 1 < argc && nishots < 256) {
+            int tm = argv[i][2] == 't' ? 1 : argv[i][2] == 'p' ? 2 : 0;
             char *s = argv[++i], *c1 = strchr(s, ':'), *c2 = c1 ? strchr(c1 + 1, ':') : 0; if (!c2) continue;
             ishots[nishots].f = atoi(s); ishots[nishots].t = tm; ishots[nishots].a = atof(c1 + 1); snprintf(ishots[nishots].path, 260, "%s", c2 + 1); nishots++; interp_opt = 1;
         }

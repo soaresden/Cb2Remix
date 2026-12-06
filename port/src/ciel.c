@@ -1012,8 +1012,10 @@ static void pano_build(Pano *p) {
 static DWORD WINAPI pano_thread(LPVOID a) { pano_build((Pano *)a); return 0; }
 #endif
 
+static unsigned cl_frames;               /* VBlank de l'image dessinée (dérive de la brume) */
 int ciel_prepare(const uint16_t *vram) {
     cur = 0;
+    cl_frames = gpu_frames();
     mist_init();
     if (!ciel_on) return 0;
     uint64_t k = pano_key(vram);
@@ -1062,7 +1064,7 @@ int ciel_tex(int pg_x, double fu, double fv, int X, int Y, uint16_t *t) {
     uint32_t c00 = p->px[(size_t)y0 * WH + x0], c10 = p->px[(size_t)y0 * WH + x1], c01 = p->px[(size_t)y1 * WH + x0], c11 = p->px[(size_t)y1 * WH + x1];
     int d = (2 * BAY[Y & 3][X & 3] + 1) << 14;   /* seuil dans le pas de 15 bits (2^19) */
     /* nappes de brume : dérive lente au fil des images du jeu (50 par seconde) */
-    float md = p->at.ok ? mist_dens(&p->at, (float)((gx + 0.5) / F), (float)((gy + 0.5) / F), (P ? P->frames : 0) * 0.02f) : 0;
+    float md = p->at.ok ? mist_dens(&p->at, (float)((gx + 0.5) / F), (float)((gy + 0.5) / F), cl_frames * 0.02f) : 0;
     uint16_t out = 0;
     for (int s = 0; s < 3; s++) {
         int a = (c00 >> (8 * s)) & 255, b = (c10 >> (8 * s)) & 255, c = (c01 >> (8 * s)) & 255, e = (c11 >> (8 * s)) & 255;
