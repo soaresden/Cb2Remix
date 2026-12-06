@@ -174,6 +174,7 @@ typedef void (*StIo)(void *p, size_t n);
 void cpu_state(StIo io); void hw_state(StIo io); void gte_state(StIo io, int load);
 void gpu_state(StIo io, int load); void cd_state(StIo io); void spu_state(StIo io, int load);
 void mdec_state(StIo io, int load); void sio_state(StIo io);
+void gte_cache_state(StIo io, int load);               /* facultatif, en fin de fichier : positions précises du GTE (affichage) */
 int  etat_sauver(const char *path, u32 meta);           /* 1 si écrit */
 int  etat_charger(const char *path, u32 *meta);         /* 1 si chargé ; 0 : machine inchangée (etat_erreur dit pourquoi) */
 extern const char *etat_erreur;

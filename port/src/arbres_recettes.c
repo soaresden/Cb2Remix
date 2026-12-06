@@ -7,5 +7,8 @@ const ArbreRecette arbres_recettes[] = {
     { 0xd3b405c9u, 64, 128, 0, 3, 4, 2, 7, 1, 1 },   /* sapin 64x128 : iou 0.954 dcol 2.07 */
     { 0x46d157edu, 64, 64, 1, 4, 4, 3, 9, 1, 1 },   /* haie 64x64 : iou 0.995 dcol 1.75 */
     { 0x0ba70ac1u, 64, 128, 0, 5, 4, 2, 7, 1, 1 },   /* sapin 64x128 : iou 0.978 dcol 2.07 */
+    { 0xd3bab3eeu, 128, 128, 1, 6, 4, 2, 7, 1, 1 },   /* haie 128x128 : iou 0.997 dcol 2.42 (Bear in the Forest, rangée de sapins) */
+    { 0x0a14c1f6u, 64, 128, 0, 7, 4, 2, 7, 1, 1 },   /* sapin 64x128 : iou 0.962 dcol 2.82 (Bear in the Forest) */
+    { 0x6dc93281u, 64, 128, 0, 8, 4, 2, 11, 1, 1 },   /* sapin 64x128 : iou 0.972 dcol 2.70 (Bear in the Forest) */
 };
 const int arbres_nrecettes = sizeof arbres_recettes / sizeof *arbres_recettes;

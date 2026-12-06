@@ -138,6 +138,14 @@ static void etat_pending_tick(int pending) {           /* une fois par VBlank */
     if (pending && ++etat_wait > 2 && etat_game_on < 0) { etat_game_on = game_on; game_on = 0; }
 }
 static void etat_pending_done(void) { if (etat_game_on >= 0) game_on = etat_game_on; etat_game_on = -1; etat_wait = 0; }
+/* En course, le VBlank tombe toujours dans une fonction lisible (l'attente de la fin d'image) : la boucle n'avait jamais
+ * la main à une fin d'image, et la mise de côté des fonctions lisibles au bout de 2 images (coût en cycles différent du
+ * code d'origine) changeait la suite de la partie. Une sauvegarde demandée (etat_now, posé par le VBlank) est donc prise
+ * au premier tour de run_frame, entre deux blocs, hors de toute fonction lisible : l'état complet de la machine est
+ * alors dans P (processeur au milieu de l'image compris), la partie continue exactement comme sans sauvegarde. */
+static int etat_now;
+static void etat_top(void), etat_chauffe(const char *path);
+extern int gpu_rec_garde;
 
 static u32 ram32(u32 a) { return *(u32 *)(P->ram + (a & 0x1ffffc)); }
 static s32 ram_s32(u32 a) { return (s32)ram32(a); }
@@ -182,22 +190,31 @@ static void run_frame(void) {
         if (apc_pc_on) apercu_parcours_pc();                   /* aperçu des parcours : caméra posée (processus enfant) */
         if (rc_mode) cpu_block(); else cpu_step();
         hw_tick();
+        if (etat_now && !P->frame_done) { if (etat_now == 2) return; etat_top(); }   /* sauvegarde en attente (1) : ici, rien du C lisible sur la pile ; fin de l'essai après un chargement (2) */
     }
 }
 
 /* Overlay de course chargé : le 16:9 n'y vaut que là (le menu BOARDER, rider en 3D, n'utilise pas la matrice élargie),
- * la sensation de vitesse aussi. Overlay reconnu à ses 32 premiers octets en mémoire (0x8005AEA8), lus sur le disque au
- * premier besoin. */
+ * la sensation de vitesse aussi. Overlay reconnu en mémoire (0x8005AEA8) d'après le premier secteur de chaque fichier,
+ * lu sur le disque au premier besoin : « en course » = ses 32 premiers octets ; mais SBC2, BP, HP, OMT, TM et VS ont les
+ * mêmes 32 (et même 56) premiers octets : l'épreuve est celle dont le plus de mots du premier secteur (2 048 octets)
+ * sont restés tels quels (une retouche en direct d'un mot ou deux ne la fait pas perdre). */
 enum { OVL_SBC1, OVL_SBC2, OVL_FREE, OVL_BP, OVL_HP, OVL_OMT, OVL_TM, OVL_VS, OVL_COMB, OVL_N };
-static u8 race_sig[OVL_N][32]; static int race_have[OVL_N], race_init;
+static u8 race_sig[OVL_N][2048]; static int race_have[OVL_N], race_init;
 static int race_ovl(void) {                   /* overlay de course chargé (OVL_…), -1 si aucun */
     if (!race_init) {
         static const char *nm[OVL_N] = { "SBC1.BIN", "SBC2.BIN", "FREE.BIN", "BP.BIN", "HP.BIN", "OMT.BIN", "TM.BIN", "VS.BIN", "COMB.BIN" };
         race_init = 1;
-        for (int i = 0; i < OVL_N; i++) { u32 l, sz; u8 b[2048]; if (iso_find(nm[i], &l, &sz) && sz >= 32 && cd_read_sector_user(l, b)) { memcpy(race_sig[i], b, 32); race_have[i] = 1; } }
+        for (int i = 0; i < OVL_N; i++) { u32 l, sz; u8 b[2048]; if (iso_find(nm[i], &l, &sz) && sz >= 2048 && cd_read_sector_user(l, b)) { memcpy(race_sig[i], b, 2048); race_have[i] = 1; } }
     }
-    for (int i = 0; i < OVL_N; i++) if (race_have[i] && !memcmp(P->ram + (cb2_ovl & 0x1fffff), race_sig[i], 32)) return i;
-    return -1;
+    const u8 *m = P->ram + (cb2_ovl & 0x1fffff);
+    int best = -1, best_n = -1;
+    for (int i = 0; i < OVL_N; i++) if (race_have[i] && !memcmp(m, race_sig[i], 32)) {
+        int n = 0;
+        for (int k = 32; k < 2048; k += 4) n += !memcmp(m + k, race_sig[i] + k, 4);
+        if (n > best_n) { best_n = n; best = i; }
+    }
+    return best;
 }
 static int race_now(void) { return race_ovl() >= 0; }
 
@@ -566,7 +583,9 @@ static void manette_note(const char *t) {     /* bandeau 4 s ; ajouté au bandea
  * Au décollage d'une rotation, la charge est portée à 25 au moins (spin_count) et compte les tours par 10.
  * Mêmes places que dans la version US (0x1A, 0x744, 0x748, 0x754). Le Half Pipe (HP) n'a pas cette charge.
  * L'exe lit ces champs une fois par VBlank et dessine la jauge par-dessus l'image : rien n'est écrit dans le jeu. */
-static const u32 RIDERS_OF[OVL_N] = { 0x80090DF0, 0x8009B9A8, 0x800A3DA0, 0x8009FE24, 0, 0x8009C128, 0, 0, 0 };   /* u32[] : riders (le 1er : joueur) */
+/* TM (Big Air Master) : 0x8009DD60, retrouvée aux mêmes suites d'instructions que les 38 lectures de 0x8009C128 d'OMT
+ * (la même recherche redonne les adresses connues de SBC1, SBC2, FREE et BP) */
+static const u32 RIDERS_OF[OVL_N] = { 0x80090DF0, 0x8009B9A8, 0x800A3DA0, 0x8009FE24, 0, 0x8009C128, 0x8009DD60, 0, 0 };   /* u32[] : riders (le 1er : joueur) */
 typedef struct { int st; s32 salto, vrille; u32 tenu; } Charge;
 static int charge_read(Charge *c) {
     if (cb2_version != CB2_EUROPE) return 0;   /* adresses européennes */
@@ -1073,6 +1092,7 @@ static void win_vblank(void) {
     LARGE_INTEGER now;
     if (perf_on) { double t = now_ms(); if (!pf_t0) pf_t0 = t; if (pf_out) pf[0] += t - pf_out; pf_n++; if (pf_n >= 250) perf_report(); }
     wl_note(); scene_tick(); jauge_tick(); etat_pending_tick(etat_req || menu_action); journal_vblank();
+    etat_now = etat_req == 1 || menu_action == 1;   /* sauvegarde : prise au prochain tour de run_frame (etat_top) */
     audio_feed();
     w_frame++;
     if (wt_n) {
@@ -1151,6 +1171,7 @@ static void etat_do(void) {
     } else {
         u32 meta;
         if (etat_charger(etat_path, &meta)) {
+            etat_chauffe(etat_path);
             booted = 1; jg_until = 0;
             QueryPerformanceCounter(&w_t0); w_frame = 0;
             snprintf(msg, sizeof msg, "Sauvegarde rapide rechargée   (Maj+F5, F9)");
@@ -1309,6 +1330,7 @@ static void hl_vblank(void) {
         if (apc_f1 > 0 && f == apc_f1) fab_ok = apercu_parcours_ferme();
     }
     etat_pending_tick(st_save_f >= 0 && !st_saved && f >= st_save_f);
+    etat_now = st_save_f >= 0 && !st_saved && f >= st_save_f;   /* --savestate : prise au prochain tour de run_frame */
 #ifdef _WIN32
     jauge_tick(); scene_tick();
     for (int i = 0; i < neshots; i++) if (eshots[i].frame == f) { grab(); menu_shot(eshots[i].path, -1); }
@@ -1360,6 +1382,44 @@ static void hl_vblank(void) {
     hl_f = ++f;
     if (f <= headless) hl_pad(f);
     else if (hl_jb_on) { hl_jb_on = 0; longjmp(hl_jb, 1); }
+}
+
+/* sauvegarde rapide en attente, prise hors de toute fonction lisible (run_frame, ou fin d'image de la boucle) ; en test,
+ * l'image notée est celle en cours (hl_f) : la partie rechargée reprend au même point de la même image */
+static void etat_top(void) {
+    etat_now = 0;
+    if (headless >= 0) {
+        if (st_save_f < 0 || st_saved) return;
+        st_saved = 1; etat_pending_done();
+        if (etat_sauver(st_save_path, (u32)hl_f)) fprintf(stderr, "état sauvé : %s, reprise à l'image %d\n", st_save_path, hl_f);
+        else fprintf(stderr, "--savestate %s : %s\n", st_save_path, etat_erreur);
+        return;
+    }
+#ifdef _WIN32
+    if (etat_req == 1 || menu_action == 1) etat_do();
+#endif
+}
+
+/* Juste après le chargement d'une sauvegarde rapide, l'affichage n'a aucune image enregistrée (caches pas dans l'état) :
+ * il montrait la mémoire vidéo d'origine agrandie (3 à 4 VBlank en graphismes d'origine, puis une image sans neige).
+ * Essai : la machine tourne jusqu'à la 2e image du jeu (la 1re a été commencée avant la sauvegarde), sans rien d'autre
+ * (ni travail d'une image, ni son, ni sensation de vitesse), puis l'état est rechargé du fichier en gardant l'image
+ * enregistrée pendant l'essai (gpu_rec_garde) : elle est montrée dès le premier VBlank (avec neige, textes redessinés…,
+ * une image du jeu d'avance, tenue jusqu'à ce que le jeu la redessine). L'émulation repart exactement de l'état du
+ * fichier (même --hash). */
+static int ch_vb; static u32 ch_f0;
+static void chauffe_vb(void) { if (++ch_vb >= 16 || gpu_flips - ch_f0 >= 2) etat_now = 2; }   /* VBlank de l'essai (aussi dans une fonction lisible) */
+static void etat_chauffe(const char *path) {
+    if (!gpu_interp) return;
+    void (*hook)(void) = game_vblank_hook; int vg = vit_gte_on; u32 f0 = ch_f0 = gpu_flips;
+    game_vblank_hook = chauffe_vb; ch_vb = 0; etat_now = 0;
+    while (etat_now != 2) { vit_gte_on = 0; run_frame(); if (P->frame_done) chauffe_vb(); }   /* en course, le VBlank tombe dans une fonction lisible : run_frame rend la main au tour suivant (etat_now = 2) */
+    etat_now = 0; game_vblank_hook = hook; vit_gte_on = vg;
+    { s16 t[4096 * 2]; while (spu_out_pull(t, 4096) > 0) ; }   /* son de l'essai jeté */
+    u32 meta;
+    gpu_rec_garde = gpu_flips - f0 >= 2;
+    if (!etat_charger(path, &meta)) fprintf(stderr, "sauvegarde rapide : rechargement après l'essai impossible (%s)\n", etat_erreur);
+    gpu_rec_garde = 0;
 }
 
 int main(int argc, char **argv) {
@@ -1608,17 +1668,14 @@ int main(int argc, char **argv) {
         if (st_load_path) {                    /* --loadstate : la partie reprend à l'image du test où l'état a été pris */
             u32 meta;
             if (!etat_charger(st_load_path, &meta)) { fprintf(stderr, "--loadstate %s : %s\n", st_load_path, etat_erreur); return 1; }
+            etat_chauffe(st_load_path);
             booted = 1; hl_f = (int)meta; hl_pad(hl_f);
             fprintf(stderr, "état chargé : %s, reprise à l'image %d\n", st_load_path, hl_f);
         }
         /* --savestate F:fichier : état pris à la première fin d'image hors fonction lisible après l'image F */
         if (!setjmp(hl_jb)) { hl_jb_on = 1; while (hl_f <= headless) {
             run_frame(); hl_vblank();
-            if (st_save_f >= 0 && !st_saved && hl_f > st_save_f) {
-                st_saved = 1; etat_pending_done();
-                if (etat_sauver(st_save_path, (u32)hl_f)) fprintf(stderr, "état sauvé : %s, reprise à l'image %d\n", st_save_path, hl_f);
-                else fprintf(stderr, "--savestate %s : %s\n", st_save_path, etat_erreur);
-            }
+            if (st_save_f >= 0 && !st_saved && hl_f > st_save_f) etat_top();
         } }
         hl_jb_on = 0;
         record_close();                                           /* --record arrêté par la fin du test */
