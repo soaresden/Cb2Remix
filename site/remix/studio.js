@@ -108,7 +108,20 @@
     }
     return out;
   }
+  // the PC game's folder is remembered (its handle in IndexedDB): next visit, one click (and the browser's OK) reopens it
+  const idb = (f) => new Promise((ok, ko) => { const r = indexedDB.open('cb2remix', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onerror = () => ko(r.error);
+    r.onsuccess = () => { const tx = r.result.transaction('kv', 'readwrite'), q = f(tx.objectStore('kv')); tx.oncomplete = () => ok(q && q.result); tx.onerror = () => ko(tx.error); }; });
+  let saved = null; try { idb((s) => s.get('folder')).then((h) => { saved = h || null; if (saved) document.dispatchEvent(new CustomEvent('cb2:folderlists')); }).catch(() => {}); } catch (e) {}
+  async function reopen() {
+    const h = saved; if (!h) return false;
+    let p = h.queryPermission ? await h.queryPermission({ mode: 'readwrite' }) : 'granted';
+    if (p !== 'granted' && h.requestPermission) p = await h.requestPermission({ mode: 'readwrite' });
+    if (p !== 'granted') return false;
+    try { await useFolder(await fromHandle(h), h.name, h); } catch (e) { note = t('error', e.message); status(); return false; }
+    return true;
+  }
   async function useFolder(list, name, handle) {
+    if (handle) { saved = handle; try { idb((s) => s.put(handle, 'folder')).catch(() => {}); } catch (e) {} }
     G = { name, handle: handle || null, discs: [], memo: '', elsewhere: '', card: null, ini: null, costumes: [], boards: [], exe: false };
     note = t('gReadingFolder'); status();
     const top = list.filter((x) => !x.path.includes('/')), low = (x) => x.path.toLowerCase();
@@ -229,5 +242,5 @@
   document.addEventListener('cb2:screen', status);
   I18N.onChange(() => { lists(); labels(); status(); });
   labels(); status();
-  window.CB2Studio = { take, useFolder, fromHandle, pickFolder, status, get G() { return G; } };   // for tests (tools/dev, the page's console)
+  window.CB2Studio = { take, useFolder, fromHandle, pickFolder, reopen, status, get G() { return G; }, get saved() { return saved; } };   // for tests (tools/dev, the page's console)
 })();

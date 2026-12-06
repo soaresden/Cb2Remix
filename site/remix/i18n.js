@@ -219,6 +219,10 @@
       // the editors as questions (editors.js)
       cosShort: 'Costume', brdShort: 'Board', mnMusic: 'Musiques du jeu (MP3)', gNothingMusic: 'Les pistes sont lues sur ton disque : choisis-le pour les écouter.', mnProg: 'Ma progression (carte mémoire)', xPickDisc: '💿 Choisir mon disque',
       eqRec: 'Conseillé', eqPainted: 'Déjà peinte', crNone: 'sans jeu', goBack: 'Retour', backPaint: 'Continuer à peindre',
+      zAll: 'Tout', zTop: 'Haut', zBot: 'Bas', pickFrom: 'Partir de…',
+      eqReopen: (n) => 'Reprendre « ' + n + ' »', eqReopenSub: 'Le dossier du jeu PC de ta dernière visite (le navigateur te demande d’autoriser).',
+      keyOn: 'Couleur transparente', keyTol: 'Tolérance', keyTip: 'Cette couleur de l’image (son fond, par exemple) devient transparente', cPlaceHelp: 'Ton image est posée comme un calque : glisse-la sur le patron, molette pour la taille. Coche « Couleur transparente » pour enlever son fond. Puis Valider.',
+      bListGame: 'Planches du jeu', bListMine: 'Mes planches perso', bGrpMine: 'À moi', bGrpEx: 'Exemples du Remix', bListNoDisc: 'Il faut ton disque', bListWait: 'Lecture du disque…',
       crGame: 'Jeu', crRider: 'Rider', crTop: 'Haut', crOutfit: 'Tenue', crBot: 'Bas', crStart: 'Départ', crPaint: 'Peinture', crDone: 'Et maintenant ?', crBoard: 'Planche',
       qGame: 'Où est ton jeu ?', qGameP: 'Pour peindre sur les vrais riders et les vraies planches. Sans jeu, tu peux quand même commencer.',
       eqUseDisc: 'Continuer avec ce disque', eqFolder: 'Le dossier du jeu PC', eqFolderSub: 'Celui de cb2native.exe : ton disque, ta carte mémoire, tes tenues et planches perso.',
@@ -668,6 +672,10 @@
       // the editors as questions (editors.js)
       cosShort: 'Costume', brdShort: 'Board', mnMusic: 'The game’s music (MP3)', gNothingMusic: 'The tracks are read from your disc: pick it to listen to them.', mnProg: 'My progress (memory card)', xPickDisc: '💿 Pick my disc',
       eqRec: 'Suggested', eqPainted: 'Already painted', crNone: 'no game', goBack: 'Back', backPaint: 'Keep painting',
+      zAll: 'All', zTop: 'Top', zBot: 'Bottom', pickFrom: 'Start from…',
+      eqReopen: (n) => 'Reopen “' + n + '”', eqReopenSub: 'The PC game’s folder of your last visit (the browser asks you to allow it).',
+      keyOn: 'Transparent colour', keyTol: 'Tolerance', keyTip: 'This colour of the image (its background, say) becomes transparent', cPlaceHelp: 'Your image is laid as a layer: drag it on the pattern, wheel for its size. Tick « Transparent colour » to remove its background. Then Apply.',
+      bListGame: 'The game’s boards', bListMine: 'My custom boards', bGrpMine: 'Mine', bGrpEx: 'Remix examples', bListNoDisc: 'Your disc is needed', bListWait: 'Reading the disc…',
       crGame: 'Game', crRider: 'Rider', crTop: 'Top', crOutfit: 'Outfit', crBot: 'Bottom', crStart: 'Start', crPaint: 'Paint', crDone: 'And now?', crBoard: 'Board',
       qGame: 'Where is your game?', qGameP: 'To paint the real riders and the real boards. Without the game, you can still start.',
       eqUseDisc: 'Go on with this disc', eqFolder: 'The PC game’s folder', eqFolderSub: 'The one with cb2native.exe: your disc, memory card, custom outfits and boards.',

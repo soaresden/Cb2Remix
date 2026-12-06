@@ -42,6 +42,7 @@
   function nav() {
     const f = seq(), c = cur(), i = f.indexOf(c), out = W.mode !== 'wizard' && i === 0, prev = out ? 'home' : f[i - 1], next = f[i + 1];
     const p = $('#wPrev'), n = $('#wNext');
+    $('.wnav').style.display = W.mode === 'studio' ? 'none' : '';   // the editors: the two header buttons are enough (no bar at the bottom)
     p.hidden = !prev; p.textContent = prev ? '◀ ' + t(NAME[prev]) : '';
     n.hidden = !next; n.textContent = next ? t(NAME[next]) + ' ▶' : ''; n.disabled = !can(c);
     const dots = $('#dots'); dots.innerHTML = '';

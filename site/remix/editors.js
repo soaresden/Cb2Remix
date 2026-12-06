@@ -96,6 +96,7 @@
   function gameQ(ed) {
     const cards = [];
     if (S.disc) cards.push({ svg: I.disc, title: t('eqUseDisc'), sub: S.file.name, rec: true, go: () => answered(ed, 'disc') });
+    if (St.saved && !St.G) cards.push({ cls: 'folder', svg: I.folder, title: t('eqReopen', St.saved.name), sub: t('eqReopenSub'), rec: !S.disc, go: async () => { wait = ed; if (!(await St.reopen())) wait = null; } });
     cards.push({ cls: 'folder', svg: I.folder, title: t('eqFolder'), sub: t('eqFolderSub'), go: () => { wait = ed; St.pickFolder(); } });
     cards.push({ svg: I.disc, title: t('eqDisc'), sub: t('eqDiscSub'), go: () => pickFiles(ed) });
     cards.push({ svg: I.none, title: t('eqNone'), sub: t(ed === 'c' ? 'eqNoneSubC' : 'eqNoneSubB'), go: () => answered(ed, 'none') });
@@ -132,50 +133,70 @@
     if (!S.cur) return; const s = S.cur.s; C.r = S.cur.r;
     if (isCombo(s)) { C.top = { j: s.lab[1] }; C.bot = s.lab[2]; } else { C.top = { s }; C.bot = 1; }
   }
-  async function cGo(step) {
-    if (step === 'start' || step === 'paint' || step === 'done' || step === 'pick' || step === 'copy') {   // an outfit is needed
-      if (!C.r || !C.top) step = C.r ? 'top' : 'rider';
-      else { const s = slotOf(); if (!S.cur || S.cur.s !== s) await App.selectSlot(C.r, s); }
+  async function cGo(step) {   // the rider, the top and the bottom are chosen in the workshop's lists: no question for them
+    if (['rider', 'top', 'bot', 'start'].includes(step)) step = 'paint';
+    if (step !== 'game') {
+      if (!C.r) C.r = RIDERS[0];
+      if (!C.top) { C.top = tops(C.r)[0]; C.bot = 1; }
+      const s = slotOf(); if (!S.cur || S.cur.s !== s) await App.selectSlot(C.r, s);
     }
     C.step = step; cRender();
   }
   function cCrumbs() {
     const L = [];
     if (Wz.W.mode !== 'wizard') L.push(['game', t('crGame'), gameVal()]);
-    if (C.step !== 'game') L.push(['rider', t('crRider'), C.r ? C.r.name : '…']);
-    if (C.r && C.top && C.step !== 'rider') L.push(['top', tops(C.r).some((x) => x.j) ? t('crTop') : t('crOutfit'), topLab(C.top)]);
-    else if (C.step === 'top') L.push(['top', t('crTop'), '…']);
-    if (C.top && C.top.j && !['rider', 'top'].includes(C.step)) L.push(['bot', t('crBot'), C.step === 'bot' ? '…' : t('pantsN', C.bot)]);
-    if (['start', 'pick', 'copy', 'paint', 'done'].includes(C.step)) L.push(['start', t('crStart'), '']);
-    if (['paint', 'done'].includes(C.step)) L.push(['paint', t('crPaint'), '']);
+    if (C.step !== 'game') L.push(['paint', t('crOutfit'), !C.r ? '…' : C.r.name + (C.top ? ' · ' + topLab(C.top) + (C.top.j ? ' · ' + t('pantsN', C.bot) : '') : '')]);
+    if (C.step === 'pick') L.push(['pick', t('stExample'), '']);
+    if (C.step === 'copy') L.push(['copy', t('stCopy'), '']);
     if (C.step === 'done') L.push(['done', t('crDone'), '']);
-    const cur = C.step === 'pick' || C.step === 'copy' ? 'start' : C.step;
-    crumbs('c', L, cur);
+    crumbs('c', L, C.step);
   }
   function cRender() {
     if (!E.game && Wz.W.mode === 'wizard') E.game = 'disc';
-    if (C.step === 'game' && E.game) C.step = 'rider';
-    if (['start', 'pick', 'copy', 'paint', 'done'].includes(C.step) && (!C.r || !C.top || !S.cur || S.cur.s !== slotOf())) { if (C.r && C.top && !cRender.busy) { cRender.busy = true; cGo(C.step).finally(() => (cRender.busy = false)); } else if (!C.r || !C.top) { C.step = C.r ? 'top' : 'rider'; cRender(); } return; }
+    if (C.step === 'game' && E.game) C.step = 'paint';
+    if (C.step !== 'game' && (!C.r || !C.top || !S.cur || S.cur.s !== slotOf())) { if (!cRender.busy) { cRender.busy = true; cGo(C.step).finally(() => (cRender.busy = false)); } return; }
     cCrumbs();
-    if (C.step === 'paint') { park(); ED.c.box.hidden = true; ED.c.ws.hidden = false; $('#title').textContent = S.cur ? S.cur.r.name + ' — ' + App.slotLabel(S.cur.s) : ''; return; }
-    ({ game: () => gameQ('c'), rider: cRider, top: cTop, bot: cBot, start: cStart, pick: cPick, copy: cCopy, done: cDone })[C.step]();
+    if (C.step === 'paint') { park(); ED.c.box.hidden = true; ED.c.ws.hidden = false; $('#title').textContent = S.cur ? S.cur.r.name + ' — ' + App.slotLabel(S.cur.s) : ''; fillPick(); return; }
+    ({ game: () => gameQ('c'), pick: cPick, copy: cCopy, done: cDone })[C.step]();
   }
-  function cRider() {
-    q('c', { h: t('qRider'), p: S.disc ? t('qRiderP') : t('qRiderPNo'), kind: 'tall', cards: RIDERS.map((r) => ({
-      img: pic(r, r.slots[0]), svg: riderSvg(r), title: r.name, sub: t(r.slots.some(isCombo) ? 'nOutfits' : 'nColours', r.slots.length), on: C.r === r, dot: r.slots.some(painted),
-      go: () => { if (C.r !== r) { C.r = r; C.top = null; C.bot = 1; } cGo('top'); } })) });
-  }
-  function cTop() {
-    const r = C.r, combo = r.slots.some(isCombo);
-    q('c', { h: t(combo ? 'qTop' : 'qColour', r.name), p: t(combo ? 'qTopP' : 'qColourP'), kind: 'tall', cards: tops(r).map((tp) => {
-      const s = slotOf(r, tp, C.bot), on = C.top && (tp.j ? C.top.j === tp.j : C.top.s === tp.s);
-      return { img: pic(r, s), svg: riderSvg(r), title: topLab(tp), sub: tp.s && tp.s.lab[0] === 'hidden' ? t('hiddenSub') : '', on,
-        dot: tp.j ? r.slots.some((x) => isCombo(x) && x.lab[1] === tp.j && painted(x)) : painted(tp.s), go: () => { C.top = tp; cGo(tp.j ? 'bot' : 'start'); } }; }) });
-  }
-  function cBot() {
-    const r = C.r;
-    q('c', { h: t('qBot', topLab(C.top)), p: t('qBotP'), kind: 'tall', cards: [1, 2, 3].map((p) => {
-      const s = slotOf(r, C.top, p); return { img: pic(r, s), svg: riderSvg(r), title: t('pantsN', p), on: C.bot === p, dot: painted(s), go: () => { C.bot = p; cGo('start'); } }; }) });
+  // ---------- the lists left of the rider: Rider, Haut (or Tenue), Bas, and « Partir de… »; a click zooms on the part
+  const PK = (() => {
+    const col = mk('div', 'col pcol'); col.id = 'cpick';
+    const blk = (id) => { const d = mk('div', 'pblk'), h = mk('label', 'plab'), s = mk('select', 'lbox'); s.id = id; h.htmlFor = id; d.append(h, s); col.append(d); return { d, h, s }; };
+    const R = blk('pkR'), T = blk('pkT'), Bo = blk('pkB'), acts = mk('div', 'pacts'); col.append(acts);
+    R.s.remove(); R.icons = mk('div', 'ricons'); R.d.append(R.icons); R.h.removeAttribute('for');
+    $('#work').prepend(col);
+    return { R, T, B: Bo, acts };
+  })();
+  const sameTop = (a, b) => !!(a && b && (a.j ? a.j === b.j : a.s === b.s));
+  const topDot = (r, tp) => (tp.j ? r.slots.some((x) => isCombo(x) && x.lab[1] === tp.j && painted(x)) : painted(tp.s));
+  const narrow = matchMedia('(max-width:900px)');
+  function sizes() { for (const k of ['T', 'B']) { const s = PK[k].s; s.size = narrow.matches ? 1 : Math.max(2, s.options.length); } }
+  narrow.addEventListener('change', sizes);
+  async function pickGo(focus) { S.setFocus(focus); await App.selectSlot(C.r, slotOf()); fillPick(); cCrumbs(); }
+  const pickRider = (r) => { if (r === C.r) return; C.r = r; C.top = tops(r)[0]; C.bot = 1; pickGo('all'); };
+  PK.T.s.onchange = () => { C.top = tops(C.r)[+PK.T.s.value]; pickGo(C.top.j ? 'top' : 'all'); };
+  PK.B.s.onchange = () => { C.bot = +PK.B.s.value; pickGo('bot'); };
+  PK.T.s.onfocus = () => S.setFocus(C.top && C.top.j ? 'top' : 'all'); PK.B.s.onfocus = () => S.setFocus('bot');
+  function fillPick() {
+    const r = C.r; if (!r) return;
+    const opt = (s, v, txt, on) => { const o = mk('option', null, txt); o.value = v; o.selected = on; s.append(o); };
+    PK.R.h.textContent = t('crRider') + ' · ' + r.name; PK.R.icons.innerHTML = '';
+    RIDERS.forEach((x) => { const b = mk('button', 'ricon' + (x === r ? ' on' : '')); b.type = 'button'; b.title = x.name; b.setAttribute('aria-label', x.name); b.setAttribute('aria-pressed', x === r);
+      b.innerHTML = riderSvg(x); const u = pic(x, x.slots[0]); if (u) Promise.resolve(u).then((src) => { if (!src) return; const im = new Image(); im.alt = ''; im.src = src; b.innerHTML = ''; b.append(im); }).catch(() => {});
+      if (x.slots.some(painted)) b.append(mk('span', 'qdot')); b.onclick = () => pickRider(x); PK.R.icons.append(b); });
+    const combo = r.slots.some(isCombo);
+    PK.T.h.textContent = t(combo ? 'crTop' : 'crOutfit'); PK.T.s.innerHTML = ''; tops(r).forEach((tp, i) => opt(PK.T.s, i, topLab(tp) + (topDot(r, tp) ? '  •' : ''), sameTop(tp, C.top)));
+    PK.B.d.hidden = !(C.top && C.top.j); PK.B.h.textContent = t('crBot'); PK.B.s.innerHTML = '';
+    if (C.top && C.top.j) [1, 2, 3].forEach((p) => opt(PK.B.s, p, t('pantsN', p) + (painted(slotOf(r, C.top, p)) ? '  •' : ''), p === C.bot));
+    sizes();
+    const all = examples(), ex = all.filter((x) => !needsDisc(x)); probe(all, () => C.step === 'paint' && fillPick());
+    const A = PK.acts; A.innerHTML = ''; A.append(mk('h4', null, t('pickFrom')));
+    const btn = (txt, tip, f, off) => { const b = mk('button', null, txt); b.type = 'button'; b.title = tip; b.disabled = !!off; b.onclick = f; A.append(b); };
+    const mine = ex.filter((x) => x.rider === r.id).length;
+    btn('★ ' + t('stExample'), mine ? t('stExampleSub', mine, r.name) : ex.length ? t('stExampleNone', r.name, ex.length) : t('stExampleDisc', all.filter((x) => x.rider === r.id).length, r.name), () => { C.all = null; cGo('pick'); }, !ex.length);
+    if (S.cur && copyable(r).length) btn('⧉ ' + t('stCopy'), t('stCopySub', r.name), () => cGo('copy'));
+    btn('◻ ' + t('stBlank'), t('stBlankSub'), () => App.blankSlot());
   }
   // the community gallery (galerie.js: galerie/index.json, creations checked by the owner), read once
   const COMM = { tenue: [], planche: [] };
@@ -191,17 +212,6 @@
   const probe = (list, again) => { const todo = list.filter((x) => !x.comm && !RC.has(x.key)); if (S.disc || !todo.length) return;
     Promise.all(todo.map((x) => x.json().then((j) => RC.set(x.key, !!j.recipe)).catch(() => RC.set(x.key, false)))).then(again); };
   const JS = new Map(); const fetchJson = (u) => { if (!JS.has(u)) JS.set(u, fetch(u).then((r) => r.json())); return JS.get(u); };
-  function cStart() {
-    const r = C.r, s = S.cur.s, all = examples(), ex = all.filter((x) => !needsDisc(x)), mine = ex.filter((x) => x.rider === r.id).length;
-    probe(all, () => C.step === 'start' && cRender());
-    const cards = [
-      { img: pic(r, s), svg: riderSvg(r), rec: true, title: S.cur.dirty ? t('stKeep') : t('stThis'), sub: S.cur.dirty ? t('stKeepSub') : t('stThisSub'), go: () => cGo('paint') },
-      { svg: I.star, title: t('stExample'), sub: mine ? t('stExampleSub', mine, r.name) : ex.length ? t('stExampleNone', r.name, ex.length) : t('stExampleDisc', all.filter((x) => x.rider === r.id).length, r.name), disabled: !ex.length, go: () => { C.all = null; cGo('pick'); } },
-    ];
-    if (copyable(r).length) cards.push({ svg: I.copy, title: t('stCopy'), sub: t('stCopySub', r.name), go: () => cGo('copy') });
-    cards.push({ svg: I.blank, title: t('stBlank'), sub: t('stBlankSub'), go: () => { App.blankSlot(); cGo('paint'); } });
-    q('c', { h: t('qStart'), p: t('qStartP', r.name, App.slotLabel(s)), kind: 'big', cards });
-  }
   function cPick() {
     const r = C.r, all = examples(), shown = C.all ?? !all.some((x) => x.rider === r.id && !needsDisc(x));   // the others' when this rider has none usable
     const list = (shown ? all : all.filter((x) => x.rider === r.id)).sort((a, b) => needsDisc(a) - needsDisc(b));
@@ -219,7 +229,7 @@
     const others = all.length - all.filter((x) => x.rider === r.id).length;
     const foot = [note(t('pickNote'))];
     if (others) foot.push(link(shown ? t('pickOnly', r.name) : t('pickAll', others), () => { C.all = !shown; cPick(); }));
-    foot.push(link('◀ ' + t('goBack'), () => cGo('start')));
+    foot.push(link('◀ ' + t('goBack'), () => cGo('paint')));
     q('c', { h: shown ? t('qPickAll') : t('qPick', r.name), p: S.disc ? '' : t('pickNoDisc'), kind: 'tall', cards, foot });
   }
   const copyable = (r) => r.slots.filter((s) => s !== S.cur.s && (S.disc || painted(s)));   // without the disc, they are all the same mannequin
@@ -227,7 +237,7 @@
     const r = C.r, cur = S.cur.s;
     q('c', { h: t('qCopy', App.slotLabel(cur)), p: t('qCopyP'), kind: 'tall', cards: copyable(r).map((s) => ({
       img: pic(r, s), svg: riderSvg(r), title: App.slotLabel(s).split(' · ')[0], sub: App.slotLabel(s).split(' · ')[1] || '', dot: painted(s), go: async () => { await App.copyFrom(r, s); C.step = 'paint'; cRender(); } })),
-      foot: [link('◀ ' + t('goBack'), () => cGo('start'))] });
+      foot: [link('◀ ' + t('goBack'), () => cGo('paint'))] });
   }
   function cDone() {
     const r = C.r, s = S.cur.s, G = St.G, inst = Wz.W.mode === 'wizard', psxWiz = inst && Wz.W.target === 'psx', any = Object.values(S.slots).some((x) => x.dirty);
@@ -240,7 +250,7 @@
     if (window.Galerie) cards.push({ svg: I.share, tag: t('tagComm'), title: t('doShare'), sub: t('doShareSub'), disabled: !S.cur.dirty, go: shareC });
     const w = $('#skinWhere'); w.hidden = !C.saved;
     q('c', { h: t('qDone'), p: S.cur.dirty ? t('qDoneP', r.name, App.slotLabel(s)) : t('qDoneNone'), kind: 'big', cards,
-      foot: [w, link('◀ ' + t('backPaint'), () => cGo('paint')), link(t('another'), () => { C.top = null; cGo('rider'); })] });
+      foot: [w, link('◀ ' + t('backPaint'), () => cGo('paint')), link(t('another'), () => cGo('paint'))] });
   }
   $('#cDone').onclick = () => cGo('done');
   // « Partager ma création » (galerie.js): a file (only the painted pixels) is downloaded, the GitHub form opens
@@ -274,42 +284,66 @@
     return c;
   };
   const cardBoard = () => { const c = BD.card; if (!c) return null; const f = Board.readFile(c, Board.NAMES.eu) || Board.readFile(c, Board.NAMES.us); if (!f) return null; try { return { ...Board.decode(f), name: BD.cardName, file: null }; } catch (e) { return null; } };
-  async function bGo(step) { if ((step === 'start' && !B.pick) || ((step === 'paint' || step === 'done') && !B.pick)) step = 'board'; B.step = step; bRender(); }
+  async function bGo(step) { if (step === 'board' || step === 'start') step = 'paint'; B.step = step; bRender(); }
   function bRender() {
     if (!E.game && Wz.W.mode === 'wizard') E.game = 'disc';
-    if (B.step === 'game' && E.game) B.step = 'board';
+    if (B.step === 'game' && E.game) B.step = 'paint';
     const L = [];
     if (Wz.W.mode !== 'wizard') L.push(['game', t('crGame'), gameVal()]);
-    if (B.step !== 'game') L.push(['board', t('crBoard'), B.pick ? B.pick.name : '…']);
-    if (B.pick && B.pick.mine && ['start', 'paint', 'done'].includes(B.step)) L.push(['start', t('crStart'), B.pick.copy === false ? t('bEditShort') : t('bCopyShort')]);
-    if (['paint', 'done'].includes(B.step)) L.push(['paint', t('crPaint'), '']);
+    if (B.step !== 'game') L.push(['paint', t('crBoard'), B.pick ? B.pick.name : t('bNewShort')]);
     if (B.step === 'done') L.push(['done', t('crDone'), '']);
     crumbs('b', L, B.step);
-    if (B.step === 'paint') { park(); ED.b.box.hidden = true; ED.b.ws.hidden = false; requestAnimationFrame(BD.fitFaces); return; }
-    ({ game: () => gameQ('b'), board: bBoard, start: bStart, done: bDone })[B.step]();
+    if (B.step === 'paint') { park(); ED.b.box.hidden = true; ED.b.ws.hidden = false; fillBoards(); requestAnimationFrame(BD.fitFaces); return; }
+    ({ game: () => gameQ('b'), done: bDone })[B.step]();
   }
+  // ---------- the lists left of the board: the game's boards, then YOURS apart (your files, the card, the Remix's
+  // examples, the community's), and the board being painted on top, floating up and down like in the game
+  const BK = (() => {
+    const col = mk('div', 'col pcol bpcol'); col.id = 'bpick';
+    const prev = mk('div', 'bprev'), pc = mk('canvas'); pc.width = 256; pc.height = 64; prev.append(pc); col.append(prev);
+    const blk = (id, k) => { const d = mk('div', 'pblk'), h = mk('label', 'plab'), s = mk('select', 'lbox'); s.id = id; h.htmlFor = id; h.dataset.k = k; s.size = 6; d.append(h, s); col.append(d); return { d, h, s }; };
+    const G = blk('bkG', 'bListGame'), M = blk('bkM', 'bListMine'); M.d.classList.add('mine');
+    const acts = mk('div', 'pacts'); col.append(acts);
+    $('#bwork').prepend(col);
+    return { pc, G, M, acts };
+  })();
+  let BITEMS = [], bLast = -1;
+  (function bob() {   // the preview follows the board being painted
+    if (BD.ver !== bLast && !BK.pc.closest('[hidden]')) { bLast = BD.ver; const src = mk('canvas'); src.width = Board.W; src.height = Board.H;
+      src.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(BD.rgba), Board.W, Board.H), 0, 0);
+      const x = BK.pc.getContext('2d'); x.clearRect(0, 0, 256, 64); x.imageSmoothingEnabled = false; x.save(); x.beginPath(); x.roundRect(2, 4, 252, 56, 28); x.clip(); x.drawImage(src, 0, 0, 128, 32, 2, 4, 252, 56); x.restore();
+      x.strokeStyle = 'rgba(0,0,0,.35)'; x.lineWidth = 2; x.beginPath(); x.roundRect(2, 4, 252, 56, 28); x.stroke(); }
+    requestAnimationFrame(bob);
+  })();
   const paint = (pick) => { B.pick = pick; B.step = 'paint'; bRender(); };
-  function bBoard() {
-    const cards = [{ svg: I.plus, title: t('bNew'), sub: t('bNewSub'), go: () => { BD.blank(); paint({ name: t('bNewShort') }); } }];
-    const own = (x, tag) => ({ canvas: B2C(x.rgba), wide: true, title: x.name || t('bNameDef'), sub: Board.STYLES[x.style || 0] + ' · Type-' + ((x.type || 0) + 1), tag,
-      go: () => { B.pick = { name: x.name || t('bNameDef'), mine: true, b: x }; if (x.file) bGo('start'); else { BD.load(x, true); B.pick.copy = true; paint(B.pick); } } });
-    if (St.G) St.G.boards.forEach((x) => cards.push(own(x, t('tagMine'))));
-    const cb = cardBoard(); if (cb) cards.push(own(cb, t('tagCard')));
-    BD.EX.forEach((k) => { const name = t('ex' + k[0].toUpperCase() + k.slice(1)), rgba = BD.exRGBA(k);
-      cards.push({ canvas: B2C(rgba), wide: true, title: name, sub: t('bExSub'), tag: t('tagExample'), go: () => { BD.load({ rgba, style: 0, type: 0, name }); paint({ name }); } }); });
-    COMM.planche.forEach((c) => cards.push({ img: c.vignette, wide: true, title: c.name, sub: t('byA', c.author), tag: t('tagComm'), go: async () => {
-      const { rgba } = await Galerie.chargerCalque(c), k = /^original:(\d+)$/.exec(c.base || ''), o = k && BD.origs[+k[1]];
-      BD.load({ rgba: Galerie.recomposer(o ? o.rgba : Galerie.fondNeutre('planche'), rgba), style: c.style || 0, type: c.boardType || 0, name: c.name, origIdx: o ? +k[1] : null }); paint({ name: c.name }); } }));
+  function fillBoards() {
+    const G = BK.G, M = BK.M; G.h.textContent = t('bListGame'); M.h.textContent = t('bListMine');
+    BITEMS = [];
+    const add = (sel, grp, name, go, on) => { const o = mk('option', null, name); o.value = BITEMS.length; o.selected = !!on; BITEMS.push(go); (grp || sel).append(o); };
+    G.s.innerHTML = ''; G.s.disabled = !BD.origs.length;
     BD.origs.forEach((o, idx) => { const name = o.special ? 'SPECIAL ' + Board.STYLES[o.style] : Board.STYLES[o.style] + ' ' + (o.n + 1);
-      cards.push({ canvas: B2C(o.rgba), wide: true, title: name, sub: t('bGameSub'), tag: t('tagGame'), go: () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name }); } }); });
-    q('b', { h: t('qBoard'), p: t('qBoardP'), kind: 'wide', cards, foot: [S.disc ? null : note(t('bNoDiscNote'))] });
+      add(G.s, null, name, () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name, k: 'g' + idx }); }, B.pick && B.pick.k === 'g' + idx); });
+    if (!BD.origs.length) { const o = mk('option', null, t(S.disc ? 'bListWait' : 'bListNoDisc')); o.disabled = true; G.s.append(o); }
+    M.s.innerHTML = '';
+    const og = (k) => { const g = mk('optgroup'); g.label = t(k); M.s.append(g); return g; };
+    const own = (x, k) => () => { const name = x.name || t('bNameDef'); BD.load(x, !x.file); paint({ name, mine: true, b: x, copy: !x.file, k }); };
+    const mine = [...(St.G ? St.G.boards : [])], cb = cardBoard();
+    if (mine.length || cb) { const g = og('bGrpMine'); mine.forEach((x, i) => add(M.s, g, x.name || x.file || t('bNameDef'), own(x, 'm' + i), B.pick && B.pick.k === 'm' + i)); if (cb) add(M.s, g, (cb.name || t('bNameDef')) + ' · ' + t('tagCard'), own(cb, 'card'), B.pick && B.pick.k === 'card'); }
+    const ge = og('bGrpEx');
+    BD.EX.forEach((k) => { const name = t('ex' + k[0].toUpperCase() + k.slice(1)); add(M.s, ge, name, () => { BD.load({ rgba: BD.exRGBA(k), style: 0, type: 0, name }); paint({ name, k: 'x' + k }); }, B.pick && B.pick.k === 'x' + k); });
+    if (COMM.planche.length) { const gc = og('tagComm'); COMM.planche.forEach((c, i) => add(M.s, gc, c.name + ' · ' + c.author, async () => {
+      const { rgba } = await Galerie.chargerCalque(c), m = /^original:(\d+)$/.exec(c.base || ''), o = m && BD.origs[+m[1]];
+      BD.load({ rgba: Galerie.recomposer(o ? o.rgba : Galerie.fondNeutre('planche'), rgba), style: c.style || 0, type: c.boardType || 0, name: c.name, origIdx: o ? +m[1] : null }); paint({ name: c.name, k: 'c' + i }); }, B.pick && B.pick.k === 'c' + i)); }
+    const fit = (s) => { if (narrow.matches) { s.size = 1; return; } const n = s.options.length + s.querySelectorAll('optgroup').length; s.size = Math.max(3, Math.min(n, 14)); };
+    fit(G.s); fit(M.s);
+    if (!G.s.selectedOptions.length) G.s.selectedIndex = -1; if (!M.s.selectedOptions.length) M.s.selectedIndex = -1;
+    const A = BK.acts; A.innerHTML = '';
+    const btn = (txt, tip, f) => { const b = mk('button', null, txt); b.type = 'button'; b.title = tip; b.onclick = f; A.append(b); };
+    btn('＋ ' + t('bNew'), t('bNewSub'), () => { BD.blank(); G.s.selectedIndex = -1; M.s.selectedIndex = -1; paint({ name: t('bNewShort'), k: 'new' }); });
+    if (B.pick && B.pick.mine && B.pick.b && B.pick.b.file && !B.pick.copy) btn('⧉ ' + t('bCopy'), t('bCopySub'), () => { BD.load(B.pick.b, true); B.pick.copy = true; B.pick.name = t('bCopyOf', B.pick.name); bRender(); });
   }
-  function bStart() {
-    const x = B.pick.b;
-    q('b', { h: t('qBStart', B.pick.name), p: t('qBStartP'), kind: 'big', cards: [
-      { canvas: B2C(x.rgba), wide: true, rec: true, title: t('bCopy'), sub: t('bCopySub'), go: () => { BD.load(x, true); B.pick.copy = true; paint(B.pick); } },
-      { canvas: B2C(x.rgba), wide: true, title: t('bEdit'), sub: t('bEditSub', x.file), go: () => { BD.load(x); B.pick.copy = false; paint(B.pick); } }] });
-  }
+  for (const k of ['G', 'M']) { BK[k].s.onchange = () => { const go = BITEMS[+BK[k].s.value]; (k === 'G' ? BK.M : BK.G).s.selectedIndex = -1; if (go) Promise.resolve(go()).catch((e) => App.say(e.message)); }; }
+  narrow.addEventListener('change', () => B.step === 'paint' && fillBoards());
   function bDone() {
     const G = St.G, inst = Wz.W.mode === 'wizard', psx = $('#bPsx');
     const cards = [];
@@ -319,10 +353,10 @@
     if (window.Galerie) cards.push({ svg: I.share, tag: t('tagComm'), title: t('doShare'), sub: t('doShareSub'), go: shareB });
     psx.hidden = true;
     q('b', { h: t('qDoneB'), p: t('qDonePB'), kind: 'big', cards, head: [$('#bMeta')],
-      foot: [psx, $('#bPCInfo'), link('◀ ' + t('backPaint'), () => bGo('paint')), link(t('anotherB'), () => { B.pick = null; bGo('board'); })] });
+      foot: [psx, $('#bPCInfo'), link('◀ ' + t('backPaint'), () => bGo('paint')), link(t('anotherB'), () => bGo('paint'))] });
   }
   $('#bDone').onclick = () => bGo('done');
-  document.addEventListener('cb2:boards', () => { if (B.step === 'board') rerender(); });
+  document.addEventListener('cb2:boards', () => { if (B.step === 'paint') fillBoards(); });
 
   // ---------- entering a pane, files dropped, language
   const here = () => (Wz.W.mode === 'studio' ? Wz.W.pos.studio : Wz.W.step);
@@ -335,7 +369,7 @@
     if (e.detail.ed === 'costumes') { syncC(); C.step = 'paint'; if (here() === 'costumes') cRender(); }
     else { B.pick = B.pick || { name: $('#bName').value || t('bNameDef') }; B.step = 'paint'; if (here() === 'boards') bRender(); }
   });
-  document.addEventListener('cb2:slot', () => { if (here() === 'costumes' && C.step === 'paint') { syncC(); cCrumbs(); } });
+  document.addEventListener('cb2:slot', () => { if (here() === 'costumes' && C.step === 'paint') { syncC(); cCrumbs(); fillPick(); } });
   I18N.onChange(() => { const s = here(); if (s === 'costumes' || s === 'boards') enter(s); });
 
   // music: its list cut into pages that fit (wizard.js's pager)

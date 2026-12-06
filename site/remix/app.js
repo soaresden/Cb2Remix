@@ -128,7 +128,7 @@
     return { up, lo };
   }
   function redraw() {
-    const c = composite(); sctx.putImageData(new ImageData(c, TW, TH), 0, 0);
+    const c = composite(); sctx.putImageData(new ImageData(c, TW, TH), 0, 0); if (CP) sctx.drawImage(ocv, 0, 0);
     tctx.imageSmoothingEnabled = false; tctx.clearRect(0, 0, tex.width, tex.height); tctx.drawImage(small, 0, 0, tex.width, tex.height);
     if ($('#uvs').checked) {
       tctx.strokeStyle = 'rgba(61,181,255,.55)'; tctx.lineWidth = 1;
@@ -145,6 +145,31 @@
     }
   }
   $('#uvs').onchange = redraw;
+  // ---- an image laid on the pattern as a layer: drag = move, wheel = size, a transparent colour; Valider bakes it
+  let CP = null; const ocv = document.createElement('canvas'); ocv.width = TW; ocv.height = TH; const octx = ocv.getContext('2d');
+  function placeDraw() {   // the layer, in texels
+    octx.clearRect(0, 0, TW, TH); if (!CP) return;
+    const s = CP.s0 * 2 ** CP.z; octx.imageSmoothingEnabled = true; octx.save(); octx.translate(CP.x, CP.y); octx.rotate(CP.a); octx.scale(CP.flip ? -s : s, s);
+    octx.drawImage(CP.kc, -CP.kc.width / 2, -CP.kc.height / 2); octx.restore();
+  }
+  function placeKey() { CP.kc = keyed(CP.im, $('#cKeyOn').checked ? $('#cKey').value : null, +$('#cKeyTol').value); placeDraw(); redraw(); }
+  function placeStart(im, f) {
+    const bg = corner(im); $('#cKey').value = bg || '#ffffff'; $('#cKeyOn').checked = !!bg && !/png|gif|webp/i.test(f.type);
+    CP = { im, x: TW / 2, y: TH / 4, s0: Math.min(TW * 0.8 / im.width, TH * 0.4 / im.height), z: 0, a: 0, flip: false };
+    $('#cZoom').value = 0; $('#cRot').value = 0; $('#cPlace').hidden = false; $('#texwrap').classList.add('placing'); placeKey();
+  }
+  function placeEnd(keep) {
+    if (!CP) return;
+    if (keep) { placeDraw(); const p = octx.getImageData(0, 0, TW, TH).data, ov = S.cur.over, pm = S.cur.m.pm; pushHist();
+      for (let i = 0; i < TW * TH; i++) { const a = i * 4, al = p[a + 3]; if (al < 128 || pm[i] < 0) continue; ov[a] = p[a]; ov[a + 1] = p[a + 1]; ov[a + 2] = p[a + 2]; ov[a + 3] = 255; } }
+    CP = null; octx.clearRect(0, 0, TW, TH); $('#cPlace').hidden = true; $('#texwrap').classList.remove('placing'); if (keep) changed(); else redraw();
+  }
+  $('#cZoom').oninput = (e) => { if (CP) { CP.z = e.target.value / 100; placeDraw(); redraw(); } };
+  $('#cRot').oninput = (e) => { if (CP) { CP.a = e.target.value * Math.PI / 180; placeDraw(); redraw(); } };
+  $('#cFlip').onclick = () => { if (CP) { CP.flip = !CP.flip; placeDraw(); redraw(); } };
+  for (const id of ['#cKeyOn', '#cKey', '#cKeyTol']) $(id).oninput = () => CP && placeKey();
+  $('#cPlaceOk').onclick = () => placeEnd(true); $('#cPlaceCancel').onclick = () => placeEnd(false);
+  document.addEventListener('cb2:slot', () => placeEnd(false));
   document.querySelectorAll('#tools .t').forEach((b) => (b.onclick = () => { document.querySelectorAll('#tools .t').forEach((x) => x.classList.remove('on')); b.classList.add('on'); S.tool = b.dataset.tool; }));
   const SW = ['#000000', '#ffffff', '#3a3a3a', '#8a8a8a', '#c8102e', '#ff8a3d', '#f2c14e', '#4fd18b', '#2e86de', '#1b3a6b', '#8e44ad', '#f4a6c0', '#f1c9a5', '#d9a07a', '#a86b45', '#5b3a24', '#e07a2e', '#fbe3c8'];
   SW.forEach((c) => { const i = document.createElement('i'); i.style.background = c; i.title = c; i.onclick = () => ($('#color').value = c); $('#swatches').appendChild(i); });
@@ -183,12 +208,13 @@
     Object.assign(tex.style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + TZ.x + 'px', top: (H - h) / 2 + TZ.y + 'px' });
   }
   new ResizeObserver(fitTex).observe($('#texwrap'));
-  tex.onwheel = (e) => { e.preventDefault(); const box = $('#texwrap').getBoundingClientRect(), r = tex.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+  tex.onwheel = (e) => { e.preventDefault(); if (CP) { CP.z = Math.max(-3, Math.min(3, CP.z + (e.deltaY < 0 ? 0.1 : -0.1))); $('#cZoom').value = Math.round(CP.z * 100); placeDraw(); redraw(); return; } const box = $('#texwrap').getBoundingClientRect(), r = tex.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
     const z = Math.max(1, Math.min(8, TZ.z * (e.deltaY < 0 ? 1.25 : 0.8))); TZ.z = z; const w = TW * TZ.s * z, h = TH * TZ.s * z;
     TZ.x = e.clientX - box.left - fx * w - (box.width - w) / 2; TZ.y = e.clientY - box.top - fy * h - (box.height - h) / 2; fitTex(); };
   tex.oncontextmenu = (e) => e.preventDefault();
   tex.onpointerdown = (e) => {
     if (!S.cur) return;
+    if (CP && e.button === 0) { tex.setPointerCapture(e.pointerId); CP.drag = [e.clientX, e.clientY]; return; }
     if (e.button === 1 || e.button === 2) { e.preventDefault(); pan = [e.clientX, e.clientY]; tex.setPointerCapture(e.pointerId); return; }
     S.hold(); const [x, y] = texel(e);
     if (S.tool === 'pick') { const c = composite(); const i = (y * TW + x) * 4; $('#color').value = '#' + [c[i], c[i + 1], c[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''); return; }
@@ -198,8 +224,8 @@
   };
   let last = null;
   const strokeTo = (x, y) => { if (last) { const n = Math.max(Math.abs(x - last[0]), Math.abs(y - last[1])); for (let k = 1; k <= n; k++) paintAt(Math.round(last[0] + (x - last[0]) * k / n), Math.round(last[1] + (y - last[1]) * k / n)); } else paintAt(x, y); last = [x, y]; };
-  tex.onpointermove = (e) => { if (pan) { TZ.x += e.clientX - pan[0]; TZ.y += e.clientY - pan[1]; pan = [e.clientX, e.clientY]; fitTex(); return; } if (drawing) { const [x, y] = texel(e); strokeTo(x, y); changed(); } };
-  tex.onpointerup = () => { drawing = false; last = null; pan = null; S.release(); };
+  tex.onpointermove = (e) => { if (CP && CP.drag) { const r = tex.getBoundingClientRect(); CP.x += (e.clientX - CP.drag[0]) * TW / r.width; CP.y += (e.clientY - CP.drag[1]) * TH / r.height; CP.drag = [e.clientX, e.clientY]; placeDraw(); redraw(); return; } if (pan) { TZ.x += e.clientX - pan[0]; TZ.y += e.clientY - pan[1]; pan = [e.clientX, e.clientY]; fitTex(); return; } if (drawing) { const [x, y] = texel(e); strokeTo(x, y); changed(); } };
+  tex.onpointerup = () => { if (CP) CP.drag = null; drawing = false; last = null; pan = null; S.release(); };
   S.paintUV = (x, y, down) => { // painting from the 3D view
     if (S.tool === 'pick') { const c = composite(); const i = (y * TW + x) * 4; $('#color').value = '#' + [c[i], c[i + 1], c[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''); return; }
     if (down) { pushHist(); last = null; if (S.tool === 'fill') { fillAt(x, y); changed(); return; } }
@@ -224,7 +250,9 @@
   $('#imp').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importTex(f); };
   async function importTex(f) {
     if (!S.cur) return;
-    const img = await loadImg(URL.createObjectURL(f)); const c = document.createElement('canvas'); c.width = TW; c.height = TH;
+    const img = await loadImg(URL.createObjectURL(f));
+    if (img.width % TW || img.height % TH || img.width / TW !== img.height / TH) return placeStart(img, f);   // not a pattern: a layer to place
+    const c = document.createElement('canvas'); c.width = TW; c.height = TH;
     const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(img, 0, 0, TW, TH); const p = x.getImageData(0, 0, TW, TH).data;
     pushHist(); const o = S.cur.orig, ov = S.cur.over;
     for (let i = 0; i < TW * TH; i++) { const a = i * 4; if (p[a + 3] < 128) continue; const same = Math.abs(p[a] - o[a]) + Math.abs(p[a + 1] - o[a + 1]) + Math.abs(p[a + 2] - o[a + 2]) < 6;
@@ -232,6 +260,20 @@
     changed();
   }
   const loadImg = (src) => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = src; });
+  // an imported image laid as a layer: one of its colours (a JPG's background) can be made transparent
+  function keyed(im, hex, tol) {
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    if (hex == null) return c;
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, [r, g, b] = hex2(hex);
+    for (let i = 0; i < p.length; i += 4) { const e = Math.abs(p[i] - r) + Math.abs(p[i + 1] - g) + Math.abs(p[i + 2] - b); if (e <= tol) p[i + 3] = 0; else if (e <= tol * 1.5) p[i + 3] = Math.min(p[i + 3], Math.round(255 * (e - tol) / (tol * 0.5 + 1))); }
+    x.putImageData(d, 0, 0); return c;
+  }
+  function corner(im) {   // the image's background colour, if its 4 corners agree (a JPG on a plain background): '#rrggbb' or null
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    const px = [[0, 0], [im.width - 1, 0], [0, im.height - 1], [im.width - 1, im.height - 1]].map(([a, b]) => x.getImageData(a, b, 1, 1).data);
+    const hex = '#' + [0, 1, 2].map((k) => px[0][k].toString(16).padStart(2, '0')).join('');
+    return px.every((q) => q[3] > 200 && Math.abs(q[0] - px[0][0]) + Math.abs(q[1] - px[0][1]) + Math.abs(q[2] - px[0][2]) < 40) ? hex : null;
+  }
   function dl(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 
   // ---------- skin files: only the painted texels are stored (never the game's own pixels)
@@ -309,9 +351,13 @@
   const FOV = 30;
   let renderer, scene, camera, mesh, group, glTex, glCanvasCtx, ground, yaw = -Math.PI / 2 + 0.6, pitch = 0.1, zoom = 1, spinOn = true, hold = 0, radius = 400;
   S.hold = () => (hold = Infinity); S.release = () => (hold = performance.now() + 1500);
-  const camAt = (cam, yw, R, z = 1) => {   // far enough to see the whole height (1966) and width (2 R) of the model
-    const tf = Math.tan(FOV * Math.PI / 360), d = (Math.max(1060 / tf, R * 1.15 / (tf * cam.aspect)) + R * 0.6) * z;
-    cam.position.set(Math.sin(yw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yw) * Math.cos(pitch) * d); cam.lookAt(0, 0, 0);
+  // the framing: the whole rider, or a close-up of the top (jacket) or of the bottom (pants), chosen with the lists of
+  // the Costume Editor or the Tout / Haut / Bas buttons; [centre height, half-height shown], reached smoothly
+  const FOC = { all: [0, 1060], top: [460, 640], bot: [-470, 600] }; let fy = 0, fh = 1060;
+  S.focus = 'all'; S.setFocus = (k) => { S.focus = FOC[k] ? k : 'all'; document.querySelectorAll('#vFoc button').forEach((b) => b.classList.toggle('on', b.dataset.f === S.focus)); };
+  const camAt = (cam, yw, R, z = 1, cy = 0, hh = 1060) => {   // far enough to see the height asked (1966 = all) and the width (2 R) of the model
+    const tf = Math.tan(FOV * Math.PI / 360), d = (Math.max(hh / tf, R * (hh < 1000 ? 0.8 : 1.15) / (tf * cam.aspect)) + R * 0.6) * z;
+    cam.position.set(Math.sin(yw) * Math.cos(pitch) * d, cy + Math.sin(pitch) * d, Math.cos(yw) * Math.cos(pitch) * d); cam.lookAt(0, cy, 0);
   };
   function initGL() {
     if (renderer) return;
@@ -325,12 +371,15 @@
     const pick = (e) => { if (S.view === 'menu') return null; const r = cv.getBoundingClientRect(); ray.setFromCamera({ x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 }, camera);
       const h = mesh && ray.intersectObject(mesh)[0]; if (!h || !h.uv) return null; return [Math.min(TW - 1, Math.floor(h.uv.x * TW)), Math.min(TH - 1, Math.floor(h.uv.y * TH))]; };
     cv.oncontextmenu = (e) => e.preventDefault();
-    cv.onpointerenter = () => { over = true; S.hold(); };
-    cv.onpointerleave = () => { over = false; if (!drag && !painting) S.release(); };
+    // the rider stops while the pointer is ON him: a narrow band in the middle of the view, not the whole width
+    const onRider = (e) => { const r = cv.getBoundingClientRect(), half = Math.min(0.22 * r.width, 0.16 * r.height); return Math.abs(e.clientX - r.left - r.width / 2) < half; };
+    const hover = (e) => { const o = onRider(e); if (o === over) return; over = o; if (o) S.hold(); else if (!drag && !painting) S.release(); };
+    cv.onpointerenter = hover;
+    cv.onpointerleave = () => { if (over) { over = false; if (!drag && !painting) S.release(); } };
     cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); S.hold();
       if (e.button === 0 && $('#paint3d').checked) { const t = pick(e); if (t) { painting = true; S.paintUV(t[0], t[1], true); return; } }
       drag = [e.clientX, e.clientY]; };
-    cv.onpointermove = (e) => { if (painting) { const t = pick(e); if (t) S.paintUV(t[0], t[1], false); else S.endUV(); return; }
+    cv.onpointermove = (e) => { if (!drag && !painting) hover(e); if (painting) { const t = pick(e); if (t) S.paintUV(t[0], t[1], false); else S.endUV(); return; }
       if (!drag) return; yaw -= (e.clientX - drag[0]) * 0.01; pitch = Math.max(-0.5, Math.min(0.9, pitch + (e.clientY - drag[1]) * 0.01)); drag = [e.clientX, e.clientY]; };
     cv.onpointerup = cv.onpointercancel = (e) => { drag = null; painting = false; S.endUV(); if (!over || e.pointerType === 'touch') S.release(); };
     cv.onwheel = (e) => { e.preventDefault(); zoom = Math.max(0.35, Math.min(2.2, zoom * (e.deltaY > 0 ? 1.1 : 0.9))); };
@@ -338,11 +387,13 @@
     $('#rotL').onclick = turn(() => (yaw += Math.PI / 4)); $('#rotR').onclick = turn(() => (yaw -= Math.PI / 4));
     $('#rotF').onclick = turn(() => (yaw = S.view === 'menu' && menuSlot(S.cur) ? 0 : -Math.PI / 2)); $('#rotB').onclick = turn(() => (yaw = S.view === 'menu' && menuSlot(S.cur) ? Math.PI : Math.PI / 2));
     $('#spin').onclick = () => { spinOn = !spinOn; $('#spin').classList.toggle('on', spinOn); };
+    document.querySelectorAll('#vFoc button').forEach((b) => (b.onclick = () => S.setFocus(b.dataset.f)));
     const loop = () => {
       const w = cv.clientWidth, h = cv.clientHeight;
       if (w && h && (cv.width !== Math.floor(w * devicePixelRatio) || cv.height !== Math.floor(h * devicePixelRatio))) { renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); }
       if (spinOn && performance.now() > hold) yaw += 0.006;
-      camAt(camera, yaw, radius, zoom);
+      const [ty, th] = FOC[S.focus]; fy += (ty - fy) * 0.12; fh += (th - fh) * 0.12;
+      camAt(camera, yaw, radius, zoom, fy, fh);
       if (w && h) renderer.render(scene, camera); requestAnimationFrame(loop);
     };
     loop();
@@ -573,8 +624,9 @@
     function fit(cover) { const m = cover ? Math.max : Math.min; P.s0 = m(FW / P.im.width, FH / P.im.height); P.z = 0; P.a = 0; P.ux = FW / 2; P.uy = FH / 2; syncSliders(); draw(); }
     async function importImage(file, k) {
       if (!file || !/^image\//.test(file.type)) return;
-      const im = await loadImg(URL.createObjectURL(file));
-      P = { face: k, im, ux: FW / 2, uy: FH / 2, s0: 1, z: 0, a: 0, flip: false }; fit(true);
+      const im = await loadImg(URL.createObjectURL(file)), bg = corner(im);
+      $('#bKey').value = bg || '#ffffff'; $('#bKeyOn').checked = !!bg && !/png|gif|webp/i.test(file.type);
+      P = { face: k, src: im, im: keyed(im, $('#bKeyOn').checked ? $('#bKey').value : null, +$('#bKeyTol').value), ux: FW / 2, uy: FH / 2, s0: 1, z: 0, a: 0, flip: false }; fit(true);
       $('#bPlace').hidden = false;
     }
     function endPlace(keep) {
@@ -587,6 +639,7 @@
     $('#bCover').onclick = () => P && fit(true);
     $('#bContain').onclick = () => P && fit(false);
     $('#bFlip').onclick = () => { if (P) { P.flip = !P.flip; draw(); } };
+    for (const id of ['#bKeyOn', '#bKey', '#bKeyTol']) $(id).oninput = () => { if (P) { P.im = keyed(P.src, $('#bKeyOn').checked ? $('#bKey').value : null, +$('#bKeyTol').value); draw(); } };
     $('#bPlaceOk').onclick = () => endPlace(true);
     $('#bPlaceCancel').onclick = () => endPlace(false);
     document.addEventListener('keydown', (e) => { if (!P) return; if (e.key === 'Enter') endPlace(true); else if (e.key === 'Escape') endPlace(false); });
