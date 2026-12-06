@@ -1313,3 +1313,22 @@ et pas abuser de tjs la même figure » ; « un petit son de boost aussi quand o
   autres figures dans l'historique +91 ; le son du boost part au premier appui sur R2 (enregistrement avec et sans R2
   comparés). Pas vérifié en Boarder Cross ni à deux joueurs (les offsets de SBC2 et VS ont été lus dans leur code :
   `addiu x, sN, 2140` / `lbu x, 18727(sN)` en SBC2, 2132 / 18719 en VS comme FREE).
+
+v107 : **Mod `nosect` : chrono sans secteurs** (26e mod, bit 25 du code de configuration ; demande du propriétaire :
+« un mod où on enlève les sect 1 2 et 3 … c'est trop arcade … on met juste le chrono de base »). En course, le tableau
+de bord garde TIME, TOTAL TRICK et le RECORD (TOTAL, TRICK), sans les trois lignes de secteurs ni le record du secteur.
+- Le jeu (FREE, lisible dans port/src/game) : le panneau de la course (free_hud_draw_panel 0x80076DDC, genre 0)
+  ajoute les sprites 9 (TIME), 5, 6, 7 (SECT1..3, 24 × 8 en x -152, y -87 / -78 / -69) et 10 (TOTAL TRICK), chacun
+  par deux `jal` (sprite, DR_MODE) ; la boucle des 3 secteurs de free_drawRaceHud (0x8006CF34) écrit le temps d'un
+  secteur passé (`jal` HUD_TIME_SMALL) ou le chrono vide (`jal` HUD_DRAW_TEXT) ; le RECORD (free_hud_draw_kind
+  0x80077074) recopie le sprite 5 / 6 / 7 en (60, -90), et free_hud_records (0x80078ED0) écrit le temps du secteur en
+  y + 9.
+- Le mod : ces `jal` deviennent `nop` (ops `w`, mot d'origine vérifié ; les deux fonctions d'ajout de chaque overlay
+  sont contrôlées par leur alternance) : 11 mots dans FREE, SBC1 (1re épreuve de la Compétition), VS, 13 dans COMB
+  (la boucle y est deux fois). Les créneaux de retard (arguments, y du libellé) restent sans effet. Aucun autre mod
+  n'écrit ces mots.
+- Ajouté comme les autres : `remix/nosect.py`, FEATURES / IDS / ordre (`modular.py`, `disc.js`, `seed.js`), textes
+  FR / EN (`i18n.js`), `build_package.py`, et dans les jeux de test JS = Python (`jsmods.js`, `pymd5.py`).
+- Vérifié dans le portage (Free Style, disque v107) : TIME seul à gauche, RECORD avec TOTAL et TRICK, la barre de
+  boost toujours là. Pas vu en 1re épreuve de Compétition ni à deux joueurs (mêmes fonctions, adresses retrouvées
+  par motif).
