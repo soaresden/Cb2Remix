@@ -105,6 +105,7 @@ static int tab_ok(int t) { return t >= NREMIX || remix; }
 
 static const char *ASPECT[3] = { "auto (16:9 si l'option du Remix)", "4:3", "16:9" };
 static const char *RES[4] = { "x1 (d'origine)", "x2", "x3", "x4" };
+static const char *APERCU[3] = { "image du parcours", "survol animé", "photo d'origine" };
 static const char *SCALE[4] = { "640 x 480", "960 x 720", "1280 x 960", "1600 x 1200" };
 
 int menu_lines(MenuLine *out) {
@@ -136,6 +137,7 @@ int menu_lines(MenuLine *out) {
         snprintf(out[n].label, 64, "Tissus HD des costumes (x2 à x4)"); snprintf(out[n++].value, 40, "%s", cfg.tissus ? "oui (mailles, fils visibles)" : "non (aplats d'origine)");
         snprintf(out[n].label, 64, "Sous-titres du commentateur"); snprintf(out[n++].value, 40, "%s", cfg.soustitres ? "oui (en anglais)" : "non");
         snprintf(out[n].label, 64, "Compteur d'images (FPS)"); snprintf(out[n++].value, 40, "%s", cfg.fps ? "affiché (F3)" : "caché (F3)");
+        snprintf(out[n].label, 64, "Aperçu des parcours (x2 à x4)"); snprintf(out[n++].value, 40, "%s", APERCU[cfg.apercu]);
     } else if (menu_tab == NREMIX + 1) {
         snprintf(out[n].label, 64, "Volume"); snprintf(out[n++].value, 40, "%d %%", cfg.volume * 10);
         if (cb2_version != CB2_AUTRE) { snprintf(out[n].label, 64, "Musiques"); snprintf(out[n++].value, 40, "%s", version_music_label()); }
@@ -193,6 +195,7 @@ int menu_input(int k) {           /* renvoie 1 si un réglage d'affichage a chan
             case 16: cfg.tissus ^= 1; break;
             case 17: cfg.soustitres ^= 1; break;
             case 18: cfg.fps ^= 1; break;
+            case 19: cfg.apercu = (cfg.apercu + 3 + d) % 3; break;
             }
             changed = 1;
         } else if (menu_tab == NREMIX + 1) {
@@ -254,6 +257,7 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "tissus_hd")) cfg.tissus = !!v;
         else if (!strcmp(k, "sous_titres_commentateur")) cfg.soustitres = !!v;
         else if (!strcmp(k, "compteur_fps")) cfg.fps = !!v;
+        else if (!strcmp(k, "apercu_parcours")) cfg.apercu = v >= 0 && v < 3 ? v : 0;
         else if (!strcmp(k, "journal")) journal_off = !v;
     }
     fclose(f);
@@ -273,6 +277,7 @@ void settings_save(void) {
     fprintf(f, "tissus_hd=%d\n", cfg.tissus);
     fprintf(f, "sous_titres_commentateur=%d\n", cfg.soustitres);
     fprintf(f, "compteur_fps=%d\njournal=%d\n", cfg.fps, !journal_off);
+    fprintf(f, "apercu_parcours=%d%c", cfg.apercu, 10);   /* 0 image du parcours, 1 survol animé, 2 photo d'origine */
     regions_ini_save(f);
     custom_ini_save(f);
     manettes_ini_save(f);

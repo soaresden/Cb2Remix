@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "hd2d.h"
+#include "apercu_parcours.h"
 #include "arbres.h"
 #include "ciel.h"
 #include "fx.h"
@@ -33,7 +34,15 @@ static int load_active, load_x, load_y, load_w, load_h, load_i;
 static int store_active, store_x, store_y, store_w, store_h, store_i;
 static u32 read_latch;
 
-static const u16 *tex_src = vram_buf;  /* textures : la mémoire vidéo, ou la copie gardée avec une image enregistrée */
+/* textures du rendu agrandi : la mémoire vidéo, ou la copie gardée avec une image enregistrée. Le dessin d'origine
+ * (émulation) lit toujours vram_buf : le rendu peut se faire dans un autre fil pendant que l'émulation avance (main.c) */
+static const u16 *tex_src = vram_buf;
+/* Fil de rendu (main.c : image fluide dessinée pendant l'émulation du VBlank suivant) : ce que le rendu voit de
+ * l'émulation (image affichée, VBlank, images enregistrées) est figé au lancement ; gpu_attente, posé par main.c, attend
+ * la fin du rendu en cours avant tout ce qui toucherait à ce qu'il lit (autre rendu, échelle, sauvegarde rapide). */
+static _Thread_local GpuFige fz;
+void (*gpu_attente)(void);
+static void sync_rendu(void) { if (gpu_attente) gpu_attente(); }
 #define VR(x, y) vram_buf[((y) & 511) * 1024 + ((x) & 1023)]
 #define TX(x, y) tex_src[((y) & 511) * 1024 + ((x) & 1023)]
 /* coin haut-gauche du bloc S x S du pixel d'origine (x, y) dans la mémoire agrandie */
@@ -43,6 +52,7 @@ static const u16 *tex_src = vram_buf;  /* textures : la mémoire vidéo, ou la c
 void gpu_flush(void);
 static void threads_start(void);
 void gpu_set_scale(int s) {
+    sync_rendu();
     gpu_flush();
     if (s < 1) s = 1; if (s > 4) s = 4;
     if (s == gpu_scale && (s == 1) == (gpu_hvram == NULL)) return;
@@ -126,8 +136,8 @@ static inline u16 spray_mix(u16 a, u16 b, float q, int X, int Y) {
     return (u16)(r | g << 5 | bl << 10 | (b & 0x8000));
 }
 
-/* texel (0 = transparent), lu dans la mémoire d'origine */
-static inline u16 texel(const RState *s, int u, int v) {
+/* texel (0 = transparent), lu dans tex_src (vram_buf pour le dessin d'origine, voir tex_src plus haut) */
+static inline u16 texel(const u16 *tex_src, const RState *s, int u, int v) {
     u = (u & 255 & ~s->twmx) | s->twox; v = (v & 255 & ~s->twmy) | s->twoy;
     switch (s->pg_depth) {
     case 0: { u16 w = TX(s->pg_x + (u >> 2), s->pg_y + v); int i = (w >> ((u & 3) * 4)) & 15; return TX(s->clut_x + i, s->clut_y); }
@@ -159,8 +169,8 @@ static inline int shade_t(const RState *s, int dx, int dy, int r, int g, int b, 
     *out = (u16)((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10)); *osemi = semi;
     return 1;
 }
-static inline int shade(const RState *s, int dx, int dy, int r, int g, int b, int u, int v, int textured, int raw, int semi, int dth, u16 *out, int *osemi) {
-    return shade_t(s, dx, dy, r, g, b, textured ? texel(s, u, v) : 0, textured, raw, semi, dth, out, osemi);
+static inline int shade(const u16 *tsrc, const RState *s, int dx, int dy, int r, int g, int b, int u, int v, int textured, int raw, int semi, int dth, u16 *out, int *osemi) {
+    return shade_t(s, dx, dy, r, g, b, textured ? texel(tsrc, s, u, v) : 0, textured, raw, semi, dth, out, osemi);
 }
 
 /* ------------------------------------------------------------------ primitives (triangles et rectangles) */
@@ -441,7 +451,10 @@ static u64 rep_raw(int px, int py, int dp, int cx, int cy, int u0, int v0, int w
 static RepE *rep_find(const RState *s, int u0, int v0, int w, int h) {
     int cx = s->pg_depth >= 2 ? 0 : s->clut_x, cy = s->pg_depth >= 2 ? 0 : s->clut_y;
     u32 k0 = (u32)s->pg_x | (u32)s->pg_y << 10 | (u32)(s->pg_depth & 3) << 20 | 1u << 31, k1 = (u32)cx | (u32)cy << 10, k2 = (u32)u0 | (u32)v0 << 8 | (u32)w << 16 | (u32)h << 24;
-    u32 hh = ((k0 * 2654435761u) ^ (k1 * 2246822519u) ^ (k2 * 3266489917u)) % REP_N;
+    /* mélange final : sans lui, les bits bas ne dépendaient que de u0 et des 3 bits bas de v0 (les glyphes d'une même
+     * colonne de planche tombaient sur deux cases, les 16 essais s'épuisaient : lettres non redessinées) */
+    u32 hh = (k0 * 2654435761u) ^ (k1 * 2246822519u) ^ (k2 * 3266489917u);
+    hh ^= hh >> 16; hh *= 0x85ebca6bu; hh ^= hh >> 13; hh *= 0xc2b2ae35u; hh ^= hh >> 16; hh %= REP_N;
     RepE *e = 0;
     for (int j = 0; j < 16; j++) {
         RepE *q = &rep_c[(hh + j) % REP_N];
@@ -541,6 +554,18 @@ static int arb_find(const RState *s, int u0, int v0, int u1, int v1, int *ru0, i
                 if (arb_try(s, cx, cy, i, tu, tv)) { rec = i; ou = tu; ov = tv; }
             }
     }
+    /* morceaux plus petits d'un arbre tout proche (seizièmes et moins, aux coordonnées de texture arrondies par le
+     * découpage du jeu : 143..159 x 67..97 pour la case 144..159 x 64..95), vus avant tout arbre entier ou quart à cet
+     * emplacement : origines alignées sur 16 texels (celles des textures d'arbres dans leur page) qui contiennent le
+     * rectangle, au plus 4 x 8 essais par recette */
+    for (int i = 0; i < arbres_nrecettes && rec < 0; i++) {
+        const ArbreRecette *r = &arbres_recettes[i];
+        if (w > r->w || h > r->h) continue;
+        int a0 = u1 - r->w + 1, b0 = v1 - r->h + 1; if (a0 < 0) a0 = 0; if (b0 < 0) b0 = 0;
+        for (int tv = (b0 + 15) & ~15; tv <= v0 && rec < 0; tv += 16)
+            for (int tu = (a0 + 15) & ~15; tu <= u0 && rec < 0; tu += 16)
+                if (arb_try(s, cx, cy, i, tu, tv)) { rec = i; ou = tu; ov = tv; }
+    }
     e->key[0] = k0; e->key[1] = k1; e->key[2] = k2; e->rec = (short)rec; e->ru0 = (short)ou; e->rv0 = (short)ov;
     e->raw = rec >= 0 ? rep_raw(s->pg_x, s->pg_y, s->pg_depth, cx, cy, u0, v0, w, h) : 0;
     if (rec >= 0) {
@@ -562,53 +587,102 @@ static const u16 *arb_image(const RState *s, int rec, int ru0, int rv0, int F) {
     return arbres_image(rec, F, 0);
 }
 
-/* Petite police (8 x 12, chasse fixe de 8 texels : noms des figures, menu de pause, <Miss>...) : le jeu pose ses glyphes
- * tous les 8 texels ; redessinés dans une police à chasse variable, les lettres étroites (i, l, f, t) laissaient des
- * trous. Affichage seul (le jeu ne change pas) : chaque suite de glyphes d'une même ligne (pas de 8, un ou deux
- * blancs de 8 permis) est recomposée d'après l'encre de chaque recette, un espacement régulier entre les lettres
- * (contours qui se touchent), un blanc de 4 texels par espace ; le début de la ligne reste en place (le milieu, pour
- * une ligne centrée sur la zone de dessin). Une ligne qui touche un autre élément de même hauteur n'est pas touchée
- * (bouton START du Remix au milieu de « Press X Button or START Button »). */
-static Prim *gl_list;
+/* Petite police (8 x 12, chasse fixe de 8 texels : noms des figures, menu de pause, <Miss>, menus gris du hub...) : le
+ * jeu pose ses glyphes tous les 8 texels ; redessinés dans une police à chasse variable, les lettres étroites (i, l, f,
+ * t, 1) laissaient des trous. Affichage seul (le jeu ne change pas) : chaque suite de glyphes d'une même ligne (pas de 8,
+ * un ou deux blancs de 8 permis ; rectangles ou quadrilatères de deux triangles) est recomposée d'après l'encre de chaque
+ * recette, contours qui se touchent, un blanc de 4 texels par espace. Le début de la ligne reste en place ; sa fin si un
+ * élément la suit (« 181 Pts ») ; son milieu pour une ligne seule centrée sur la zone de dessin. Une ligne
+ * chevauchée par un autre élément de même hauteur, ou entourée des deux côtés, n'est pas touchée (bouton START du Remix
+ * au milieu de « Press X Button or START Button ») ; les cases vides (blancs dessinés) ne comptent pas.
+ * Colonnes : un mot qui suit un blanc et part exactement là où part une ligne voisine (une ou deux lignes au-dessus ou
+ * au-dessous) est un début de colonne posé par le jeu : la ligne y est coupée et ce mot ne bouge pas (PROGRESS du Remix :
+ * « 10/10 COMPETITION PODIUM » sous « OK   L1+R1+X »).
+ * Un écran fixe peut laisser plusieurs images dans le même lot (aucun transfert ne le vide : écran titre en 4:3 ou sans
+ * écrans 2D en 16:9) : les glyphes posés au même endroit forment une seule case et bougent ensemble. */
+typedef struct { int i, i2, rec, x, y; } Glyphe;
 static int gl_cmp2(const void *a, const void *b) {
-    const Prim *p = &gl_list[((const int *)a)[0]], *q = &gl_list[((const int *)b)[0]];
-    return p->v[0].y != q->v[0].y ? p->v[0].y - q->v[0].y : p->v[0].x - q->v[0].x;
+    const Glyphe *p = a, *q = b;
+    return p->y != q->y ? p->y - q->y : p->x != q->x ? p->x - q->x : p->i - q->i;
 }
-static void hd_chasse(Prim *list, int n, void *glv, int ngl) {
-    struct G { int i, rec; } *gl = glv;
-    gl_list = list; qsort(gl, ngl, sizeof *gl, gl_cmp2);
-    for (int a = 0; a < ngl;) {
+static void gl_bouge(Prim *p, int d) {
+    if (p->kind == 1) { p->v[0].x += d; return; }
+    for (int k = 0; k < 3; k++) { p->v[k].x += d; p->v[k].fx += d * FP; }
+    p->minx += d; p->maxx += d;
+}
+static int gl_vide(const Prim *q) {                  /* case de police entièrement transparente (un blanc dessiné) */
+    if (q->kind != 1 || q->flipx || q->flipy) return 0;
+    const RState *s = &q->st; int cx = s->pg_depth >= 2 ? 0 : s->clut_x, cy = s->pg_depth >= 2 ? 0 : s->clut_y;
+    for (int j = 0; j < q->h; j++) for (int i = 0; i < q->w; i++)
+        if (hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (q->v[0].u + i) & 255, (q->v[0].v + j) & 255)) return 0;
+    return 1;
+}
+static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
+    struct { int a, b, x0, x1, y, mode; } run[256]; int nr = 0;   /* cases a à b - 1 ; mode : 0 intacte, 1 début gardé, 2 fin gardée */
+    static int cg[1025]; int nc = 0;                  /* premier glyphe de chaque case (glyphes au même endroit) */
+    qsort(gl, ngl, sizeof *gl, gl_cmp2);
+    for (int k = 0; k < ngl; k++) if (!k || gl[k].x != gl[k - 1].x || gl[k].y != gl[k - 1].y) cg[nc++] = k;
+    cg[nc] = ngl;
+#define CX(c) gl[cg[c]].x
+#define CY(c) gl[cg[c]].y
+    for (int a = 0; a < nc && nr < 256;) {
         int b = a + 1;
-        while (b < ngl && list[gl[b].i].v[0].y == list[gl[a].i].v[0].y) {
-            int dx = list[gl[b].i].v[0].x - list[gl[b - 1].i].v[0].x;
-            if (dx < 8 || dx > 24 || dx % 8) break;
+        while (b < nc && CY(b) == CY(a)) {
+            int dx = CX(b) - CX(b - 1);
+            if (dx > 16 || dx % 8) break;             /* un blanc au plus : deux blancs séparent deux choix d'un menu */
             b++;
         }
-        /* suite a..b-1 : intacte si un autre élément de la même ligne la touche */
-        int x0 = list[gl[a].i].v[0].x, x1 = list[gl[b - 1].i].v[0].x + 8, y = list[gl[a].i].v[0].y, touche = b - a < 2;
-        for (int j = 0; j < n && !touche; j++) {
-            const Prim *q = &list[j];
-            if (q->kind != 1 || !q->textured || q->v[0].y != y || q->w < 4) continue;
-            if (q->v[0].x + q->w <= x0 - 8 || q->v[0].x >= x1 + 8) continue;
-            int k = a; while (k < b && gl[k].i != j) k++;
-            if (k == b) touche = 1;
-        }
-        if (!touche) {
-            int nx[64], m = b - a < 64 ? b - a : 64; float pos = 0, prev_r = 0;
-            for (int k = 0; k < m; k++) {
-                float l, r; hd2d_chasse_encre(gl[a + k].rec, &l, &r);
-                int blancs = k ? (list[gl[a + k].i].v[0].x - list[gl[a + k - 1].i].v[0].x) / 8 - 1 : 0;
-                if (k == 0) pos = 0; else pos = prev_r + 4.0f * blancs - l;
-                nx[k] = (int)floorf(pos + 0.5f); prev_r = nx[k] + r;
-            }
-            int dec = 0;
-            const RState *s = &list[gl[a].i].st;
-            int larg = (int)ceilf(prev_r), milieu = (s->cx1 + s->cx2 + 1) / 2;
-            if (abs((x0 + x1) / 2 - milieu) <= 4) dec = (x1 - x0 - larg) / 2;   /* ligne centrée : reste centrée */
-            for (int k = 0; k < m; k++) list[gl[a + k].i].v[0].x = x0 + dec + nx[k];
-        }
+        run[nr].a = a; run[nr].b = b; run[nr].x0 = CX(a); run[nr].x1 = CX(b - 1) + 8; run[nr].y = CY(a); nr++;
         a = b;
     }
+    /* débuts de colonne : coupure devant un mot aligné sur le début d'une ligne voisine (lignes coupées comprises) */
+    for (int r = 0; r < nr; r++)
+        for (int c = run[r].a + 1; c < run[r].b; c++) {
+            if (CX(c) - CX(c - 1) != 16) continue;
+            int q = 0; while (q < nr && !(q != r && run[q].y != run[r].y && abs(run[q].y - run[r].y) <= 26 && run[q].x0 == CX(c))) q++;
+            if (q == nr || nr == 256) continue;
+            run[nr] = run[r]; run[nr].a = c; run[nr].x0 = CX(c); nr++;
+            run[r].b = c; run[r].x1 = CX(c - 1) + 8;
+            break;                                    /* la suite (run[nr - 1]) est examinée à son tour */
+        }
+    for (int r = 0; r < nr; r++) {
+        int a = run[r].a, b = run[r].b, x0 = run[r].x0, x1 = run[r].x1, y = run[r].y, gauche = 0, droite = 0, dessus = b - a < 2;
+        for (int j = 0; j < n && !dessus; j++) {
+            const Prim *q = &list[j];
+            if (!q->textured || q->kind > 1) continue;
+            int qx = q->kind ? q->v[0].x : q->minx, qy = q->kind ? q->v[0].y : q->miny, qw = q->kind ? q->w : q->maxx - q->minx, qh = q->kind ? q->h : q->maxy - q->miny;
+            if (qy != y || qw < 4 || qh > 16 || qx + qw <= x0 - 8 || qx >= x1 + 8) continue;
+            int k = cg[a]; while (k < cg[b] && gl[k].i != j && gl[k].i2 != j) k++;
+            if (k < cg[b] || gl_vide(q)) continue;
+            if (qx >= x1) droite = 1; else if (qx + qw <= x0) gauche = 1; else dessus = 1;
+        }
+        run[r].mode = dessus || (gauche && droite) ? 0 : droite ? 2 : 1;
+    }
+    for (int r = 0; r < nr; r++) {
+        if (!run[r].mode) continue;
+        int a = run[r].a, b = run[r].b, x0 = run[r].x0, x1 = run[r].x1;
+        int nx[64], m = b - a < 64 ? b - a : 64; float pos = 0, prev_r = 0;
+        for (int k = 0; k < m; k++) {
+            float l, rr; hd2d_chasse_encre(gl[cg[a + k]].rec, &l, &rr);
+            int blancs = k ? (CX(a + k) - CX(a + k - 1)) / 8 - 1 : 0;
+            pos = k ? prev_r + 4.0f * blancs - l : 0;
+            nx[k] = (int)floorf(pos + 0.5f); prev_r = nx[k] + rr;
+        }
+        int dec = 0;
+        if (run[r].mode == 2) dec = (x1 - 2) - x0 - (int)ceilf(prev_r);        /* fin gardée : encre du dernier à 2 texels du suivant */
+        else {
+            const RState *s = &list[gl[cg[a]].i].st;
+            int larg = (int)ceilf(prev_r), milieu = (s->cx1 + s->cx2 + 1) / 2, seule = 1;
+            for (int q = 0; q < nr; q++) if (q != r && run[q].x0 == x0 && abs(run[q].y - run[r].y) <= 24) seule = 0;   /* colonne de lignes alignées à gauche */
+            if (seule && abs((x0 + x1) / 2 - milieu) <= 4) dec = (x1 - x0 - larg) / 2;   /* ligne centrée : reste centrée */
+        }
+        for (int k = 0; k < m; k++) {
+            int d = x0 + dec + nx[k] - CX(a + k);
+            for (int g = cg[a + k]; g < cg[a + k + 1]; g++) { gl_bouge(&list[gl[g].i], d); if (gl[g].i2 >= 0) gl_bouge(&list[gl[g].i2], d); }
+        }
+    }
+#undef CX
+#undef CY
 }
 
 /* avant chaque lot : tuiles de chaque primitive texturée (calculées ou refaites si besoin) */
@@ -619,7 +693,7 @@ static void hd_prepass(Prim *list, int n) {
     }
     hd_pass++; hd_np = 0; hd_nb = 0;
     struct { int x, y, c; } anc[16]; int nanc = 0;   /* étiquettes ancres des colonnes du HUD (hd2d_colonnes) */
-    static struct { int i, rec; } gl[1024]; int ngl = 0;   /* glyphes de la petite police à chasse fixe (hd2d_chasse) */
+    static Glyphe gl[1024]; int ngl = 0;   /* glyphes de la petite police à chasse fixe (hd2d_chasse) */
     for (int i = 0; i < n; i++) {
         Prim *p = &list[i]; p->hd = 0; p->nrep = 0; p->rpart = 0; p->tissu = 0;
         if (!p->textured || p->kind > 1) continue;
@@ -646,6 +720,17 @@ static void hd_prepass(Prim *list, int n) {
             v0 = p->flipy ? p->v[0].v - (p->h - 1) : p->v[0].v; v1 = v0 + p->h - 1;
             if (u0 < 0 || v0 < 0 || u1 > 255 || v1 > 255) continue;
         }
+        if (apc_actif) {                          /* aperçu des parcours : photo du parcours remplacée par la vue (apercu_parcours.c) */
+            for (int d = 0; d < 2 && !p->nrep; d++) {   /* quadrilatère : coordonnées de texture jusqu'au bord, un texel de plus */
+                int w = u1 - u0 + 1 - d, h = v1 - v0 + 1 - d, F;
+                if (!apercu_parcours_taille(w, h)) continue;
+                static u16 tex[256 * 256];
+                for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) tex[j * w + i] = hd_texel(s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y, u0 + i, v0 + j);
+                const u16 *im = apercu_parcours_image(tex, w, h, &F);
+                if (im) { p->rep[0] = im; p->rbg[0] = 0; p->ru0[0] = (short)u0; p->rv0[0] = (short)v0; p->rw[0] = (short)w; p->rh[0] = (short)h; p->rf = F; p->nrep = 1; }
+            }
+            if (p->nrep) continue;
+        }
         if (gpu_hd2d && hd2d_nrecettes) {
             RepE *e = rep_find(s, u0, v0, u1 - u0 + 1, v1 - v0 + 1);
             /* quadrilatère (deux triangles) : ses coordonnées de texture vont jusqu'au bord de l'élément, un texel de plus
@@ -656,7 +741,14 @@ static void hd_prepass(Prim *list, int n) {
                 if (!im) continue;
                 int q = p->nrep++; p->rep[q] = im; p->rbg[q] = e->bg[k]; p->ru0[q] = (short)(u0 + R->ox); p->rv0[q] = (short)(v0 + R->oy); p->rw[q] = R->w; p->rh[q] = R->h; p->rf = HF;
                 if (e->bg[k]) p->rpart = 1;
-                if (p->kind == 1 && k == 0 && e->n == 1 && !p->flipx && ngl < 1024 && hd2d_chasse_encre(e->rec[0], 0, 0)) { gl[ngl].i = i; gl[ngl].rec = e->rec[0]; ngl++; }
+                if (k == 0 && e->n == 1 && ngl < 1024 && hd2d_chasse_encre(e->rec[0], 0, 0)) {
+                    if (p->kind == 1 && !p->flipx) { gl[ngl].i = i; gl[ngl].i2 = -1; gl[ngl].rec = e->rec[0]; gl[ngl].x = p->v[0].x; gl[ngl].y = p->v[0].y; ngl++; }
+                    else if (p->kind == 0 && p->maxx - p->minx == 8 && p->maxy - p->miny == 12) {   /* quadrilatère : ses deux triangles */
+                        int g = ngl - 1;
+                        if (g >= 0 && gl[g].i2 < 0 && list[gl[g].i].kind == 0 && gl[g].x == p->minx && gl[g].y == p->miny && gl[g].rec == e->rec[0]) gl[g].i2 = i;
+                        else { gl[ngl].i = i; gl[ngl].i2 = -1; gl[ngl].rec = e->rec[0]; gl[ngl].x = p->minx; gl[ngl].y = p->miny; ngl++; }
+                    }
+                }
                 if (p->kind == 1 && nanc < 16) for (int c = 0; c < hd2d_ncolonnes; c++)
                     if (hd2d_colonnes[c].sum == R->sum && hd2d_colonnes[c].w == R->w && hd2d_colonnes[c].h == R->h) { anc[nanc].x = p->v[0].x; anc[nanc].y = p->v[0].y; anc[nanc].c = c; nanc++; break; }
             }
@@ -698,8 +790,19 @@ static void hd_prepass(Prim *list, int n) {
 }
 static void hd_build_part(int t, int N) { for (int i = t; i < hd_nb; i += N) hd_build(&hd_bq[i]); }
 
-/* la ligne Y de la cible appartient-elle à ce cœur ? (bandes de 8 lignes entrelacées) */
-#define OWN(Y) (N == 1 || (((Y) >> 3) % N) == t)
+/* Partage d'un lot entre les cœurs : la cible est coupée en N tranches de lignes contiguës (bords multiples de 8 : un
+ * bloc de neige différée, fx_resolve, reste dans une tranche), prises une à une par le premier cœur libre (run_part) :
+ * un cœur retardé par la machine (autres programmes) n'en retient pas d'autres, et une primitive n'est préparée que
+ * dans les tranches qu'elle touche. La tranche t (sur N) va des lignes *y0 à *y1 - 1 ; la première et la dernière sont
+ * ouvertes (rien n'échappe au partage, quelles que soient les primitives). Résultat identique au dessin sur un cœur. */
+static int sl_lo, sl_hi;                  /* lignes de la cible touchées par le lot en cours (estimation, render_list) */
+void gpu_rows(int t, int N, int *y0, int *y1) {
+    if (N <= 1) { *y0 = -0x7fffffff; *y1 = 0x7fffffff; return; }
+    int base = sl_lo & ~7; long long span = sl_hi > base ? sl_hi - base : 0;
+    *y0 = t == 0 ? -0x7fffffff : base + (int)((span * t / N) & ~7LL);
+    *y1 = t == N - 1 ? 0x7fffffff : base + (int)((span * (t + 1) / N) & ~7LL);
+}
+#define OWN(Y) ((Y) >= oy0 && (Y) < oy1)
 
 static inline s64 fdiv(s64 a, s64 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }   /* b > 0, arrondi vers le bas */
 static inline s64 cdiv(s64 a, s64 b) { return -fdiv(-a, b); }
@@ -708,7 +811,7 @@ static inline s64 cdiv(s64 a, s64 b) { return -fdiv(-a, b); }
  * coordonnées d'origine (en x1 : X) ; les sommets (en 1/FP de pixel) sont donc pris en unités 1/(2S FP). Pour chaque ligne, l'intervalle des
  * pixels intérieurs est calculé exactement sur les trois arêtes. Couleurs et UV : équations de plan. */
 static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N) {
-    const RState *s = &p->st;
+    const RState *s = &p->st; const u16 *tsrc = buf == vram_buf ? vram_buf : tex_src;
     const Vtx *p0 = &p->v[0], *p1 = &p->v[1], *p2 = &p->v[2];
     int K = 2 * S, gouraud = p->gouraud, textured = p->textured, raw = p->raw, semi = p->semi, dth = p->dth && !(S > 1 && (gpu_hdtex || p->ciel || p->nrep));   /* tramage : grille visible une fois agrandi */
     s64 x0 = (s64)p0->fx * K, y0 = (s64)p0->fy * K, x1 = (s64)p1->fx * K, y1 = (s64)p1->fy * K, x2 = (s64)p2->fx * K, y2 = (s64)p2->fy * K;
@@ -716,6 +819,8 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
     int cx1 = s->cx1 * S, cy1 = s->cy1 * S, cx2 = s->cx2 * S + S - 1, cy2 = s->cy2 * S + S - 1;
     if (X1 < cx1) X1 = cx1; if (Y1 < cy1) Y1 = cy1; if (X2 > cx2) X2 = cx2; if (Y2 > cy2) Y2 = cy2;
     if (X1 > X2 || Y1 > Y2) return;
+    int oy0, oy1; gpu_rows(t, N, &oy0, &oy1);
+    if (Y2 < oy0 || Y1 >= oy1) return;                 /* pas dans cette tranche */
     if (p->spray && S > 1 && fx_speed) return;          /* poudre du jeu remplacée par celle de vitesse.c */
     /* w0 = arête p1->p2, w1 = p2->p0, w2 = p0->p1 ; w(px,py) = (bx-ax)(py-ay) - (by-ay)(px-ax) */
     s64 A[3] = { -(y2 - y1) * 2 * FP, -(y0 - y2) * 2 * FP, -(y1 - y0) * 2 * FP };   /* par pixel en X */
@@ -770,7 +875,7 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
     int fr = p0->r, fg = p0->g, fb = p0->b, hd = S > 1 && (p->hd || p->nrep || p->ciel);
     if (hd) { umax += 0.999; vmax += 0.999; }
     int clampuv = textured && !persp && expand;
-    for (int Y = Y1; Y <= Y2; Y++) {
+    for (int Y = Y1; Y <= Y2 && Y < oy1; Y++) {
         if (OWN(Y)) {
             int xl = X1, xr = X2, empty = 0;
             for (int e = 0; e < 3; e++) {
@@ -785,30 +890,29 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
                 u16 *d = buf + (size_t)Y * stride + xl;
                 int ny = Y / S, nx = xl / S, sub = xl % S;
                 for (int X = xl; X <= xr; X++, d++) {
-                    int r = fr, g = fg, b = fb, u = 0, v = 0, got = 0; u16 tx = 0;
+                    int r = fr, g = fg, b = fb, u = 0, v = 0, got = 0; u16 tx = 0; double fu = 0, fv = 0;
                     if (gouraud) {
                         r = (int)val[0]; g = (int)val[1]; b = (int)val[2];
                         if (expand) { r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b; }   /* points hors du triangle */
                     }
                     if (persp) {
-                        double iq = 1.0 / val[ia_u], fu = val[ia_u + 1] * iq + 0.0001, fv = val[ia_u + 2] * iq + 0.0001;
+                        double iq = 1.0 / val[ia_u]; fu = val[ia_u + 1] * iq + 0.0001; fv = val[ia_u + 2] * iq + 0.0001;
                         fu = fu < umin ? umin : fu > umax ? umax : fu; fv = fv < vmin ? vmin : fv > vmax ? vmax : fv;
                         u = (int)fu; v = (int)fv;
                         if (hd) got = p->ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
                     } else if (textured) {
-                        double fu = val[ia_u], fv = val[ia_u + 1];
+                        fu = val[ia_u]; fv = val[ia_u + 1];
                         if (clampuv) { fu = fu < umin ? umin : fu > umax ? umax : fu; fv = fv < vmin ? vmin : fv > vmax ? vmax : fv; }
                         u = (int)fu; v = (int)fv;
                         if (hd) got = p->ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
                     }
-                    if (textured && !got) tx = texel(s, u, v);
-                    if (p->mat && p->neige > 0x8000 && tx) {   /* neige : taches grises de la texture atténuées (le relief de fx.c les remplace) */
-                        int m = p->neige, r5 = m & 31, g5 = m >> 5 & 31, b5 = m >> 10 & 31;
-                        r5 += ((tx & 31) - r5) >> 2; g5 += ((tx >> 5 & 31) - g5) >> 2; b5 += ((tx >> 10 & 31) - b5) >> 2;
-                        tx = (u16)((tx & 0x8000) | r5 | g5 << 5 | b5 << 10);
-                    }
-                    u16 c; int sm;
-                    if (shade_t(s, p->mat ? X : nx, p->mat ? Y : ny, r, g, b, tx, textured, raw, semi, dth, &c, &sm)) {
+                    if (textured && !got) tx = texel(tsrc, s, u, v);
+                    u16 c; int sm, ok;
+                    if (p->mat && p->neige > 0x8000 && tx) {   /* neige : carrés gris atténués, modelé de la texture gardé (fx.c) */
+                        c = fx_neige_tx(p->neige, tx, fu, fv, gouraud ? (float)val[0] : r, gouraud ? (float)val[1] : g, gouraud ? (float)val[2] : b, raw, X, Y);
+                        sm = 0; ok = 1;
+                    } else ok = shade_t(s, p->mat ? X : nx, p->mat ? Y : ny, r, g, b, tx, textured, raw, semi, dth, &c, &sm);
+                    if (ok) {
                         u16 old = *d;
                         plot(s, d, c, sm);
                         if (p->spray && S > 1) {                 /* poudre du jeu : nuage aux bords doux (ellipse, tramé) */
@@ -833,13 +937,14 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
 
 /* Rectangle (sprite) : chaque pixel d'origine devient un bloc S x S (même texel). */
 static void rect_target(u16 *buf, int stride, int S, const Prim *p, int t, int N) {
-    const RState *s = &p->st; const Vtx *o = &p->v[0]; FxG *G = S > 1 ? fx_cur : 0;
+    const RState *s = &p->st; const Vtx *o = &p->v[0]; FxG *G = S > 1 ? fx_cur : 0; const u16 *tsrc = buf == vram_buf ? vram_buf : tex_src;
     int nx1 = o->x, nx2 = o->x + p->w - 1, ny1 = o->y, ny2 = o->y + p->h - 1;
     if (nx1 < s->cx1) nx1 = s->cx1; if (nx2 > s->cx2) nx2 = s->cx2; if (ny1 < s->cy1) ny1 = s->cy1; if (ny2 > s->cy2) ny2 = s->cy2;
     if (nx1 > nx2 || ny1 > ny2) return;
+    int oy0, oy1; gpu_rows(t, N, &oy0, &oy1);
+    int ya = ny1 * S > oy0 ? ny1 * S : oy0, yb = (ny2 + 1) * S < oy1 ? (ny2 + 1) * S : oy1;   /* lignes de cette tranche */
     if (S > 1 && (p->hd || p->nrep)) {     /* textures HD : chaque point de la cible lit la texture fine */
-        for (int Y = ny1 * S; Y < (ny2 + 1) * S; Y++) {
-            if (!OWN(Y)) continue;
+        for (int Y = ya; Y < yb; Y++) {
             int ny = Y / S, b = Y - ny * S, dy = ny - o->y, vv = p->flipy ? o->v - dy : o->v + dy;
             double fv = p->flipy ? vv + 1 - (b + 0.5) / S : vv + (b + 0.5) / S;
             u16 *d = buf + (size_t)Y * stride + nx1 * S;
@@ -848,21 +953,20 @@ static void rect_target(u16 *buf, int stride, int S, const Prim *p, int t, int N
                 for (int a = 0; a < S; a++, d++) {
                     double fu = p->flipx ? uu + 1 - (a + 0.5) / S : uu + (a + 0.5) / S;
                     u16 tx, c; int sm;
-                    if (!hd_tex(p, fu, fv, &tx)) tx = texel(s, uu, vv);
+                    if (!hd_tex(p, fu, fv, &tx)) tx = texel(tsrc, s, uu, vv);
                     if (shade_t(s, nx, ny, o->r, o->g, o->b, tx, 1, p->raw, p->semi, 0, &c, &sm)) { plot(s, d, c, sm); if (G && !sm) fx_clr(G, d - buf, 1); }
                 }
             }
         }
         return;
     }
-    for (int Y = ny1 * S; Y < (ny2 + 1) * S; Y++) {
-        if (!OWN(Y)) continue;
+    for (int Y = ya; Y < yb; Y++) {
         int ny = Y / S, dy = ny - o->y, vv = p->flipy ? o->v - dy : o->v + dy;
         u16 *d = buf + (size_t)Y * stride + nx1 * S;
         for (int nx = nx1; nx <= nx2; nx++, d += S) {
             int dx = nx - o->x, uu = p->flipx ? o->u - dx : o->u + dx;
             u16 c; int sm;
-            if (!shade(s, nx, ny, o->r, o->g, o->b, uu, vv, p->textured, p->raw, p->semi, p->dth, &c, &sm)) continue;
+            if (!shade(tsrc, s, nx, ny, o->r, o->g, o->b, uu, vv, p->textured, p->raw, p->semi, p->dth, &c, &sm)) continue;
             for (int i = 0; i < S; i++) plot(s, d + i, c, sm);
             if (G && !sm) fx_clr(G, d - buf, S);
         }
@@ -872,6 +976,7 @@ static void rect_target(u16 *buf, int stride, int S, const Prim *p, int t, int N
 /* Remplissage (commande 02h) : ignore zone de dessin et masque ; coordonnées repliées sur la mémoire vidéo. */
 static void fill_target(u16 *buf, int stride, int S, const Prim *p, int t, int N) {
     int x = p->v[0].x, y = p->v[0].y; u16 col = (u16)p->col; FxG *G = S > 1 ? fx_cur : 0;
+    int oy0, oy1; gpu_rows(t, N, &oy0, &oy1);
     for (int j = 0; j < p->h; j++) {
         int ny = (y + j) & 511;
         for (int b = 0; b < S; b++) {
@@ -896,7 +1001,15 @@ static int hv_stale;                  /* image agrandie pas dessinée depuis la 
 static int nthreads = 1;
 static const Prim *run_list; static int run_n; static u16 *run_buf;
 
-static void run_part(int t, int N) { for (int i = 0; i < run_n; i++) draw_prim(run_buf, HSTRIDE, gpu_scale, &run_list[i], t, N); if (fx_cur) fx_resolve(t, N); }
+static int rp_m; static volatile int rp_next;   /* tranches du lot (gpu_rows) ; prochaine à prendre */
+static void run_part(int t, int N) {
+    if (N <= 1) { for (int i = 0; i < run_n; i++) draw_prim(run_buf, HSTRIDE, gpu_scale, &run_list[i], 0, 1); if (fx_cur) fx_resolve(0, 1); return; }
+    (void)t;
+    for (int k; (k = __atomic_fetch_add(&rp_next, 1, __ATOMIC_RELAXED)) < rp_m; ) {
+        for (int i = 0; i < run_n; i++) draw_prim(run_buf, HSTRIDE, gpu_scale, &run_list[i], k, rp_m);
+        if (fx_cur) fx_resolve(k, rp_m);
+    }
+}
 static void (*volatile job)(int t, int N) = run_part;
 
 #ifdef _WIN32
@@ -954,9 +1067,148 @@ static double gp_now(void) { static LARGE_INTEGER f; LARGE_INTEGER t; if (!f.Qua
 #else
 static double gp_now(void) { return 0; }
 #endif
+/* Coutures entre deux morceaux du décor (paroi du White Resort) : le jeu pose côte à côte des morceaux dont les bords
+ * se touchent en coordonnées entières (x1 : pas de trou), mais pas avec les positions exactes du GTE (sous-pixel) :
+ * sommet d'un morceau au milieu de l'arête de l'autre (joint en T), ou bords parallèles décalés. L'écart va jusqu'à un
+ * demi-pixel d'origine ; en x4 on voit le fond (ciel) à travers : fine couture claire, absente en x1 et sans le
+ * sous-pixel. Avant le dessin agrandi, chaque sommet de contact est posé sur la droite de l'arête de l'autre morceau, un
+ * 64e de pixel du côté de celui-ci ; comme les sommets des deux bords bougent ainsi l'un vers l'autre, les deux morceaux
+ * se recouvrent d'un rien au lieu de laisser une fente. Sommet de contact : sommet 3D posé (en entiers, à 0,75 pixel,
+ * bouts compris) sur l'arête d'un triangle 3D d'un autre morceau, à moins d'un pixel de sa droite en exact, de même
+ * profondeur (5 %), son morceau étant de l'autre côté de l'arête (pas deux surfaces qui se recouvrent : rider, objets) ;
+ * la plus proche si plusieurs. La décision ne dépend que de la position du sommet : la même dans tous ses triangles.
+ * La mémoire vidéo d'origine n'est pas touchée (affichage seulement). */
+static void hg_flip(void);
+static int tri_setup(Prim *p);
+#define JT_C 8                            /* cellules de 8 x 8 pixels d'origine */
+#define JT_H (1 << 14)
+static int jt_cnt[JT_H], *jt_ent, jt_cap, *jt_mk, jt_mkcap;   /* jt_mk : nouvelle position (x, y) de chaque sommet */
+typedef struct { int fx, fy, nx, ny, ok; u32 gen; } JtPos;
+static JtPos *jt_pos; static int jt_pcap; static u32 jt_gen;
+static inline u32 jt_cell(int cx, int cy) { return ((u32)cx * 73856093u ^ (u32)cy * 19349663u) & (JT_H - 1); }
+static inline int jt_3d(const Prim *p) { return p->kind == 0 && p->v[0].z > 0 && p->v[1].z > 0 && p->v[2].z > 0; }
+static inline int jt_fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+static inline int jt_has(const Prim *q, const Vtx *v) {
+    return (q->v[0].fx == v->fx && q->v[0].fy == v->fy) || (q->v[1].fx == v->fx && q->v[1].fy == v->fy) || (q->v[2].fx == v->fx && q->v[2].fy == v->fy);
+}
+/* 1 si le sommet v touche l'arête d'un autre morceau (cellule [s0, s1)) : *nx, *ny = sa nouvelle position */
+static int jt_contact(const Prim *list, const Vtx *v, int s0, int s1, int *nx, int *ny) {
+    double best = 1.0 * FP; int found = 0;
+    int inc[32], ninc = 0;                    /* triangles qui ont ce sommet (leurs arêtes vers lui sont dans la cellule) */
+    for (int s = s0; s < s1; s++) {
+        int j = jt_ent[s] / 3; if (!jt_has(&list[j], v)) continue;
+        int dup = 0; for (int u = 0; u < ninc; u++) dup |= inc[u] == j;
+        if (!dup && ninc < 32) inc[ninc++] = j;
+    }
+    for (int s = s0; s < s1; s++) {
+        int j = jt_ent[s] / 3, e = jt_ent[s] % 3;
+        const Prim *q = &list[j];
+        if (jt_has(q, v)) continue;
+        const Vtx *a = &q->v[e], *b = &q->v[(e + 1) % 3], *c = &q->v[(e + 2) % 3];
+        /* en entiers : sur l'arête (bouts compris), à 0,75 pixel */
+        double ix = b->x - a->x, iy = b->y - a->y, il2 = ix * ix + iy * iy;
+        if (il2 < 1) continue;
+        double it = ((v->x - a->x) * ix + (v->y - a->y) * iy) / il2;
+        if (it < 0 || it > 1) continue;
+        double icr = ix * (v->y - a->y) - iy * (v->x - a->x);
+        if (icr * icr > 0.5625 * il2) continue;
+        /* en exact : à moins d'un pixel de la droite, pas plus d'un pixel au-delà des bouts */
+        double ax = a->fx, ay = a->fy, ex = (double)b->fx - ax, ey = (double)b->fy - ay, l2 = ex * ex + ey * ey;
+        if (l2 < (double)FP * FP) continue;
+        double L = sqrt(l2), t = ((v->fx - ax) * ex + (v->fy - ay) * ey) / l2, m = FP / L;
+        if (t < -m || t > 1 + m) continue;
+        double d = (ex * (v->fy - ay) - ey * (v->fx - ax)) / L;
+        if (fabs(d) >= best) continue;
+        /* même profondeur (1/z interpolé le long de l'arête, comme à l'écran) */
+        double tc = t < 0 ? 0 : t > 1 ? 1 : t, iz = (1 - tc) / a->z + tc / b->z, vz = 1.0 / v->z;
+        if (fabs(vz - iz) > 0.05 * iz) continue;
+        /* le morceau du sommet est de l'autre côté de l'arête que le triangle voisin */
+        double sc = ex * ((double)c->fy - ay) - ey * ((double)c->fx - ax), sg = sc >= 0 ? 1 : -1;
+        int loin = 0, chevauche = 0;
+        for (int u = 0; u < ninc; u++) for (int w = 0; w < 3; w++) {
+            const Vtx *W = &list[inc[u]].v[w];
+            if (W->fx == v->fx && W->fy == v->fy) continue;
+            double dw = sg * (ex * ((double)W->fy - ay) - ey * ((double)W->fx - ax)) / L;
+            if (dw > 0.25 * FP) chevauche = 1; else if (dw < -0.5 * FP) loin = 1;
+        }
+        if (chevauche || !loin) continue;
+        best = fabs(d); found = 1;
+        *nx = (int)lround(ax + t * ex + sg * (-ey / L) * (FP / 64.0)); *ny = (int)lround(ay + t * ey + sg * (ex / L) * (FP / 64.0));
+    }
+    return found;
+}
+static void joints_t(Prim *list, int n) {
+    static int coupe = -1; if (coupe < 0) coupe = getenv("CB2_SANS_JOINTS") != 0;   /* test : CB2_SANS_JOINTS=1 coupe la passe */
+    if (coupe || gpu_scale < 2 || !(gpu_subpixel || gpu_interp) || n < 2) return;
+    /* arêtes des triangles 3D, rangées par cellule (boîte de l'arête élargie d'un pixel) */
+    memset(jt_cnt, 0, sizeof jt_cnt);
+    long tot = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < n; i++) {
+            const Prim *p = &list[i]; if (!jt_3d(p)) continue;
+            for (int e = 0; e < 3; e++) {
+                const Vtx *a = &p->v[e], *b = &p->v[(e + 1) % 3];
+                int x0 = jt_fdiv((a->x < b->x ? a->x : b->x) - 1, JT_C), x1 = jt_fdiv((a->x > b->x ? a->x : b->x) + 1, JT_C);
+                int y0 = jt_fdiv((a->y < b->y ? a->y : b->y) - 1, JT_C), y1 = jt_fdiv((a->y > b->y ? a->y : b->y) + 1, JT_C);
+                if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) continue;   /* arête immense (sol tout proche) : ignorée */
+                for (int cy = y0; cy <= y1; cy++) for (int cx = x0; cx <= x1; cx++) {
+                    u32 h = jt_cell(cx, cy);
+                    if (!pass) { jt_cnt[h]++; tot++; } else jt_ent[--jt_cnt[h]] = i * 3 + e;
+                }
+            }
+        }
+        if (!pass) {
+            if (!tot || tot > (1 << 22)) return;
+            if (tot > jt_cap) { int *q = realloc(jt_ent, sizeof *q * tot); if (!q) return; jt_ent = q; jt_cap = (int)tot; }
+            for (int h = 1; h < JT_H; h++) jt_cnt[h] += jt_cnt[h - 1];   /* fin de chaque cellule ; remplie à rebours */
+        }
+    }
+    /* cellule h : [jt_cnt[h], h + 1 < JT_H ? jt_cnt[h + 1] : tot) */
+    if (n * 3 > jt_mkcap) { int *q = realloc(jt_mk, sizeof *q * n * 6); if (!q) return; jt_mk = q; jt_mkcap = n * 3; }
+    if (jt_pcap < n * 6) {
+        int c = 1024; while (c < n * 6) c *= 2;
+        JtPos *q = realloc(jt_pos, sizeof *q * c); if (!q) return;
+        jt_pos = q; jt_pcap = c; memset(jt_pos, 0, sizeof *q * c); jt_gen = 0;
+    }
+    if (++jt_gen == 0) { memset(jt_pos, 0, sizeof *jt_pos * jt_pcap); jt_gen = 1; }
+    int any = 0;
+    for (int i = 0; i < n; i++) {
+        const Prim *p = &list[i];
+        for (int k = 0; k < 3; k++) {
+            int *o = &jt_mk[(i * 3 + k) * 2]; o[0] = INT32_MIN;
+            if (!jt_3d(p)) continue;
+            const Vtx *v = &p->v[k];
+            /* même position, même réponse : calculée une fois (un sommet est dans 4 à 8 triangles) */
+            u32 hp = ((u32)v->fx * 2654435761u ^ (u32)v->fy * 2246822519u) & (jt_pcap - 1);
+            while (jt_pos[hp].gen == jt_gen && (jt_pos[hp].fx != v->fx || jt_pos[hp].fy != v->fy)) hp = (hp + 1) & (jt_pcap - 1);
+            JtPos *e = &jt_pos[hp];
+            if (e->gen != jt_gen) {
+                u32 h = jt_cell(jt_fdiv(v->x, JT_C), jt_fdiv(v->y, JT_C));
+                e->gen = jt_gen; e->fx = v->fx; e->fy = v->fy;
+                e->ok = jt_contact(list, v, jt_cnt[h], h + 1 < JT_H ? jt_cnt[h + 1] : (int)tot, &e->nx, &e->ny);
+            }
+            if (e->ok) { o[0] = e->nx; o[1] = e->ny; any = 1; }
+        }
+    }
+    if (!any) return;
+    for (int i = 0; i < n; i++) {
+        Prim *p = &list[i];
+        const int *o = &jt_mk[i * 6];
+        if (o[0] == INT32_MIN && o[2] == INT32_MIN && o[4] == INT32_MIN) continue;
+        Prim q = *p;
+        for (int k = 0; k < 3; k++) if (o[k * 2] != INT32_MIN) { q.v[k].fx = o[k * 2]; q.v[k].fy = o[k * 2 + 1]; }
+        /* le triangle garde son sens (tri_setup l'a mis en sens direct) : sinon (presque plat), tel quel */
+        s64 area = (s64)(q.v[1].fx - q.v[0].fx) * (q.v[2].fy - q.v[0].fy) - (s64)(q.v[1].fy - q.v[0].fy) * (q.v[2].fx - q.v[0].fx);
+        if (area <= 0) continue;
+        if (tri_setup(&q)) *p = q;
+    }
+}
+
 /* dessine la liste dans une mémoire à l'échelle gpu_scale (le processeur émulé attend : aucune course) */
 static void render_list(Prim *list, int n, u16 *buf) {
     if (!n || !buf) return;
+    sync_rendu();
+    joints_t(list, n);
     double t0 = gpu_perf_on ? gp_now() : 0; int k = buf == gpu_hvram ? 0 : 4;
     if ((gpu_hdtex || gpu_hd2d || gpu_arbres || costumes_on) && gpu_scale > 1) { costumes_pass(); hd_prepass(list, n); if (hd_nb) run_job(hd_build_part); if (costumes_pending()) run_job(costumes_build_part); }   /* costumes_* : tissus HD (costumes.c) */
     else for (int i = 0; i < n; i++) { list[i].hd = 0; list[i].nrep = 0; list[i].rpart = 0; list[i].tissu = 0; }
@@ -967,6 +1219,16 @@ static void render_list(Prim *list, int n, u16 *buf) {
         p->ciel = gpu_scale > 1 && ciel_on && p->kind == 0 && p->textured && ciel_reconnait(s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y); nc += p->ciel; }
     if (nc && !ciel_prepare(tex_src)) for (int i = 0; i < n; i++) list[i].ciel = 0;
     run_list = list; run_n = n; run_buf = buf;
+    {   /* tranches (gpu_rows) : 4 par cœur, sur les lignes touchées par le lot */
+        int S = gpu_scale, lo = 512 * S, hi = 0;
+        for (int i = 0; i < n; i++) {
+            const Prim *p = &list[i]; int a, b;
+            if (p->kind == 0) { a = p->miny * S - S; b = p->maxy * S + S + 1; } else if (p->kind == 1) { a = p->v[0].y * S; b = (p->v[0].y + p->h) * S; } else { a = 0; b = 512 * S; }
+            if (a < lo) lo = a; if (b > hi) hi = b;
+        }
+        sl_lo = lo < 0 ? 0 : lo; sl_hi = hi > 512 * S ? 512 * S : hi;
+        rp_m = nthreads > 1 ? (nthreads * 4 < FX_TR ? nthreads * 4 : FX_TR) : 1; rp_next = 0;
+    }
     fx_begin(buf, gpu_scale);
     run_job(run_part);
     fx_end();
@@ -987,6 +1249,7 @@ void gpu_flush(void) {
  * l'identité de chaque sommet venu du GTE. L'affichage redessine la dernière image en faisant glisser chaque sommet
  * depuis sa position dans l'image précédente : alpha = 0 donne l'image précédente, 1 la dernière. */
 int gpu_interp;                       /* 1 : enregistrer les images du jeu */
+int gpu_sans_hud;                     /* aperçu des parcours (apercu_parcours.c) : pas d'interface dans l'image agrandie */
 int gpu_record;                       /* 1 : les enregistrer aussi sans interpolation (aperçu « sans / avec » du menu, apercu.c) */
 #define REC_ON (gpu_interp || gpu_record)
 int gpu_interp_display;               /* 1 : l'affichage redessine les images (inutile de les dessiner deux fois) */
@@ -1001,6 +1264,7 @@ static void hv_rebuild_part(int t, int N) {   /* mémoire vidéo d'origine agran
 /* avant de lire l'image agrandie (affichage sans interpolation) : la refaire si elle est périmée */
 void gpu_hv_refresh(void) {
     if (!hv_stale || !gpu_hvram) return;
+    sync_rendu();
     hv_stale = 0; gpu_interp_display = 0;
     run_job(hv_rebuild_part);
     fx_clear_rect(gpu_hvram, gpu_scale, 0, 0, 1024, 512);
@@ -1016,8 +1280,14 @@ typedef struct {
     PosE *pm; u32 gen;                /* position de chaque sommet identifié */
     u16 *vr;                          /* mémoire vidéo d'origine à l'apparition de l'image (fond et textures) */
 } Rec;
-static Rec recs[3];
+static Rec recs[4];                   /* 4 : la dernière et la précédente peuvent être en cours de rendu (fz) pendant un changement d'image */
+static int r_busy;                    /* images lues par le rendu en cours (bits) */
 static int r_cur, r_last = -1, r_prev = -1;
+/* sauvegarde rapide rechargée après un essai (main.c, etat_chauffe) : gpu_rec_garde garde la 2e image enregistrée
+ * pendant l'essai (la 1re a été commencée avant la sauvegarde : primitives manquantes) comme image affichée ;
+ * rec_skip : de même, la première image du jeu après le rechargement n'est pas enregistrée. rec_cnt : images depuis le
+ * dernier chargement, rec_k2 : place de la 2e (intacte tant qu'il n'y en a pas eu plus de 3) */
+int gpu_rec_garde; static int rec_skip, rec_cnt, rec_k2 = -1;
 u16 *gpu_ivram; static int iv_scale;
 static Prim *ilist; static int icap, ilist_n;
 static int rr_mode; static u32 rr_tag, rr_n; static double ir_back;   /* aperçu du menu (gpu_rerender) ; glissement du dernier rendu */
@@ -1055,6 +1325,11 @@ static void pm_put(Rec *r, const Vtx *v) {
 static void rec_flip(int dx, int dy) {
     if (!REC_ON) return;
     Rec *r = &recs[r_cur];
+    if (rec_skip) {
+        rec_skip = 0; r->n = 0; r->ok = 1;
+        if (gpu_interp_display && gpu_hvram) { hv_stale = 1; nbatch = 0; } else gpu_flush();
+        return;
+    }
     r->dx = dx; r->dy = dy; r->shown = P->frames;
     if (!r->pm) r->pm = calloc(PM_SIZE, sizeof *r->pm);
     /* l'image redessinée plus tard doit voir la mémoire vidéo de ce moment-là : le jeu peut charger d'autres textures
@@ -1072,7 +1347,13 @@ static void rec_flip(int dx, int dy) {
      * (contenu exact du moment), puis les primitives en attente la raffinent. */
     if (gpu_interp_display && gpu_hvram) { hv_stale = 1; nbatch = 0; } else gpu_flush();
     r_prev = r_last; r_last = r_cur;
-    for (int i = 0; i < 3; i++) if (i != r_last && i != r_prev) { r_cur = i; break; }
+    if (++rec_cnt == 2) rec_k2 = r_last;
+    for (int pass = 0; pass < 2; pass++) {
+        int i = 0; while (i < 4 && (i == r_last || i == r_prev || (r_busy >> i & 1))) i++;
+        if (i < 4) { r_cur = i; break; }
+        sync_rendu();                     /* deux changements d'image pendant un même rendu : il faut qu'il finisse */
+        r_busy = 0;
+    }
     recs[r_cur].n = 0; recs[r_cur].ok = 1;
 }
 
@@ -1139,9 +1420,11 @@ static void bg_part(int t, int N) {
 /* redessine la dernière image à l'instant alpha (0 : image précédente, 1 : dernière) dans gpu_ivram ;
  * *dx, *dy : coin de l'image affichée */
 int gpu_interp_render(double alpha, int *dx, int *dy) {
-    if (r_last < 0) return 0;
+    if (!fz.on) sync_rendu();
+    int il = fz.on ? fz.rl : r_last, ip = fz.on ? fz.rp : r_prev;
+    if (il < 0) return 0;
     double pt0 = gpu_perf_on ? gp_now() : 0;
-    Rec *L = &recs[r_last], *Pv = r_prev >= 0 ? &recs[r_prev] : 0;
+    Rec *L = &recs[il], *Pv = ip >= 0 ? &recs[ip] : 0;
     int S = gpu_scale;
     if (!gpu_ivram || iv_scale != S) {
         free(gpu_ivram); gpu_ivram = calloc((size_t)1024 * S * 512 * S, 2); iv_scale = S;
@@ -1282,6 +1565,7 @@ int gpu_last_rec(const Prim **p, int *n, const u16 **vr, int *dx, int *dy) {
     return 1;
 }
 void gpu_render_into(Prim *list, int n, u16 *buf, const u16 *vr) {
+    sync_rendu();
     threads_start();
     tex_src = vr;
     render_list(list, n, buf);
@@ -1310,13 +1594,14 @@ static int rr_apply(Prim *q) {
         FxPoly f = { q->textured, q->raw, q->semi, q->gouraud, s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y, s->twmx | s->twmy };
         f.has3d = 1;
         for (int i = 0; i < 3; i++) { const Vtx *v = &q->v[i]; f.u[i] = v->u; f.v[i] = v->v; f.r[i] = v->r; f.g[i] = v->g; f.b[i] = v->b; if (!(v->z > 0 && v->fe.ok)) f.has3d = 0; }
-        q->mat = fx_classify(&f);
+        q->mat = fx_classify(&f) && !ciel_reconnait(s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y);
         q->neige = q->mat ? fx_snow_moy : 0;
         if (q->mat) fx_fix(&q->v[0].fe, &q->v[1].fe, &q->v[2].fe, rr_tag);
     }
     return 1;
 }
 int gpu_rerender(int S, int mode, int what, double alpha, int *dx, int *dy, int box[4]) {
+    sync_rendu();
     if (r_last < 0 || !recs[r_last].vr) return 0;
     if (S < 1) S = 1; if (S > 4) S = 4;
     int save_scale = gpu_scale; gpu_scale = S;
@@ -1383,6 +1668,12 @@ static void submit(Prim *p) {
         }
     }
     if (!gpu_hvram) return;
+    if (gpu_sans_hud) {                       /* aperçu des parcours : l'interface (2D posée après la 3D) n'est pas agrandie */
+        static u32 fl = ~0u; static int vu3d, zone = -1;   /* image suivante : changement d'image affichée ou de zone de dessin */
+        if (fl != gpu_flips || zone != da_y1) { fl = gpu_flips; zone = da_y1; vu3d = 0; }
+        if (p->kind == 0 && (p->v[0].z > 0 || p->v[1].z > 0 || p->v[2].z > 0)) vu3d = 1;
+        else if (vu3d && p->kind != 2) return;
+    }
     if (nbatch == batch_cap) {
         gpu_flush();
         if (!batch_cap) { batch_cap = 8192; batch = malloc(sizeof *batch * batch_cap); if (!batch) { batch_cap = 0; return; } }
@@ -1423,7 +1714,7 @@ static int spray_check(const Prim *p) {
         if (key != ck) {
             double r = 0, g = 0, b = 0; int n = 0;
             for (int v = 188; v <= 251; v += 3) for (int u = 0; u < 64; u += 3) {
-                u16 t = texel(&p->st, u, v); if (!t) continue;
+                u16 t = texel(vram_buf, &p->st, u, v); if (!t) continue;
                 r += t & 31; g += (t >> 5) & 31; b += (t >> 10) & 31; n++;
             }
             if (n) { cr = (float)(r / n * 8.25); cg = (float)(g / n * 8.25); cb = (float)(b / n * 8.25); ck = key; }
@@ -1451,7 +1742,8 @@ static void tri(Vtx v0, Vtx v1, Vtx v2, int gouraud, int textured, int raw, int 
         FxPoly f = { textured, raw, semi, gouraud, pg_x, pg_y, pg_depth, clut_x, clut_y, (int)(tw_mask_x | tw_mask_y) };
         f.has3d = 1;
         for (int i = 0; i < 3; i++) { const Vtx *q = &p.v[i]; f.u[i] = q->u; f.v[i] = q->v; f.r[i] = q->r; f.g[i] = q->g; f.b[i] = q->b; if (!(q->z > 0 && q->fe.ok)) f.has3d = 0; }
-        int sn = fx_classify(&f);
+        int sn = fx_classify(&f) && !ciel_reconnait(pg_x, pg_y, pg_depth, clut_x, clut_y);   /* dôme du ciel : jamais de la neige (texels pâles :
+                                                * ramenés à leur teinte moyenne, ses quadrilatères faisaient des pavés) */
         p.neige = sn ? fx_snow_moy : 0;
         p.mat = fx_snow ? sn : 0;
         if (p.mat) fx_fix(&p.v[0].fe, &p.v[1].fe, &p.v[2].fe, gpu_flips);
@@ -1705,7 +1997,7 @@ void gpu_gp1(u32 v) {
     case 0x02: irq = 0; break;
     case 0x03: disp_off = v & 1; break;
     case 0x04: dma_dir = v & 3; break;
-    case 0x05: if ((v & 0x7fffe) != (u32)(disp_x | disp_y << 10)) { gpu_flips++; if (gpu_d2on) { d2c ^= 1; d2n[d2c] = 0; } rec_flip(v & 0x3fe, (v >> 10) & 0x1ff); } disp_x = v & 0x3fe; disp_y = (v >> 10) & 0x1ff; break;
+    case 0x05: if ((v & 0x7fffe) != (u32)(disp_x | disp_y << 10)) { gpu_flips++; if (gpu_d2on) { d2c ^= 1; d2n[d2c] = 0; } rec_flip(v & 0x3fe, (v >> 10) & 0x1ff); disp_x = v & 0x3fe; disp_y = (v >> 10) & 0x1ff; hg_flip(); } disp_x = v & 0x3fe; disp_y = (v >> 10) & 0x1ff; break;
     case 0x06: h1 = v & 0xfff; h2 = (v >> 12) & 0xfff; break;
     case 0x07: v1 = v & 0x3ff; v2 = (v >> 10) & 0x3ff; break;
     case 0x08: disp_mode = v & 0x7f; break;
@@ -1753,6 +2045,7 @@ void gpu_dma(u32 madr, u32 bcr, u32 chcr) {
 
 void gpu_draw_offset(int *x, int *y) { *x = off_x; *y = off_y; }   /* décalage du dessin (vitesse.c) */
 void gpu_display_rect(int *x, int *y, int *w, int *h, int *is24) {
+    if (fz.on) { *x = fz.x; *y = fz.y; *w = fz.w; *h = fz.h; *is24 = fz.is24; return; }   /* fil de rendu : image du lancement */
     static const int hres[4] = { 256, 320, 512, 640 };
     *w = (disp_mode & 0x40) ? 368 : hres[disp_mode & 3];
     int lines = v2 - v1; if (lines <= 0 || lines > 300) lines = 256;
@@ -1763,10 +2056,60 @@ void gpu_display_rect(int *x, int *y, int *w, int *h, int *is24) {
 
 void gpu_vblank(void) {}
 
+/* fil de rendu (main.c) : gpu_fige_prendre (fil de l'émulation, au lancement) note l'image affichée, le VBlank et les
+ * images enregistrées que le rendu va lire (gardées jusqu'à gpu_fige_rendre) ; gpu_fige (fil de rendu) les lui fait voir */
+void gpu_fige_prendre(GpuFige *f) {
+    gpu_display_rect(&f->x, &f->y, &f->w, &f->h, &f->is24);
+    f->frames = P ? P->frames : 0; f->hproj = gte_hproj; f->rl = r_last; f->rp = r_prev; f->on = 1;
+    r_busy = (r_last >= 0 ? 1 << r_last : 0) | (r_prev >= 0 ? 1 << r_prev : 0);
+}
+void gpu_fige_rendre(void) { r_busy = 0; }
+void gpu_fige(const GpuFige *f) { if (f) fz = *f; else fz.on = 0; }
+u32 gpu_frames(void) { return fz.on ? fz.frames : P ? P->frames : 0; }
+float gpu_hproj(void) { return fz.on ? fz.hproj : gte_hproj; }
+
+/* Affichage sans images enregistrées (sans interpolation, captures --shot) juste après une sauvegarde rapide rechargée :
+ * la copie agrandie est refaite depuis la mémoire vidéo d'origine (gpu_state), donc l'image affichée et la suivante (déjà
+ * en partie dessinée avant la sauvegarde) sortaient en graphismes d'origine. Pendant l'essai de main.c (etat_chauffe,
+ * gpu_garde_essai), au 2e changement d'image (la 1re image du jeu dessinée entièrement après le chargement, donc en HD),
+ * la partie affichée de l'image agrandie est copiée (hg_flip) ; au rechargement, l'affichage la montre (gpu_garde)
+ * jusqu'au même 2e changement d'image, où le jeu montre cette image-là : elle est tenue, jamais en avance sur la suite.
+ * (Prise à la fin de l'essai, elle avait souvent une image de plus : en course, l'essai ne s'arrête qu'à la sortie de la
+ * fonction lisible en cours, après un changement d'image de plus ; la suite revenait alors en arrière d'une image.)
+ * Comme gpu_rec_garde avec l'interpolation. Affichage seulement : rien du jeu n'est touché. */
+static u16 *hg_buf; static int hg_pret, hg_on, hg_essai, hg_x, hg_y, hg_w, hg_h, hg_S; static u32 hg_f0, hg_e0;
+static void hg_copie(void) {
+    if (!gpu_hvram) return;
+    sync_rendu(); gpu_flush();
+    if (hv_stale) return;                         /* mode fluide : l'image agrandie n'est pas dessinée (images enregistrées) */
+    int x, y, w, h, is24; gpu_display_rect(&x, &y, &w, &h, &is24);
+    if (w <= 0 || is24) return;
+    if (h > 576) h = 576;
+    int S = gpu_scale; size_t st = (size_t)1024 * S;
+    if (!hg_buf || hg_S != S) { free(hg_buf); hg_buf = malloc(st * 512 * S * 2); hg_S = hg_buf ? S : 0; if (!hg_buf) return; }
+    for (int j = 0; j < h * S; j++) { size_t r = (size_t)((y * S + j) % (512 * S)) * st; memcpy(hg_buf + r, gpu_hvram + r, st * 2); }
+    hg_x = x; hg_y = y; hg_w = w; hg_h = h; hg_pret = 1;
+}
+/* changement d'image affichée (GP1(05), après la mise à jour du coin) : pendant l'essai, le 2e est celui qu'on garde */
+static void hg_flip(void) { if (hg_essai && gpu_flips - hg_e0 == 2) { hg_essai = 0; hg_copie(); } }
+/* début (1) et fin (0) de l'essai d'une sauvegarde rapide */
+void gpu_garde_essai(int on) {
+    if (on) { hg_pret = 0; hg_essai = 1; hg_e0 = gpu_flips; } else hg_essai = 0;
+}
+/* 1 : montrer l'image gardée (*buf, coin *x, *y, même format que gpu_hvram) au lieu de l'image affichée de taille w x h */
+int gpu_garde(const u16 **buf, int *x, int *y, int w, int h) {
+    if (!hg_on) return 0;
+    if (gpu_flips - hg_f0 >= 2 || !gpu_hvram || hg_S != gpu_scale || w != hg_w || (h > 576 ? 576 : h) != hg_h) {
+        hg_on = 0; free(hg_buf); hg_buf = 0; hg_S = 0; return 0;
+    }
+    *buf = hg_buf; *x = hg_x; *y = hg_y; return 1;
+}
+
 /* sauvegarde rapide (etat.c) : mémoire vidéo d'origine et registres du GPU. Au chargement, la copie agrandie est refaite
  * à partir de la mémoire vidéo (comme un changement de résolution) et les images enregistrées pour l'interpolation sont
  * oubliées (affichage seulement : le jeu redessine tout à l'image suivante). */
 void gpu_state(StIo io, int load) {
+    sync_rendu();
     gpu_flush();
     io(vram_buf, sizeof vram_buf); io(&stat_, sizeof stat_);
     int *iv[] = { &tex_x, &tex_y, &tex_depth, &semi_mode, &dither, &draw_display, &tex_disable, &flip_x, &flip_y, &da_x1, &da_y1,
@@ -1779,5 +2122,12 @@ void gpu_state(StIo io, int load) {
     if (ncmd < 0 || ncmd > 16) ncmd = need = 0;
     tex_src = vram_buf;
     if (gpu_hvram) { int s = gpu_scale; gpu_scale = 0; gpu_set_scale(s); }
-    r_last = r_prev = -1; for (int i = 0; i < 3; i++) recs[i].n = 0;
+    hg_on = hg_pret && gpu_hvram && hg_S == gpu_scale; hg_pret = 0; hg_f0 = gpu_flips;   /* image gardée de l'essai (gpu_garde) */
+    rec_skip = 0;
+    if (gpu_rec_garde && rec_k2 >= 0 && rec_cnt <= 3 && recs[rec_k2].n) {   /* 2e image de l'essai, montrée telle quelle */
+        r_last = rec_k2; recs[r_last].shown = P->frames; r_prev = -1; rec_skip = 1;
+        r_busy = 0; for (int i = 0; i < 4; i++) if (i != r_last) { r_cur = i; break; }
+        recs[r_cur].n = 0; recs[r_cur].ok = 1;
+    } else { r_last = r_prev = -1; for (int i = 0; i < 4; i++) recs[i].n = 0; }
+    rec_cnt = 0; rec_k2 = -1;
 }

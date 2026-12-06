@@ -191,6 +191,16 @@ en fait de Jicchi / Nick / Kelly. Modes autorisés (0x80057420) : 2 Free Style, 
   `func_8007F134` (FREE) n'est appelé par personne. L'écran RESULTS du VS n'a ni noms ni têtes (« 1P / 2P » et scores).
 - Vérifié : émulateur (verrouillé / 100 % / `unlock` sans progression), Free Style, Big Air, Halfpipe, Board Park ; crew seul et avec tous les mods) ; JS = Python ;
   patcheur Batocera = build Python.
+- Costume Editor du site (6 décembre 2026, sans changement du paquet) : Jicchi, Nick et Kelly ont leur 3e rangée
+  d'icônes (portraits faits par l'op `face`), 2 tenues chacun (« rider » `jicchi` / `nick` / `kelly`, « slot »
+  `JICCHI0` / `JICCHI1`…). Leur modèle et leurs textures sont calculés comme ici (`CB2.crewModel` : le modèle CPU de
+  PLAYER0.DAT ramené à la page 9 comme `cpurider.model` ; textures : `crewTex` avec les paramètres des ops `crewtex`
+  du paquet, la 1re sans recoloriage), ou lus sur un disque du Remix qui a crew. La tenue peinte remplace le fichier
+  ajouté par crew (adresses lues dans l'exe : ENT, ENTO, `CB2Id.crewLoc`) après les mods ; sans crew, le site refuse
+  (`crewNeed`). Seulement en course : le modèle des menus (écrans BOARDER / WEAR, fait depuis ENDING.FBD) garde la
+  sienne. Portage : même chose dans `port/src/custom.c` (branche `main`). Test : `tools/dev/test_crewskin.js`
+  (modèle et textures = ceux du Remix, tenues écrites, `--disc` pour l'émulateur, `--dump` = `--perso-dump` du
+  portage). Vérifié dans l'émulateur : Jicchi tenue 1 et Nick tenue 2 peintes, en Free Style.
 
 ## Vue arrière (`rear`, v26)
 

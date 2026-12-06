@@ -94,25 +94,34 @@
 
   // ---------- 1. « Où est ton jeu ? » (asked once for both editors; in the installer the disc is already chosen)
   function gameQ(ed) {
-    const cards = [];
-    if (S.disc) cards.push({ svg: I.disc, title: t('eqUseDisc'), sub: S.file.name, rec: true, go: () => answered(ed, 'disc') });
+    const cards = [], many = several();
+    // several discs in the folder (or the drop), e.g. PAL and USA: the question becomes « which one? », one card each
+    // (the advised one: PAL first, see wizard.js regroup; it is already loaded for the preview)
+    if (many) for (const r of discList()) cards.push({ svg: I.disc, rec: r === Wz.usable()[0], title: discTitle(r), sub: r.item.main.name, go: async () => {
+      if (r !== S.info) { Wz.W.base = r; await App.useDisc(r); } answered(ed, St.G ? 'folder' : 'disc'); } });
+    else if (S.disc) cards.push({ svg: I.disc, title: t('eqUseDisc'), sub: S.file.name, rec: true, go: () => answered(ed, 'disc') });
+    if (St.saved && !St.G) cards.push({ cls: 'folder', svg: I.folder, title: t('eqReopen', St.saved.name), sub: t('eqReopenSub'), rec: !S.disc, go: async () => { wait = ed; if (!(await St.reopen())) wait = null; } });
     cards.push({ cls: 'folder', svg: I.folder, title: t('eqFolder'), sub: t('eqFolderSub'), go: () => { wait = ed; St.pickFolder(); } });
     cards.push({ svg: I.disc, title: t('eqDisc'), sub: t('eqDiscSub'), go: () => pickFiles(ed) });
     cards.push({ svg: I.none, title: t('eqNone'), sub: t(ed === 'c' ? 'eqNoneSubC' : 'eqNoneSubB'), go: () => answered(ed, 'none') });
     const st = mk('p', 'gstat'); st.setAttribute('aria-live', 'polite');
-    q(ed, { h: t('qGame'), p: t('qGameP'), kind: 'big', cards, foot: [st, mk('p', 'privacy', t('wPrivacy'))] });
+    q(ed, { h: t(many ? 'qWhichDisc' : 'qGame'), p: many ? t('qWhichDiscP', discList().length) : t('qGameP'), kind: 'big', cards, foot: [st, mk('p', 'privacy', t('wPrivacy'))] });
   }
+  const discList = () => (Wz.W.busy ? [] : Wz.usable().filter((r) => r.item && r.item.main));
+  const several = () => discList().length > 1;
+  const discTitle = (r) => t(r.region === 'us' ? 'wUS' : 'wPAL') + (/remix/.test(r.state) ? ' · Remix' : '');
   function pickFiles(ed) {
     const inp = mk('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.chd,.cue,.bin,.img,.iso,.mcd,.srm,.mcr,.mc,.json,.cb2skin,.png,.jpg,.jpeg,.webp,.gif,.ini';
-    inp.onchange = async () => { const fs = [...inp.files]; if (!fs.length) return; wait = ed; await St.take(fs); if (S.disc && wait === ed) answered(ed, 'disc'); };
+    inp.onchange = async () => { const fs = [...inp.files]; if (!fs.length) return; wait = ed; await St.take(fs); if (S.disc && wait === ed && !several()) answered(ed, 'disc'); else if (wait === ed) { wait = null; rerender(); } };
     inp.click();
   }
   function answered(ed, how) {
     wait = null; E.game = how;
     if (ed === 'c') cGo('rider'); else bGo('board');
   }
-  document.addEventListener('cb2:folder', () => { if (wait) answered(wait, 'folder'); else rerender(); });
-  document.addEventListener('cb2:discs', () => { if (wait && S.disc) answered(wait, 'disc'); else rerender(); });
+  // a folder or discs just chosen: straight on, unless there are several discs (then the question asks which one)
+  document.addEventListener('cb2:folder', () => { if (wait && !several()) answered(wait, 'folder'); else { wait = null; rerender(); } });
+  document.addEventListener('cb2:discs', () => { if (wait && S.disc && !several()) answered(wait, 'disc'); else { if (several()) wait = null; rerender(); } });
   document.addEventListener('cb2:folderlists', () => rerender());
 
   // ---------- Costume Editor
@@ -128,61 +137,151 @@
     if (!TC.has(k)) TC.set(k, App.thumb(r, s, over).catch(() => null));
     return TC.get(k);
   }
+  // each rider's colour (behind his icon) and his portrait of the BOARDER screen, read from the player's disc
+  // (MAIN_SEL.FBD, 8-bit, the places of crew.py's FACE_* tables: Yaggi Jin Cindy Irin Boss Gray Snowman; Jicchi Nick
+  // Kelly: the portraits that the mod crew cuts from the Competition movie, its 'face' op, already there on a Remix disc)
+  const RCOL = { yaggi: '#e5383b', jin: '#ff8a1a', cindy: '#d6409f', irin: '#2f7bff', boss: '#d4a24a', gray: '#5fa89a', snow: '#36cfe6',
+    jicchi: '#e6c229', nick: '#3a5bd9', kelly: '#9ad8f5' };   // their clothes in the portraits
+  const FACE = { x: [320, 352, 352, 320, 352, 320, 384], v: [80, 80, 160, 160, 0, 0, 176], cy: [0x1C8, 0x1C9, 0x1CB, 0x1CA, 0x1CD, 0x1CC, 0x1CE] };
+  let faceP = null, faceG = -1;
+  function faces() {   // promise of [picture URL or null] x 7, null without a disc
+    if (!S.disc) return null;
+    if (faceG !== S.discGen) {
+      faceG = S.discGen;
+      const dsc = S.disc, crewFaces = async (d) => {   // -> [MAIN_SEL.FBD with them, the op's places]
+        let op = (await App.modsPkg()).ops.crew.find((x) => x[0] === 'face'); if (S.crewLoc) return [d, op[3]];
+        // the USA disc: the same movie as SBCMOVA.STR, at 30 frames a second (the same cards at Jicchi 382, Nick 411, Kelly 393)
+        if (!dsc.files[op[2]] && dsc.files['/MOVIE/SBCMOVA.STR']) op = [op[0], op[1], '/MOVIE/SBCMOVA.STR', { ...op[3], cards: op[3].cards.map((c, k) => [[382, 411, 393][k], ...c.slice(1)]) }];
+        const c = d.slice(), m = dsc.files[op[2]]; await dsc.faceOp(c, (k) => dsc.user(m.lba + k), Math.floor(m.size / 2048), op); return [c, op[3]];
+      };
+      faceP = dsc.readFile('/TITLE/MAIN_SEL.FBD').then(async (d0) => {
+        const cr = await crewFaces(d0).catch(() => null);
+        return RIDERS.map((r, i) => {
+          const k = r.crew; if (k != null && !cr) return null;
+          const d = k != null ? cr[0] : d0, vo = (x, y) => 20 + (y * 704 + x - 320) * 2, rd = (o) => d[o] | (d[o + 1] << 8);
+          const [fx, y0, c0, nc] = k != null ? [cr[1].face[0] + 32 * k, cr[1].face[1], vo(cr[1].clut[0], cr[1].clut[1] + k), cr[1].n] : [FACE.x[i], 256 + FACE.v[i] + 4, vo(0x300, FACE.cy[i]), 256];
+          if (vo(fx + 32, y0 + 64) > d.length || c0 + 2 * nc > d.length) return null;
+          const cv = mk('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), im = cx.createImageData(64, 64); let n = 0;
+          for (let y = 0; y < 64; y++) { const row = vo(fx, y0 + y);
+            for (let x = 0; x < 64; x++) { const ci = d[row + x], v = ci < nc ? rd(c0 + 2 * ci) : 0, o = (y * 64 + x) * 4; if (!v) continue; n++;
+              im.data[o] = (v & 31) << 3; im.data[o + 1] = ((v >> 5) & 31) << 3; im.data[o + 2] = ((v >> 10) & 31) << 3; im.data[o + 3] = 255; } }
+          if (n < 64 * 64 * 0.15) return null;   // not a portrait (another disc): the letter stays
+          cx.putImageData(im, 0, 0); return cv.toDataURL();
+        });
+      }).catch(() => null);
+    }
+    return faceP;
+  }
   function syncC() {   // the answers from the outfit being edited (a skin opened, an example applied)
     if (!S.cur) return; const s = S.cur.s; C.r = S.cur.r;
     if (isCombo(s)) { C.top = { j: s.lab[1] }; C.bot = s.lab[2]; } else { C.top = { s }; C.bot = 1; }
   }
-  async function cGo(step) {
-    if (step === 'start' || step === 'paint' || step === 'done' || step === 'pick' || step === 'copy') {   // an outfit is needed
-      if (!C.r || !C.top) step = C.r ? 'top' : 'rider';
-      else { const s = slotOf(); if (!S.cur || S.cur.s !== s) await App.selectSlot(C.r, s); }
+  async function cGo(step) {   // the rider, the top and the bottom are chosen in the workshop's lists: no question for them
+    if (['rider', 'top', 'bot', 'start'].includes(step)) step = 'paint';
+    if (step !== 'game') {
+      if (!C.r) C.r = RIDERS[0];
+      if (!C.top) { C.top = tops(C.r)[0]; C.bot = 1; }
+      const s = slotOf(); if (!S.cur || S.cur.s !== s) await App.selectSlot(C.r, s);
     }
     C.step = step; cRender();
   }
   function cCrumbs() {
     const L = [];
     if (Wz.W.mode !== 'wizard') L.push(['game', t('crGame'), gameVal()]);
-    if (C.step !== 'game') L.push(['rider', t('crRider'), C.r ? C.r.name : '…']);
-    if (C.r && C.top && C.step !== 'rider') L.push(['top', tops(C.r).some((x) => x.j) ? t('crTop') : t('crOutfit'), topLab(C.top)]);
-    else if (C.step === 'top') L.push(['top', t('crTop'), '…']);
-    if (C.top && C.top.j && !['rider', 'top'].includes(C.step)) L.push(['bot', t('crBot'), C.step === 'bot' ? '…' : t('pantsN', C.bot)]);
-    if (['start', 'pick', 'copy', 'paint', 'done'].includes(C.step)) L.push(['start', t('crStart'), '']);
-    if (['paint', 'done'].includes(C.step)) L.push(['paint', t('crPaint'), '']);
+    if (C.step !== 'game') L.push(['paint', t('crOutfit'), !C.r ? '…' : C.r.name + (C.top ? ' · ' + topLab(C.top) + (C.top.j ? ' · ' + t('pantsN', C.bot) : '') : '')]);
+    if (C.step === 'pick') L.push(['pick', t('stExample'), '']);
+    if (C.step === 'copy') L.push(['copy', t('stCopy'), '']);
     if (C.step === 'done') L.push(['done', t('crDone'), '']);
-    const cur = C.step === 'pick' || C.step === 'copy' ? 'start' : C.step;
-    crumbs('c', L, cur);
+    crumbs('c', L, C.step);
   }
   function cRender() {
     if (!E.game && Wz.W.mode === 'wizard') E.game = 'disc';
-    if (C.step === 'game' && E.game) C.step = 'rider';
-    if (['start', 'pick', 'copy', 'paint', 'done'].includes(C.step) && (!C.r || !C.top || !S.cur || S.cur.s !== slotOf())) { if (C.r && C.top && !cRender.busy) { cRender.busy = true; cGo(C.step).finally(() => (cRender.busy = false)); } else if (!C.r || !C.top) { C.step = C.r ? 'top' : 'rider'; cRender(); } return; }
+    if (C.step === 'game' && E.game) C.step = 'paint';
+    if (C.step !== 'game' && (!C.r || !C.top || !S.cur || S.cur.s !== slotOf())) { if (!cRender.busy) { cRender.busy = true; cGo(C.step).finally(() => (cRender.busy = false)); } return; }
     cCrumbs();
-    if (C.step === 'paint') { park(); ED.c.box.hidden = true; ED.c.ws.hidden = false; $('#title').textContent = S.cur ? S.cur.r.name + ' — ' + App.slotLabel(S.cur.s) : ''; return; }
-    ({ game: () => gameQ('c'), rider: cRider, top: cTop, bot: cBot, start: cStart, pick: cPick, copy: cCopy, done: cDone })[C.step]();
+    if (C.step === 'paint') { park(); ED.c.box.hidden = true; ED.c.ws.hidden = false; $('#title').textContent = S.cur ? S.cur.r.name + ' — ' + App.slotLabel(S.cur.s) : ''; fillPick(); return; }
+    ({ game: () => gameQ('c'), pick: cPick, copy: cCopy, done: cDone })[C.step]();
   }
-  function cRider() {
-    q('c', { h: t('qRider'), p: S.disc ? t('qRiderP') : t('qRiderPNo'), kind: 'tall', cards: RIDERS.map((r) => ({
-      img: pic(r, r.slots[0]), svg: riderSvg(r), title: r.name, sub: t(r.slots.some(isCombo) ? 'nOutfits' : 'nColours', r.slots.length), on: C.r === r, dot: r.slots.some(painted),
-      go: () => { if (C.r !== r) { C.r = r; C.top = null; C.bot = 1; } cGo('top'); } })) });
+  // ---------- the lists left of the rider: Rider, Haut (or Tenue), Bas, and « Partir de… »; a click zooms on the part
+  const PK = (() => {
+    const col = mk('div', 'col pcol'); col.id = 'cpick';
+    // Haut / Bas: lists of buttons, each with a little picture of the outfit (top or bottom of its 3D picture)
+    const blk = (id) => { const d = mk('div', 'pblk'), h = mk('div', 'plab'), s = mk('div', 'blist clist'); s.id = id; s.setAttribute('role', 'listbox'); h.id = id + 'L'; s.setAttribute('aria-labelledby', h.id); d.append(h, s); col.append(d); return { d, h, s }; };
+    const R = blk('pkR'), T = blk('pkT'), Bo = blk('pkB'), acts = mk('div', 'pacts'); col.append(acts);
+    R.s.remove(); R.icons = mk('div', 'ricons'); R.d.append(R.icons);
+    $('#work').prepend(col);
+    return { R, T, B: Bo, acts };
+  })();
+  // the rider's stats, as on the game's BOARDER screen: MAIN_SEL.BIN's table (7 riders x 6 s16, copied at run time to
+  // D_8007B328; 84 bytes at a place of each version, checked by their CRC); Jicchi, Nick, Kelly: the Remix's own
+  // (remix/crew.py STAT_BARS, shown by the mod crew)
+  const RST_AT = [128024, 127928], RST_CRC = 0x55d73f59, RST_LAB = ['JUMP', 'TECHNIQUE', 'POWER', 'BALANCE', 'QUICKNESS', 'MAXSPEED'];
+  const RST_CREW = [[3, 4, 4, 6, 6, 8], [2, 4, 6, 4, 8, 6], [6, 8, 6, 6, 4, 4]], RST_BAR = [['#80feff', '#0000fe'], ['#c0fec0', '#00fe00'], ['#ff8080', '#fe0000']];
+  let rstP = null, rstG = -1;
+  const rstTable = () => { if (!S.disc) return Promise.resolve(null);
+    if (rstG !== S.discGen) { rstG = S.discGen; rstP = S.disc.readFile('/MAIN_SEL.BIN').then((m) => { for (const o of RST_AT) { const t6 = m.subarray(o, o + 84);
+      if (t6.length === 84 && S.disc.crc32(t6) === RST_CRC) { const v = new DataView(t6.buffer, t6.byteOffset, 84); return (r, n) => v.getInt16(r * 12 + n * 2, true); } } return null; }).catch(() => null); }
+    return rstP; };
+  const RS = mk('div', 'rstats'); $('#view').append(RS);
+  async function riderStats(r) {
+    RS.innerHTML = ''; RS.hidden = true; if (!r) return;
+    const k = RIDERS.indexOf(r), f = r.crew != null ? (rr, n) => RST_CREW[r.crew][n] : await rstTable(); if (C.r !== r || !f) return;
+    RST_LAB.forEach((lab, n) => { const v = Math.max(0, Math.min(10, f(k, n))), row = mk('div', 'bsr'), bar = mk('div', 'bsb');
+      bar.style.setProperty('--a', RST_BAR[n % 3][0]); bar.style.setProperty('--b', RST_BAR[n % 3][1]);
+      for (let i = 0; i < 10; i++) bar.append(mk('i', i < v ? 'f' : null)); row.append(mk('span', null, lab), bar); RS.append(row); });
+    RS.hidden = false;
   }
-  function cTop() {
-    const r = C.r, combo = r.slots.some(isCombo);
-    q('c', { h: t(combo ? 'qTop' : 'qColour', r.name), p: t(combo ? 'qTopP' : 'qColourP'), kind: 'tall', cards: tops(r).map((tp) => {
-      const s = slotOf(r, tp, C.bot), on = C.top && (tp.j ? C.top.j === tp.j : C.top.s === tp.s);
-      return { img: pic(r, s), svg: riderSvg(r), title: topLab(tp), sub: tp.s && tp.s.lab[0] === 'hidden' ? t('hiddenSub') : '', on,
-        dot: tp.j ? r.slots.some((x) => isCombo(x) && x.lab[1] === tp.j && painted(x)) : painted(tp.s), go: () => { C.top = tp; cGo(tp.j ? 'bot' : 'start'); } }; }) });
-  }
-  function cBot() {
-    const r = C.r;
-    q('c', { h: t('qBot', topLab(C.top)), p: t('qBotP'), kind: 'tall', cards: [1, 2, 3].map((p) => {
-      const s = slotOf(r, C.top, p); return { img: pic(r, s), svg: riderSvg(r), title: t('pantsN', p), on: C.bot === p, dot: painted(s), go: () => { C.bot = p; cGo('start'); } }; }) });
+  const sameTop = (a, b) => !!(a && b && (a.j ? a.j === b.j : a.s === b.s));
+  const topDot = (r, tp) => (tp.j ? r.slots.some((x) => isCombo(x) && x.lab[1] === tp.j && painted(x)) : painted(tp.s));
+  const narrow = matchMedia('(max-width:900px)');
+  async function pickGo(focus) { S.setFocus(focus); await App.selectSlot(C.r, slotOf()); fillPick(); cCrumbs(); }
+  const pickRider = (r) => { if (r === C.r) return; C.r = r; C.top = tops(r)[0]; C.bot = 1; pickGo('all'); };
+  // a row: the picture (jacket: top half of the outfit with pants 1; pants: bottom half with the chosen jacket), the name
+  const row = (list, txt, on, s, part, go) => {
+    const b = mk('button', 'brow crow' + (on ? ' on' : '')); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', !!on); b.title = txt;
+    const ic = mk('span', 'cth ' + part); b.append(ic, mk('span', 'bnm', txt)); b.onclick = go; list.append(b);
+    const p = s && pic(C.r, s); if (p) p.then((u) => u && crop(u, part)).then((c) => c && ic.append(c));
+  };
+  // the part of the outfit's picture: the rider's box (opaque pixels), then its middle (jacket), its bottom (pants) or all
+  const crop = (u, part) => new Promise((ok) => { const im = new Image(); im.onload = () => {
+    const w = im.width, h = im.height, c0 = mk('canvas'); c0.width = w; c0.height = h; const x0 = c0.getContext('2d'); x0.drawImage(im, 0, 0);
+    const a = x0.getImageData(0, 0, w, h).data; let l = w, r = -1, tp = h, bt = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (a[(y * w + x) * 4 + 3] > 40) { if (x < l) l = x; if (x > r) r = x; if (y < tp) tp = y; if (y > bt) bt = y; }
+    if (r < 0) return ok(null);
+    const H = bt - tp + 1, [f0, f1] = part === 'up' ? [0.16, 0.52] : part === 'down' ? [0.5, 1] : [0, 1], y0 = tp + H * f0, sz = Math.max(H * (f1 - f0), (r - l + 1) * (part === 'all' ? 1 : 0.6));
+    const cx = (l + r) / 2, c = mk('canvas'); c.width = c.height = 60; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+    x.drawImage(im, cx - sz / 2, part === 'all' ? tp + H / 2 - sz / 2 : y0 + (H * (f1 - f0) - sz) / 2, sz, sz, 0, 0, 60, 60); ok(c); };
+    im.onerror = () => ok(null); im.src = u; });
+  function fillPick() {
+    const r = C.r; if (!r) return; riderStats(r);
+    PK.R.h.textContent = t('crRider') + ' · ' + r.name; PK.R.icons.innerHTML = '';
+    RIDERS.forEach((x) => { const b = mk('button', 'ricon' + (x === r ? ' on' : '')); b.type = 'button'; b.title = x.name; b.setAttribute('aria-label', x.name); b.setAttribute('aria-pressed', x === r);
+      b.style.setProperty('--rc', RCOL[x.id] || '#8fd3ff'); b.append(mk('span', 'rlet', x.name[0]));
+      const F = faces(), k = RIDERS.indexOf(x); if (F) F.then((L) => { const src = L && L[k]; if (!src) return; const im = new Image(); im.alt = ''; im.src = src; b.querySelector('.rlet').replaceWith(im); });
+      if (x.slots.some(painted)) b.append(mk('span', 'qdot')); b.onclick = () => pickRider(x); PK.R.icons.append(b); });
+    const combo = r.slots.some(isCombo);
+    PK.T.h.textContent = t(combo ? 'crTop' : 'crOutfit'); PK.T.s.innerHTML = '';
+    tops(r).forEach((tp) => row(PK.T.s, topLab(tp) + (topDot(r, tp) ? '  •' : ''), sameTop(tp, C.top), slotOf(r, tp, tp.j ? (sameTop(tp, C.top) ? C.bot : 1) : 1), tp.j ? 'up' : 'all',
+      () => { C.top = tp; pickGo(tp.j ? 'top' : 'all'); }));
+    PK.B.d.hidden = !(C.top && C.top.j); PK.B.h.textContent = t('crBot'); PK.B.s.innerHTML = '';
+    if (C.top && C.top.j) [1, 2, 3].forEach((p) => row(PK.B.s, t('pantsN', p) + (painted(slotOf(r, C.top, p)) ? '  •' : ''), p === C.bot, slotOf(r, C.top, p), 'down', () => { C.bot = p; pickGo('bot'); }));
+    const all = examples(), ex = all.filter((x) => !needsDisc(x)); probe(all, () => C.step === 'paint' && fillPick());
+    const A = PK.acts; A.innerHTML = ''; A.append(mk('h4', null, t('pickFrom')));
+    const btn = (txt, tip, f, off) => { const b = mk('button', null, txt); b.type = 'button'; b.title = tip; b.disabled = !!off; b.onclick = f; A.append(b); };
+    const mine = ex.filter((x) => x.rider === r.id).length;
+    btn('★ ' + t('stExample'), mine ? t('stExampleSub', mine, r.name) : ex.length ? t('stExampleNone', r.name, ex.length) : t('stExampleDisc', all.filter((x) => x.rider === r.id).length, r.name), () => { C.all = null; cGo('pick'); }, !ex.length);
+    if (S.cur && copyable(r).length) btn('⧉ ' + t('stCopy'), t('stCopySub', r.name), () => cGo('copy'));
+    btn('◻ ' + t('stBlank'), t('stBlankSub'), () => App.blankSlot());
+    if (r.crew != null) A.append(mk('p', 'mut crewnote', t('crewNote')));   // Jicchi, Nick, Kelly: only with the mod crew
   }
   // the community gallery (galerie.js: galerie/index.json, creations checked by the owner), read once
   const COMM = { tenue: [], planche: [] };
   if (window.Galerie) for (const ty of ['tenue', 'planche']) Galerie.chargerIndex('galerie/', { type: ty }).then((l) => { COMM[ty] = l; if (l.length) rerender(); }).catch(() => {});
   const examples = () => {   // the site's examples, the folder's outfits (customcostumes/), the community's
     const L = (S.skinIdx || []).map((k) => ({ src: 'site', rider: k.rider, slot: k.slot, name: (I18N.lang === 'en' && k.name_en) || k.name, author: k.author, json: () => fetchJson('skins/' + k.file), key: 'site:' + k.file }));
-    if (St.G) St.G.costumes.forEach((c) => L.push({ src: 'mine', rider: c.j.rider, slot: c.slot, name: c.name, file: c.file, json: async () => c.j, key: 'mine:' + c.file }));
+    // a copy of one of the site's examples in the folder (the PC kit puts them there) is shown once, as the example
+    const isEx = (c) => (S.skinIdx || []).some((k) => k.file === c.file && k.name === c.j.name && k.slot === c.slot);
+    if (St.G) St.G.costumes.filter((c) => !isEx(c)).forEach((c) => L.push({ src: 'mine', rider: c.j.rider, slot: c.slot, name: c.name, file: c.file, json: async () => c.j, key: 'mine:' + c.file }));
     COMM.tenue.forEach((c) => L.push({ src: 'comm', rider: c.rider, slot: c.slot, name: c.name, author: c.author, comm: c, key: 'comm:' + c.dir }));
     return L.filter((x) => RIDERS.some((r) => r.id === x.rider && r.slots.some((s) => s.id === x.slot)));
   };
@@ -191,17 +290,6 @@
   const probe = (list, again) => { const todo = list.filter((x) => !x.comm && !RC.has(x.key)); if (S.disc || !todo.length) return;
     Promise.all(todo.map((x) => x.json().then((j) => RC.set(x.key, !!j.recipe)).catch(() => RC.set(x.key, false)))).then(again); };
   const JS = new Map(); const fetchJson = (u) => { if (!JS.has(u)) JS.set(u, fetch(u).then((r) => r.json())); return JS.get(u); };
-  function cStart() {
-    const r = C.r, s = S.cur.s, all = examples(), ex = all.filter((x) => !needsDisc(x)), mine = ex.filter((x) => x.rider === r.id).length;
-    probe(all, () => C.step === 'start' && cRender());
-    const cards = [
-      { img: pic(r, s), svg: riderSvg(r), rec: true, title: S.cur.dirty ? t('stKeep') : t('stThis'), sub: S.cur.dirty ? t('stKeepSub') : t('stThisSub'), go: () => cGo('paint') },
-      { svg: I.star, title: t('stExample'), sub: mine ? t('stExampleSub', mine, r.name) : ex.length ? t('stExampleNone', r.name, ex.length) : t('stExampleDisc', all.filter((x) => x.rider === r.id).length, r.name), disabled: !ex.length, go: () => { C.all = null; cGo('pick'); } },
-    ];
-    if (copyable(r).length) cards.push({ svg: I.copy, title: t('stCopy'), sub: t('stCopySub', r.name), go: () => cGo('copy') });
-    cards.push({ svg: I.blank, title: t('stBlank'), sub: t('stBlankSub'), go: () => { App.blankSlot(); cGo('paint'); } });
-    q('c', { h: t('qStart'), p: t('qStartP', r.name, App.slotLabel(s)), kind: 'big', cards });
-  }
   function cPick() {
     const r = C.r, all = examples(), shown = C.all ?? !all.some((x) => x.rider === r.id && !needsDisc(x));   // the others' when this rider has none usable
     const list = (shown ? all : all.filter((x) => x.rider === r.id)).sort((a, b) => needsDisc(a) - needsDisc(b));
@@ -219,7 +307,7 @@
     const others = all.length - all.filter((x) => x.rider === r.id).length;
     const foot = [note(t('pickNote'))];
     if (others) foot.push(link(shown ? t('pickOnly', r.name) : t('pickAll', others), () => { C.all = !shown; cPick(); }));
-    foot.push(link('◀ ' + t('goBack'), () => cGo('start')));
+    foot.push(link('◀ ' + t('goBack'), () => cGo('paint')));
     q('c', { h: shown ? t('qPickAll') : t('qPick', r.name), p: S.disc ? '' : t('pickNoDisc'), kind: 'tall', cards, foot });
   }
   const copyable = (r) => r.slots.filter((s) => s !== S.cur.s && (S.disc || painted(s)));   // without the disc, they are all the same mannequin
@@ -227,7 +315,7 @@
     const r = C.r, cur = S.cur.s;
     q('c', { h: t('qCopy', App.slotLabel(cur)), p: t('qCopyP'), kind: 'tall', cards: copyable(r).map((s) => ({
       img: pic(r, s), svg: riderSvg(r), title: App.slotLabel(s).split(' · ')[0], sub: App.slotLabel(s).split(' · ')[1] || '', dot: painted(s), go: async () => { await App.copyFrom(r, s); C.step = 'paint'; cRender(); } })),
-      foot: [link('◀ ' + t('goBack'), () => cGo('start'))] });
+      foot: [link('◀ ' + t('goBack'), () => cGo('paint'))] });
   }
   function cDone() {
     const r = C.r, s = S.cur.s, G = St.G, inst = Wz.W.mode === 'wizard', psxWiz = inst && Wz.W.target === 'psx', any = Object.values(S.slots).some((x) => x.dirty);
@@ -240,7 +328,7 @@
     if (window.Galerie) cards.push({ svg: I.share, tag: t('tagComm'), title: t('doShare'), sub: t('doShareSub'), disabled: !S.cur.dirty, go: shareC });
     const w = $('#skinWhere'); w.hidden = !C.saved;
     q('c', { h: t('qDone'), p: S.cur.dirty ? t('qDoneP', r.name, App.slotLabel(s)) : t('qDoneNone'), kind: 'big', cards,
-      foot: [w, link('◀ ' + t('backPaint'), () => cGo('paint')), link(t('another'), () => { C.top = null; cGo('rider'); })] });
+      foot: [w, link('◀ ' + t('backPaint'), () => cGo('paint')), link(t('another'), () => cGo('paint'))] });
   }
   $('#cDone').onclick = () => cGo('done');
   // « Partager ma création » (galerie.js): a file (only the painted pixels) is downloaded, the GitHub form opens
@@ -274,42 +362,115 @@
     return c;
   };
   const cardBoard = () => { const c = BD.card; if (!c) return null; const f = Board.readFile(c, Board.NAMES.eu) || Board.readFile(c, Board.NAMES.us); if (!f) return null; try { return { ...Board.decode(f), name: BD.cardName, file: null }; } catch (e) { return null; } };
-  async function bGo(step) { if ((step === 'start' && !B.pick) || ((step === 'paint' || step === 'done') && !B.pick)) step = 'board'; B.step = step; bRender(); }
+  async function bGo(step) { if (step === 'board' || step === 'start') step = 'paint'; B.step = step; bRender(); }
   function bRender() {
     if (!E.game && Wz.W.mode === 'wizard') E.game = 'disc';
-    if (B.step === 'game' && E.game) B.step = 'board';
+    if (B.step === 'game' && E.game) B.step = 'paint';
     const L = [];
     if (Wz.W.mode !== 'wizard') L.push(['game', t('crGame'), gameVal()]);
-    if (B.step !== 'game') L.push(['board', t('crBoard'), B.pick ? B.pick.name : '…']);
-    if (B.pick && B.pick.mine && ['start', 'paint', 'done'].includes(B.step)) L.push(['start', t('crStart'), B.pick.copy === false ? t('bEditShort') : t('bCopyShort')]);
-    if (['paint', 'done'].includes(B.step)) L.push(['paint', t('crPaint'), '']);
+    if (B.step !== 'game') L.push(['paint', t('crBoard'), B.pick ? B.pick.name : t('bNewShort')]);
     if (B.step === 'done') L.push(['done', t('crDone'), '']);
     crumbs('b', L, B.step);
-    if (B.step === 'paint') { park(); ED.b.box.hidden = true; ED.b.ws.hidden = false; requestAnimationFrame(BD.fitFaces); return; }
-    ({ game: () => gameQ('b'), board: bBoard, start: bStart, done: bDone })[B.step]();
+    if (B.step === 'paint') { park(); ED.b.box.hidden = true; ED.b.ws.hidden = false; fillBoards(); requestAnimationFrame(BD.fitFaces); return; }
+    ({ game: () => gameQ('b'), done: bDone })[B.step]();
   }
+  // ---------- the lists left of the board (a little picture of each board next to its name): the game's boards, one
+  // style at a time, then YOURS apart (your files, the card, the Remix's examples, the community's). Above the two
+  // faces, the showcase of the game's BOARD screen: the board upright and leaning, turning on its length (top, then
+  // bottom), with its stats.
+  const STC = ['#6888a8', '#70a888', '#988088', '#a8905a'];   // + the riders' tab   // the style banners of the game's BOARD screen (FREESTYLE ALL-AROUND ALPINE)
+  const BK = (() => {
+    const col = mk('div', 'col pcol bpcol'); col.id = 'bpick';
+    const blk = (k) => { const d = mk('div', 'pblk'), h = mk('div', 'plab'), l = mk('div', 'blist'); l.setAttribute('role', 'listbox'); h.dataset.k = k; d.append(h, l); col.append(d); return { d, h, l }; };
+    const G = blk('bListGame'), M = blk('bListMine'); M.d.classList.add('mine');
+    G.seg = mk('span', 'seg bseg'); G.h.after(G.seg);   // the 3 styles, one at a time (like the game's BOARD screen)
+    [...Board.STYLES, 'Riders'].forEach((n, i) => { const b = mk('button', null, n); b.type = 'button'; b.dataset.s = i; b.style.setProperty('--sc', STC[i]); b.onclick = () => { B.gs = i; fillBoards(); }; G.seg.append(b); });   // 4th: the boards of Jicchi, Nick, Kelly
+    const acts = mk('div', 'pacts'); col.append(acts);
+    $('#bwork').prepend(col);
+    const show = mk('div', 'bshow'), pc = mk('canvas'), info = mk('div', 'bstats'); pc.width = 190; pc.height = 190; show.append(pc, info); $('#faces').prepend(show);
+    return { pc, info, G, M, acts };
+  })();
+  // the stats of the game (MAXSPEED, RESPONSE, STABILITY for each style and type, SPECIAL = type 4), read from
+  // MAIN_SEL.BIN of the player's disc: 72 bytes at a place of each version, checked by their CRC
+  const STAT_AT = [128852, 128752], STAT_CRC = 0x18592bf9;
+  let statP = null, statG = -1;
+  function stats() {
+    if (!S.disc) return null;
+    if (statG !== S.discGen) { statG = S.discGen; statP = S.disc.readFile('/MAIN_SEL.BIN').then((m) => {
+      for (const o of STAT_AT) { const t6 = m.subarray(o, o + 72); if (t6.length === 72 && S.disc.crc32(t6) === STAT_CRC) { const v = new DataView(t6.buffer, t6.byteOffset, 72); return (s, ty, n) => v.getInt16(s * 24 + ty * 6 + n * 2, true); } }
+      return null; }).catch(() => null); }
+    return statP;
+  }
+  const BAR = [['#80feff', '#0000fe'], ['#c0fec0', '#00fe00'], ['#ff8080', '#fe0000']];   // bar gradients, as on that screen
+  async function showStats() {
+    const I = BK.info, st = +($('#bStyle') || {}).value || 0, pk = B.pick && /^g\d+$/.test(B.pick.k || '') && BD.origs[+B.pick.k.slice(1)];
+    const ty = pk && pk.special ? 3 : +($('#bType') || {}).value || 0;
+    I.innerHTML = ''; const ban = mk('div', 'bban', Board.STYLES[st].toUpperCase()); ban.style.setProperty('--sc', STC[st]); I.append(ban, mk('div', 'btyp', ty === 3 ? '★ SPECIAL' : 'TYPE-' + (ty + 1)));
+    const f = await stats(); if (+($('#bStyle') || {}).value !== st && $('#bStyle')) return;
+    if (!f) { I.append(mk('p', 'mut small', t(S.disc ? 'bStatsNo' : 'bStatsDisc'))); return; }
+    ['MAXSPEED', 'RESPONSE', 'STABILITY'].forEach((lab, n) => { const v = Math.max(0, Math.min(10, f(st, ty, n))), row = mk('div', 'bsr'), bar = mk('div', 'bsb');
+      bar.style.setProperty('--a', BAR[n][0]); bar.style.setProperty('--b', BAR[n][1]); bar.style.setProperty('--v', v);
+      for (let k = 0; k < 10; k++) bar.append(mk('i', k < v ? 'f' : null)); row.append(mk('span', null, lab), bar); I.append(row); });
+  }
+  for (const id of ['bStyle', 'bType']) { const e = $('#' + id); if (e) e.addEventListener('change', showStats); }
+  // the board turning: one face at a time, its width following the cosine of the angle (a turn on its length)
+  let BF = null, bLast = -1;
+  const faceC = (rgba, k) => { const c = mk('canvas'); c.width = Board.W; c.height = Board.H / 2; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.slice(k * Board.W * Board.H * 2, (k + 1) * Board.W * Board.H * 2)), Board.W, Board.H / 2), 0, 0); return c; };
+  (function spin(now) {
+    const pc = BK.pc;
+    if (pc.offsetParent) {
+      if (BD.ver !== bLast) { bLast = BD.ver; BF = [faceC(BD.rgba, 0), faceC(BD.rgba, 1)]; }
+      const x = pc.getContext('2d'), Wc = pc.width, Hc = pc.height, L = 168, Wd = 46, a = (now || 0) / 1000 * Math.PI * 2 / 4.5, s = Math.cos(a), w = Math.max(1.5, Wd * Math.abs(s));
+      x.clearRect(0, 0, Wc, Hc); x.save(); x.translate(Wc / 2, Hc / 2); x.rotate(-0.36); x.rotate(Math.PI / 2);   // upright, leaning left, nose up
+      x.fillStyle = 'rgba(0,0,0,.35)'; x.beginPath(); x.roundRect(-L / 2 + 3, -w / 2 + 4, L, w, w / 2); x.fill();     // its shadow
+      x.beginPath(); x.roundRect(-L / 2, -w / 2, L, w, w / 2); x.save(); x.clip(); x.imageSmoothingEnabled = false;
+      x.drawImage(BF[s >= 0 ? 0 : 1], -L / 2, -w / 2, L, w);
+      x.fillStyle = `rgba(0,0,0,${(1 - Math.abs(s)) * 0.45})`; x.fillRect(-L / 2, -w / 2, L, w); x.restore();
+      x.strokeStyle = 'rgba(0,0,0,.5)'; x.lineWidth = 1.5; x.stroke(); x.restore();
+      x.font = '700 10px ' + getComputedStyle(document.body).fontFamily; x.fillStyle = 'rgba(232,244,255,.75)'; x.textAlign = 'center';
+      x.fillText(t(s >= 0 ? 'top' : 'bottom'), Wc / 2, Hc - 4);
+    }
+    requestAnimationFrame(spin);
+  })();
   const paint = (pick) => { B.pick = pick; B.step = 'paint'; bRender(); };
-  function bBoard() {
-    const cards = [{ svg: I.plus, title: t('bNew'), sub: t('bNewSub'), go: () => { BD.blank(); paint({ name: t('bNewShort') }); } }];
-    const own = (x, tag) => ({ canvas: B2C(x.rgba), wide: true, title: x.name || t('bNameDef'), sub: Board.STYLES[x.style || 0] + ' · Type-' + ((x.type || 0) + 1), tag,
-      go: () => { B.pick = { name: x.name || t('bNameDef'), mine: true, b: x }; if (x.file) bGo('start'); else { BD.load(x, true); B.pick.copy = true; paint(B.pick); } } });
-    if (St.G) St.G.boards.forEach((x) => cards.push(own(x, t('tagMine'))));
-    const cb = cardBoard(); if (cb) cards.push(own(cb, t('tagCard')));
-    BD.EX.forEach((k) => { const name = t('ex' + k[0].toUpperCase() + k.slice(1)), rgba = BD.exRGBA(k);
-      cards.push({ canvas: B2C(rgba), wide: true, title: name, sub: t('bExSub'), tag: t('tagExample'), go: () => { BD.load({ rgba, style: 0, type: 0, name }); paint({ name }); } }); });
-    COMM.planche.forEach((c) => cards.push({ img: c.vignette, wide: true, title: c.name, sub: t('byA', c.author), tag: t('tagComm'), go: async () => {
-      const { rgba } = await Galerie.chargerCalque(c), k = /^original:(\d+)$/.exec(c.base || ''), o = k && BD.origs[+k[1]];
-      BD.load({ rgba: Galerie.recomposer(o ? o.rgba : Galerie.fondNeutre('planche'), rgba), style: c.style || 0, type: c.boardType || 0, name: c.name, origIdx: o ? +k[1] : null }); paint({ name: c.name }); } }));
-    BD.origs.forEach((o, idx) => { const name = o.special ? 'SPECIAL ' + Board.STYLES[o.style] : Board.STYLES[o.style] + ' ' + (o.n + 1);
-      cards.push({ canvas: B2C(o.rgba), wide: true, title: name, sub: t('bGameSub'), tag: t('tagGame'), go: () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name }); } }); });
-    q('b', { h: t('qBoard'), p: t('qBoardP'), kind: 'wide', cards, foot: [S.disc ? null : note(t('bNoDiscNote'))] });
+  const thumb = (rgba) => { const c = faceC(rgba, 0), o = mk('canvas'); o.width = 64; o.height = 16; const x = o.getContext('2d'); x.imageSmoothingEnabled = false;
+    x.beginPath(); x.roundRect(0, 0, 64, 16, 8); x.clip(); x.drawImage(c, 0, 0, 64, 16); o.className = 'bth'; return o; };
+  function fillBoards() {
+    const G = BK.G, M = BK.M; G.h.textContent = t('bListGame'); M.h.textContent = t('bListMine');
+    const add = (list, name, pic, go, on) => { const b = mk('button', 'brow' + (on ? ' on' : '')); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', !!on); b.title = name;
+      if (pic instanceof HTMLElement) b.append(pic); else { const e = mk('span', 'bth'); b.append(e); if (pic) { const im = new Image(); im.alt = ''; im.className = 'bth'; im.src = pic; e.replaceWith(im); } }
+      b.append(mk('span', 'bnm', name)); b.onclick = () => { for (const l of [BK.G.l, BK.M.l]) l.querySelectorAll('.brow.on').forEach((r) => { r.classList.remove('on'); r.setAttribute('aria-selected', false); }); b.classList.add('on'); b.setAttribute('aria-selected', true); Promise.resolve(go()).catch((e) => App.say(e.message)); };
+      list.append(b); };
+    const grp = (list, k) => list.append(mk('div', 'bgh', t(k)));
+    G.l.innerHTML = '';
+    if (B.gs == null) B.gs = B.pick && /^g\d+$/.test(B.pick.k) && BD.origs[+B.pick.k.slice(1)] ? BD.origs[+B.pick.k.slice(1)].style : 0;
+    G.seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', +x.dataset.s === B.gs));
+    BD.origs.forEach((o, idx) => { if (o.style !== B.gs) return;   // its 6 boards, then its SPECIAL board
+      const name = o.special ? '★ SPECIAL' : Board.STYLES[o.style] + ' ' + (o.n + 1);
+      add(G.l, name, thumb(o.rgba), () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name: o.special ? 'SPECIAL ' + Board.STYLES[o.style] : name, k: 'g' + idx }); }, B.pick && B.pick.k === 'g' + idx); });
+    if (B.gs === 3) BD.cpu.forEach((o, k) => add(G.l, o.name, thumb(o.rgba), () => { BD.load({ rgba: o.rgba, style: 0, type: 0, name: o.name }); paint({ name: o.name, k: 'r' + k }); }, B.pick && B.pick.k === 'r' + k));
+    if (B.gs === 3 ? !BD.cpu.length : !BD.origs.length) G.l.append(mk('p', 'mut small', t(S.disc ? 'bListWait' : 'bListNoDisc')));
+    M.l.innerHTML = '';
+    const own = (x, k) => () => { const name = x.name || t('bNameDef'); BD.load(x, !x.file); paint({ name, mine: true, b: x, copy: !x.file, k }); };
+    // the folder's copies of the Remix examples (same pixels, give or take the canvas's anti-aliasing of another
+    // browser) stay in « Exemples du Remix » only
+    const exPx = BD.EX.map((k) => BD.exRGBA(k));
+    const same = (a, b) => { if (!a || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]); return d < a.length * 2; };
+    const mine = (St.G ? St.G.boards : []).filter((x) => !exPx.some((e) => same(x.rgba, e))), cb = cardBoard();
+    if (mine.length || cb) { grp(M.l, 'bGrpMine'); mine.forEach((x, i) => add(M.l, x.name || x.file || t('bNameDef'), x.rgba ? thumb(x.rgba) : null, own(x, 'm' + i), B.pick && B.pick.k === 'm' + i));
+      if (cb) add(M.l, (cb.name || t('bNameDef')) + ' · ' + t('tagCard'), cb.rgba ? thumb(cb.rgba) : null, own(cb, 'card'), B.pick && B.pick.k === 'card'); }
+    grp(M.l, 'bGrpEx');
+    BD.EX.forEach((k, j) => { const name = t('ex' + k[0].toUpperCase() + k.slice(1)); add(M.l, name, thumb(exPx[j]), () => { BD.load({ rgba: BD.exRGBA(k), style: 0, type: 0, name }); paint({ name, k: 'x' + k }); }, B.pick && B.pick.k === 'x' + k); });
+    if (COMM.planche.length) { grp(M.l, 'tagComm'); COMM.planche.forEach((c, i) => add(M.l, c.name + ' · ' + c.author, c.vignette, async () => {
+      const { rgba } = await Galerie.chargerCalque(c), m = /^original:(\d+)$/.exec(c.base || ''), o = m && BD.origs[+m[1]];
+      BD.load({ rgba: Galerie.recomposer(o ? o.rgba : Galerie.fondNeutre('planche'), rgba), style: c.style || 0, type: c.boardType || 0, name: c.name, origIdx: o ? +m[1] : null }); paint({ name: c.name, k: 'c' + i }); }, B.pick && B.pick.k === 'c' + i)); }
+    const A = BK.acts; A.innerHTML = '';
+    const btn = (txt, tip, f) => { const b = mk('button', null, txt); b.type = 'button'; b.title = tip; b.onclick = f; A.append(b); };
+    btn('＋ ' + t('bNew'), t('bNewSub'), () => { BD.blank(); paint({ name: t('bNewShort'), k: 'new' }); });
+    if (B.pick && B.pick.mine && B.pick.b && B.pick.b.file && !B.pick.copy) btn('⧉ ' + t('bCopy'), t('bCopySub'), () => { BD.load(B.pick.b, true); B.pick.copy = true; B.pick.name = t('bCopyOf', B.pick.name); bRender(); });
+    showStats();
   }
-  function bStart() {
-    const x = B.pick.b;
-    q('b', { h: t('qBStart', B.pick.name), p: t('qBStartP'), kind: 'big', cards: [
-      { canvas: B2C(x.rgba), wide: true, rec: true, title: t('bCopy'), sub: t('bCopySub'), go: () => { BD.load(x, true); B.pick.copy = true; paint(B.pick); } },
-      { canvas: B2C(x.rgba), wide: true, title: t('bEdit'), sub: t('bEditSub', x.file), go: () => { BD.load(x); B.pick.copy = false; paint(B.pick); } }] });
-  }
+  narrow.addEventListener('change', () => B.step === 'paint' && fillBoards());
   function bDone() {
     const G = St.G, inst = Wz.W.mode === 'wizard', psx = $('#bPsx');
     const cards = [];
@@ -319,10 +480,10 @@
     if (window.Galerie) cards.push({ svg: I.share, tag: t('tagComm'), title: t('doShare'), sub: t('doShareSub'), go: shareB });
     psx.hidden = true;
     q('b', { h: t('qDoneB'), p: t('qDonePB'), kind: 'big', cards, head: [$('#bMeta')],
-      foot: [psx, $('#bPCInfo'), link('◀ ' + t('backPaint'), () => bGo('paint')), link(t('anotherB'), () => { B.pick = null; bGo('board'); })] });
+      foot: [psx, $('#bPCInfo'), link('◀ ' + t('backPaint'), () => bGo('paint')), link(t('anotherB'), () => bGo('paint'))] });
   }
   $('#bDone').onclick = () => bGo('done');
-  document.addEventListener('cb2:boards', () => { if (B.step === 'board') rerender(); });
+  document.addEventListener('cb2:boards', () => { if (B.step === 'paint') fillBoards(); });
 
   // ---------- entering a pane, files dropped, language
   const here = () => (Wz.W.mode === 'studio' ? Wz.W.pos.studio : Wz.W.step);
@@ -335,7 +496,7 @@
     if (e.detail.ed === 'costumes') { syncC(); C.step = 'paint'; if (here() === 'costumes') cRender(); }
     else { B.pick = B.pick || { name: $('#bName').value || t('bNameDef') }; B.step = 'paint'; if (here() === 'boards') bRender(); }
   });
-  document.addEventListener('cb2:slot', () => { if (here() === 'costumes' && C.step === 'paint') { syncC(); cCrumbs(); } });
+  document.addEventListener('cb2:slot', () => { if (here() === 'costumes' && C.step === 'paint') { syncC(); cCrumbs(); fillPick(); } });
   I18N.onChange(() => { const s = here(); if (s === 'costumes' || s === 'boards') enter(s); });
 
   // music: its list cut into pages that fit (wizard.js's pager)

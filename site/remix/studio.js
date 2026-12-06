@@ -108,7 +108,20 @@
     }
     return out;
   }
+  // the PC game's folder is remembered (its handle in IndexedDB): next visit, one click (and the browser's OK) reopens it
+  const idb = (f) => new Promise((ok, ko) => { const r = indexedDB.open('cb2remix', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onerror = () => ko(r.error);
+    r.onsuccess = () => { const tx = r.result.transaction('kv', 'readwrite'), q = f(tx.objectStore('kv')); tx.oncomplete = () => ok(q && q.result); tx.onerror = () => ko(tx.error); }; });
+  let saved = null; try { idb((s) => s.get('folder')).then((h) => { saved = h || null; if (saved) document.dispatchEvent(new CustomEvent('cb2:folderlists')); }).catch(() => {}); } catch (e) {}
+  async function reopen() {
+    const h = saved; if (!h) return false;
+    let p = h.queryPermission ? await h.queryPermission({ mode: 'readwrite' }) : 'granted';
+    if (p !== 'granted' && h.requestPermission) p = await h.requestPermission({ mode: 'readwrite' });
+    if (p !== 'granted') return false;
+    try { await useFolder(await fromHandle(h), h.name, h); } catch (e) { note = t('error', e.message); status(); return false; }
+    return true;
+  }
   async function useFolder(list, name, handle) {
+    if (handle) { saved = handle; try { idb((s) => s.put(handle, 'folder')).catch(() => {}); } catch (e) {} }
     G = { name, handle: handle || null, discs: [], memo: '', elsewhere: '', card: null, ini: null, costumes: [], boards: [], exe: false };
     note = t('gReadingFolder'); status();
     const top = list.filter((x) => !x.path.includes('/')), low = (x) => x.path.toLowerCase();
@@ -116,11 +129,12 @@
     const memoE = top.find((x) => low(x) === 'disque.txt'), iniE = top.find((x) => low(x) === 'cb2native.ini'), cardE = top.find((x) => low(x) === 'carte_memoire_1.mcd');
     if (memoE) G.memo = (await (await memoE.get()).text()).replace(/^﻿/, '').trim();
     if (iniE) G.ini = parseIni(await (await iniE.get()).text());
-    // the disc, like RUNME.bat: the one named in disque.txt, then a Remix, then the others (not the BIOS, not a .cue's tracks)
+    // the disc, like RUNME.bat: the one named in disque.txt, then a Remix, then the others, PAL before USA (CB2Id.best;
+    // not the BIOS, not a .cue's tracks); the editors' Game step offers the others
     const files = []; for (const x of top) if (DISC.includes(ext(x.path))) { const f = await x.get(); if (!(ext(f.name) === 'bin' && f.size <= 1048576)) files.push(f); }
     const memoName = G.memo.split(/[\\/]/).pop();
-    const order = files.map((f) => f.name).sort((a, b) => (/remix/i.test(b) - /remix/i.test(a)) || a.localeCompare(b));
-    if (memoName && order.includes(memoName)) order.unshift(memoName);
+    const order = files.map((f) => f.name).filter((n) => /remix/i.test(n)).sort();
+    if (memoName && files.some((f) => f.name === memoName)) { order.unshift(memoName); order.pin = true; }
     else if (memoName) G.elsewhere = memoName;
     G.discs = files;
     // the port's memory card: its « Original board » (read only: the card is never written)
@@ -184,7 +198,7 @@
   function lists() { document.dispatchEvent(new CustomEvent('cb2:folderlists')); }
   // ---------- one status line in every zone: the folder, the disc, the card; or what to drop
   function status() {
-    const d = S.disc ? S.file.name : '';
+    const d = S.disc && S.file ? S.file.name : '';
     for (const p of $$('.gstat')) p.textContent = '';
     const line = (p) => {
       const add = (txt, cls, bold) => { if (p.childNodes.length) p.append(' · '); const e = mk('span', cls); if (bold) e.append(mk('b', null, bold), ' '); e.append(txt); p.append(e); };
@@ -229,5 +243,5 @@
   document.addEventListener('cb2:screen', status);
   I18N.onChange(() => { lists(); labels(); status(); });
   labels(); status();
-  window.CB2Studio = { take, useFolder, fromHandle, pickFolder, status, get G() { return G; } };   // for tests (tools/dev, the page's console)
+  window.CB2Studio = { take, useFolder, fromHandle, pickFolder, reopen, status, get G() { return G; }, get saved() { return saved; } };   // for tests (tools/dev, the page's console)
 })();

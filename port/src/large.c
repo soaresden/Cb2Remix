@@ -52,7 +52,7 @@ int large_on = 1, large_ecart = 1;   /* réglage : écrans 2D recomposés en 16:
 static u16 *wb; static int wb_S;                     /* tampon de rendu : (1024 x 512) x S² comme gpu_hvram */
 static u16 *wbg; static u64 bg_hash; static int bg_rows, bg_cols;   /* fond de base + marges de l'image précédente, et leur empreinte */
 static Prim *wk; static int wk_cap;                  /* copie de travail des primitives (plus les carreaux ajoutés) */
-static int *cls, *uf, *grp; static u64 *tk; static int meta_cap;
+static int *cls, *uf, *grp; static u64 *tk; static u8 *ext; static int meta_cap;
 static u32 c15[32768];
 static u32 c_flips = ~0u; static int c_key, c_valid; static const u32 *c_fb;   /* image gardée : quelle image du jeu, quels réglages, quel tampon */
 static int cost10; static double ph[6];           /* mise au point : temps par phase */
@@ -374,6 +374,16 @@ static void quilt_run(int side, int ya, int yb, int *tmp) {
         }
         twr[y - ya] = tw >= KBw ? KBw : tw - 2;
     }
+    /* bande source de la bande de lignes : pas plus loin du bord que la largeur utile du quart de ses lignes le moins
+     * large (un objet peint dans l'image près du bord, radio, échafaudage, poubelle, n'est pas recopié en morceaux) */
+    int KBr = KBw;
+    { int hist[KB + 1], nl = twyb - ya, c = 0, k = 0; memset(hist, 0, sizeof hist);
+      for (int y = ya; y < twyb; y++) { int t = twr[y - ya]; hist[t < 0 ? 0 : t > KB ? KB : t]++; }
+      while (k < KB && (c += hist[k]) < nl / 4 + 1) k++;
+      KBr = k < 12 ? 12 : k > KBw ? KBw : k;
+      static int dbgq = -1; if (dbgq < 0) dbgq = getenv("LARGE_DEBUG") && atoi(getenv("LARGE_DEBUG")) >= 3;
+      if (dbgq) fprintf(stderr, "quilt side%d %d..%d KBw=%d KBr=%d\n", side, ya, yb, KBw, KBr);
+      if (b > KBr) { b = KBr; o = b / 2 < 2 ? 2 : b / 2; } }
     int s = b - o, bx0 = side ? M + w - KBw : M;
     /* seuils des pixels « objet » : d'après le fond au ras du bord (LR + 1 colonnes), écart à la base lente de sa colonne
      * et à la base de la marge (98e centile, doublé : le grain d'un sol ou d'un mur reste admis) */
@@ -400,7 +410,7 @@ static void quilt_run(int side, int ya, int yb, int *tmp) {
         int used[64], nused = 0;
         for (int c = 0; c < ncol; c++) {
             int tx0 = side ? M + w - o + c * s : M + o - c * s - b;
-            int sx = quilt_block(side, tx0, ty0, b, bh, o, bx0, bx0 + KBw - b, sya, syb, QR, r > 0 || up > 0, side * 7919 + r * 131 + c, tmp, used, nused, twr, ya, twyb, othr, mthr);
+            int sx = quilt_block(side, tx0, ty0, b, bh, o, side ? bx0 + KBw - KBr : bx0, side ? bx0 + KBw - b : bx0 + KBr - b, sya, syb, QR, r > 0 || up > 0, side * 7919 + r * 131 + c, tmp, used, nused, twr, ya, twyb, othr, mthr);
             if (sx >= 0 && nused < 64) used[nused++] = sx;
         }
     }
@@ -578,6 +588,13 @@ static Box pbox(const Prim *p) {
     if (b.x1 < b.x0 + 1) b.x1 = b.x0 + 1; if (b.y1 < b.y0 + 1) b.y1 = b.y0 + 1;
     return b;
 }
+/* éclat de la transition de l'écran des modes : triangle en couleurs directes (morceau d'une copie de l'écran) dont un
+ * sommet n'est pas un coin de sa boîte (pas la moitié d'un rectangle) ; jamais une image du fond */
+static int shard(const Prim *p) {
+    if (p->kind != 0 || !p->textured || p->st.pg_depth != 2) return 0;
+    for (int k = 0; k < 3; k++) if ((p->v[k].x != p->minx && p->v[k].x != p->maxx) || (p->v[k].y != p->miny && p->v[k].y != p->maxy)) return 1;
+    return 0;
+}
 static void clipclamp(Prim *p) {               /* la zone de dessin reste dans le tampon (jamais avant le début d'une ligne) */
     if (p->st.cx1 < 0) p->st.cx1 = 0; if (p->st.cy1 < 0) p->st.cy1 = 0; if (p->st.cx2 > 1023) p->st.cx2 = 1023; if (p->st.cy2 > 511) p->st.cy2 = 511;
 }
@@ -615,12 +632,12 @@ static int mem_cmp(const void *a, const void *b) { u64 x = ((const Mem *)a)->k, 
 
 static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M, int S, const u16 *vr) {
     int Wd = w + 2 * M;
-    if (meta_cap < n) { free(cls); free(uf); free(grp); free(tk); cls = malloc(sizeof *cls * n); uf = malloc(sizeof *uf * n); grp = malloc(sizeof *grp * n); tk = malloc(sizeof *tk * n); meta_cap = n; }
-    if (!cls || !uf || !grp || !tk) { meta_cap = 0; return 0; }
+    if (meta_cap < n) { free(cls); free(uf); free(grp); free(tk); free(ext); ext = malloc((size_t)n); cls = malloc(sizeof *cls * n); uf = malloc(sizeof *uf * n); grp = malloc(sizeof *grp * n); tk = malloc(sizeof *tk * n); meta_cap = n; }
+    if (!cls || !uf || !grp || !tk || !ext) { meta_cap = 0; return 0; }
     Box *bx = malloc(sizeof *bx * n); if (!bx) return 0;
     /* boîtes en pixels d'écran ; clés de carreau ; hors de l'écran 4:3 = invisible dans le jeu : jamais montré */
     for (int i = 0; i < n; i++) {
-        bx[i] = pbox(&rp[i]); bx[i].x0 -= ox; bx[i].x1 -= ox; bx[i].y0 -= oy; bx[i].y1 -= oy; tk[i] = tile_key(&rp[i], bx[i]); cls[i] = C_FG; uf[i] = i; grp[i] = -1;
+        bx[i] = pbox(&rp[i]); bx[i].x0 -= ox; bx[i].x1 -= ox; bx[i].y0 -= oy; bx[i].y1 -= oy; tk[i] = tile_key(&rp[i], bx[i]); cls[i] = C_FG; uf[i] = i; grp[i] = -1; ext[i] = 0;
         if (bx[i].x1 <= 0 || bx[i].x0 >= w || bx[i].y1 <= 0 || bx[i].y0 >= h) cls[i] = C_DROP;
     }
     /* 1. familles de carreaux : même clé, au moins 4 primitives (2 quadrilatères), en grille, sur au moins la moitié
@@ -647,9 +664,30 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
         if (cls[i] == C_DROP) continue;
         if (p->kind == 2) { cls[i] = C_BG; continue; }
         if (p->textured || p->kind > 1) continue;
-        int bw = bx[i].x1 - bx[i].x0, bh = bx[i].y1 - bx[i].y0;
+        int bw = bx[i].x1 - bx[i].x0, bh = bx[i].y1 - bx[i].y0, l = bx[i].x0 <= 1, r = bx[i].x1 >= w - 1;
         if (bw < 8 || bh < 4) continue;
-        if (bx[i].x0 <= 1 || bx[i].x1 >= w - 1) cls[i] = C_BG;
+        /* presque pleine largeur sans toucher les deux bords : bandeau mince semi-transparent à quelques pixels des bords (« Now
+         * loading! ») -> traverse l'écran large, à son rang ; panneau haut posé de travers sur un seul bord (PROGRESS du
+         * Remix, de -8 à 312) -> ni prolongé ni fond : dessiné à son rang, sa partie hors de l'écran 4:3 montrée */
+        if (bw >= w * 9 / 10 && !(l && r)) {
+            if (p->semi && bh <= h / 4 && bx[i].x0 <= 12 && bx[i].x1 >= w - 12) { ext[i] = 3; cls[i] = C_MID; continue; }
+            if (l || r) { cls[i] = C_MID; continue; }
+        }
+        ext[i] = (u8)(l | r << 1);
+        /* semi-transparent (fondu au noir par-dessus l'image, voile) : à son rang, pas dans le fond de base dessiné avant
+         * tout (après RETIRE, le voile noir plein écran passait sous l'image figée de la course, restée en pleine lumière) */
+        if (l || r) cls[i] = p->semi ? C_MID : C_BG;
+    }
+    /* lignes horizontales (le GPU les trace en points 1 x 1, à la suite) d'au moins la moitié de la largeur : le point
+     * au bord est prolongé dans la marge (ligne rouge du classement des résultats) */
+    for (int i = 0; i < n;) {
+        #define PX1(k) (rp[k].kind == 1 && !rp[k].textured && rp[k].w == 1 && rp[k].h == 1)
+        if (!PX1(i)) { i++; continue; }
+        int j = i + 1, s = 0;
+        while (j < n && PX1(j) && bx[j].y0 == bx[i].y0) { int dx = bx[j].x0 - bx[j - 1].x0; if ((dx != 1 && dx != -1) || (s && dx != s)) break; s = dx; j++; }
+        #undef PX1
+        if (j - i >= w / 2) for (int k = i; k < j; k++) if (cls[k] != C_DROP) { if (bx[k].x0 <= 0) ext[k] |= 1; if (bx[k].x1 >= w) ext[k] |= 2; }
+        i = j;
     }
     /* 3. primitives cachées : dessinées avant un fond opaque qui les recouvre entièrement (restes d'une transition,
      *    carreaux sous d'autres carreaux) ; le jeu ne les montre pas, elles ne doivent pas réapparaître une fois le fond
@@ -685,6 +723,11 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
         for (int i = 0; i < n; i++) if (cls[i] == C_FG) for (int j = i + 1; j < n; j++) if (cls[j] == C_FG && (pass ? !big[i] || !big[j] : big[i] && big[j])) {
             int ri = uf_find(i), rj = uf_find(j); if (ri == rj) continue;
             if (!(bx[i].x0 <= bx[j].x1 + 1 && bx[j].x0 <= bx[i].x1 + 1 && bx[i].y0 <= bx[j].y1 + 1 && bx[j].y0 <= bx[i].y1 + 1)) continue;
+            /* deux grands éléments seulement posés l'un sur l'autre (bord à bord en hauteur) : reliés s'ils sont deux
+             * morceaux d'une même image (même page de texture, même palette), pas l'étiquette du groupe de l'écran BOARD
+             * posée juste sous l'immeuble du fond (côte à côte, les morceaux d'un sol restent reliés) */
+            if (!pass && (bx[i].y1 <= bx[j].y0 || bx[j].y1 <= bx[i].y0)
+                && (rp[i].st.pg_x != rp[j].st.pg_x || rp[i].st.pg_y != rp[j].st.pg_y || rp[i].st.clut_x != rp[j].st.clut_x || rp[i].st.clut_y != rp[j].st.clut_y)) continue;
             if (pass && gbig[ri] && gbig[rj]) continue;
             u8 bb = gbig[ri] | gbig[rj]; uf_join(i, j); gbig[uf_find(i)] = bb;
         }
@@ -716,7 +759,7 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
     free(big);
     /* groupe pleine largeur : ses grands membres qui touchent un bord sont du fond (prolongé) ; un petit (flèche,
      * curseur) jamais : la marge serait faite de ses morceaux */
-    for (int i = 0; i < n; i++) if (cls[i] == C_FG && cd[uf_find(i)] == 1 << 30) cls[i] = (bx[i].x0 <= 1 || bx[i].x1 >= w - 1) && (bx[i].x1 - bx[i].x0) * (bx[i].y1 - bx[i].y0) >= 32 * 32 ? C_BG : C_MID;
+    for (int i = 0; i < n; i++) if (cls[i] == C_FG && cd[uf_find(i)] == 1 << 30) cls[i] = (bx[i].x0 <= 1 || bx[i].x1 >= w - 1) && (bx[i].x1 - bx[i].x0) * (bx[i].y1 - bx[i].y0) >= 32 * 32 && !shard(&rp[i]) ? C_BG : C_MID;
     /* déplacement par élément, avec mémoire : un élément déplacé à l'image précédente (même texture, même place) garde son
      * déplacement tant qu'il reste là, même si un élément de passage le relie à d'autres (lettres du rideau de
      * transition entre BOARDER et WEAR, libellé qui apparaît) en un groupe pleine largeur : le portrait collé au bord ne
@@ -740,7 +783,7 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
         qsort(mem, (size_t)n_mem, sizeof *mem, mem_cmp); }
     static int dbg = -1; if (dbg < 0) dbg = getenv("LARGE_DEBUG") != 0;
     if (dbg) {                                         /* mise au point : classes et déplacements */
-        static int once; if (!once++) for (int i = 0; i < n; i++) fprintf(stderr, "%3d k%d tex%d semi%d box=(%d,%d)-(%d,%d) cls=%d grp=%d d=%d\n", i, rp[i].kind, rp[i].textured, rp[i].semi, bx[i].x0, bx[i].y0, bx[i].x1, bx[i].y1, cls[i], grp[i], de[i]);
+        static int once, dn = -1; if (dn < 0) dn = getenv("LARGE_DEBUG_N") ? atoi(getenv("LARGE_DEBUG_N")) : 0; if (dn > 99999) fprintf(stderr, "appel %d n=%d\n", once, n); if (once == dn) fprintf(stderr, "ecran %d,%d %dx%d\n", ox, oy, w, h); if (once++ == dn) for (int i = 0; i < n; i++) fprintf(stderr, "%3d k%d tex%d semi%d box=(%d,%d)-(%d,%d) cls=%d grp=%d d=%d pg=%d,%d clut=%d,%d uv=%d,%d rot=%d dep=%d\n", i, rp[i].kind, rp[i].textured, rp[i].semi, bx[i].x0, bx[i].y0, bx[i].x1, bx[i].y1, cls[i], grp[i], de[i], rp[i].st.pg_x, rp[i].st.pg_y, rp[i].st.clut_x, rp[i].st.clut_y, rp[i].v[0].u, rp[i].v[0].v, shard(&rp[i]), rp[i].st.pg_depth);
     }
     /* 5. copie de travail : coordonnées du tampon (écran x -> M + x, y -> y), déplacements, zone de dessin coupée à
      *    l'écran 4:3 (sauf les extensions) ; carreaux ajoutés juste après leur original. Deux listes : fond de base
@@ -785,16 +828,16 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
         if (!crossl && q.st.cx1 < M + d) q.st.cx1 = M + d; if (!crossr && q.st.cx2 > M + w - 1 + d) q.st.cx2 = M + w - 1 + d;
         if (crossl) q.st.cx1 = 0; if (crossr) q.st.cx2 = Wd - 1;
         if (q.st.cy1 < 0) q.st.cy1 = 0; if (q.st.cy2 > h - 1) q.st.cy2 = h - 1;
-        if (cls[i] == C_BG && q.kind == 0 && !q.textured && grp[i] < 0) {   /* aplat / dégradé : sommets du bord poussés */
-            int l = bx[i].x0 <= 1, r = bx[i].x1 >= w - 1;
+        if (ext[i] && !d && q.kind == 0 && !q.textured && grp[i] < 0) {   /* aplat / dégradé : sommets du bord poussés */
+            int l = ext[i] & 1, r = ext[i] & 2, xl = M + (bx[i].x0 > 0 ? bx[i].x0 : 0) + 1, xr = M + (bx[i].x1 < w ? bx[i].x1 : w) - 2;
             for (int k = 0; k < 3; k++) {
-                if (l && q.v[k].x <= M + 1) { q.v[k].x = 0; q.v[k].fx = 0; }
-                if (r && q.v[k].x >= M + w - 2) { q.v[k].x = Wd; q.v[k].fx = Wd * FP; }
+                if (l && q.v[k].x <= xl) { q.v[k].x = 0; q.v[k].fx = 0; }
+                if (r && q.v[k].x >= xr) { q.v[k].x = Wd; q.v[k].fx = Wd * FP; }
             }
             if (!gpu_tri_setup(&q)) continue;
             if (l) q.st.cx1 = 0; if (r) q.st.cx2 = Wd - 1;
-        } else if (cls[i] == C_BG && q.kind == 1 && !q.textured) {
-            int l = bx[i].x0 <= 1, r = bx[i].x1 >= w - 1;
+        } else if (ext[i] && !d && q.kind == 1 && !q.textured) {
+            int l = ext[i] & 1, r = ext[i] & 2;
             if (l) { q.w += q.v[0].x; q.v[0].x = 0; q.v[0].fx = 0; q.st.cx1 = 0; }
             if (r) { q.w = Wd - q.v[0].x; q.st.cx2 = Wd - 1; }
         } else if (cls[i] == C_BG && q.kind == 2) {                       /* remplissage : ramené à l'écran (le jeu efface tantôt l'une,
@@ -885,6 +928,8 @@ static void convert_part(int t, int N) {
 int large_grab(u32 *fb, int *fbw, int *fbh, size_t fb_max) {
     int ox, oy, w, h, is24; gpu_display_rect(&ox, &oy, &w, &h, &is24);
     if (w <= 0 || is24) return 0;
+    const u16 *garde = 0;                          /* juste après F9 : image agrandie de l'essai (gpu.c, gpu_garde) */
+    if (gpu_hvram) { int gx, gy; if (gpu_garde(&garde, &gx, &gy, w, h)) { ox = gx; oy = gy; } else garde = 0; }
     if (h > 576) h = 576;
     int S = gpu_scale, M = (int)((h * 16.0 / 9 - w) / 2 + 0.5);
     if (M < 8 || S < 1 || S > 4) return 0;
@@ -897,8 +942,36 @@ int large_grab(u32 *fb, int *fbw, int *fbh, size_t fb_max) {
     if (!c15[0x7fff]) for (u32 c = 0; c < 32768; c++) c15[c] = (c & 31) << 19 | ((c >> 5) & 31) << 11 | ((c >> 10) & 31) << 3;
     const Prim *rp; int n, dx, dy; const u16 *vr;
     int prims = gpu_last_rec(&rp, &n, &vr, &dx, &dy) && dx == ox && dy == oy && n <= 16384 && wide_prims(rp, n, ox, oy, w, h, M, S, vr);
-    const u16 *src = gpu_hvram ? gpu_hvram : gpu_vram; int Ssrc = gpu_hvram ? S : 1;
-    if (!prims) wide_pixels(src, Ssrc, ox, oy, w, h, M, S);
+    const u16 *src = garde ? garde : gpu_hvram ? gpu_hvram : gpu_vram; int Ssrc = gpu_hvram ? S : 1;
+    if (prims) {
+        /* les primitives redessinées doivent redonner l'image du jeu au centre : carrés de 8 x 8 pixels d'origine noirs
+         * d'un côté et clairs de l'autre, contre l'image du jeu en x1 (toujours à jour, même en mode fluide ; textes et
+         * textures redessinés, éclairage n'y changent presque rien) */
+        int nd = 0, ns = 0;
+        for (int by = 0; by + 8 <= h; by += 8) for (int bx = 0; bx + 8 <= w; bx += 8) {
+            int sa[3] = { 0, 0, 0 }, sb[3] = { 0, 0, 0 }, k = 0;
+            for (int y = by; y < by + 8; y++) for (int x = bx; x < bx + 8; x++) {
+                u16 a = wb[(size_t)(y * S + S / 2) * 1024 * S + (M + x) * S + S / 2] & 0x7fff;
+                if (a == SENT) continue;
+                u16 b = gpu_vram[(size_t)((oy + y) % 512) * 1024 + (ox + x) % 1024] & 0x7fff;
+                sa[0] += a & 31; sa[1] += a >> 5 & 31; sa[2] += a >> 10; sb[0] += b & 31; sb[1] += b >> 5 & 31; sb[2] += b >> 10; k++;
+            }
+            if (k < 32) continue;
+            ns++;
+            int la = sa[0] + sa[1] + sa[2], lb = sb[0] + sb[1] + sb[2];   /* noir d'un côté, clair de l'autre */
+            if ((lb <= 2 * k && la >= 12 * k) || (la <= 2 * k && lb >= 12 * k)) nd++;
+        }
+        static int dbgm = -1; if (dbgm < 0) dbgm = getenv("LARGE_DEBUG") && atoi(getenv("LARGE_DEBUG")) >= 2;
+        if (dbgm) fprintf(stderr, "large : écart centre %d/%d\n", nd, ns);
+        /* sinon le jeu a écrit dans l'image sans primitive (début de la transition « éclats » de l'écran des modes) :
+         * l'image du jeu telle quelle entre deux marges noires, comme en 4:3 */
+        if (nd * 10 > ns) {
+            for (int Y = 0; Y < h * S; Y++) { u16 *row = wb + (size_t)Y * 1024 * S;
+                for (int X = 0; X < Wd * S; X++) row[X] = X < M * S || X >= (M + w) * S ? 0 : SENT; }
+            bg_hash = 0; bg_rows = 0; prims = 0; gpu_hv_refresh(); src = garde ? garde : gpu_hvram ? gpu_hvram : gpu_vram;
+        }
+    }
+    else wide_pixels(src, Ssrc, ox, oy, w, h, M, S);
     /* conversion (sur tous les cœurs) ; un pixel du centre jamais dessiné (trou) prend celui de la vraie image */
     double t1 = now_ms();
     cv_fb = fb; cv_src = src; cv_Ssrc = Ssrc; cv_ox = ox; cv_oy = oy; cv_w = w; cv_h = h; cv_M = M; cv_S = S;

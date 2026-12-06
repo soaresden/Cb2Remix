@@ -21,6 +21,16 @@
     const L = ['gray', 'snow', 'eg', 'es'].reduce((m, k, i) => { const p = o + i * 8; const lba = (bcd(exe[p]) * 60 + bcd(exe[p + 1])) * 75 + bcd(exe[p + 2]) - 150; const size = exe[p + 4] | (exe[p + 5] << 8) | (exe[p + 6] << 16); m[k] = { lba, size }; return m; }, {});
     return L.eg.size ? L : null;
   }
+  // files added by the mod crew (Jicchi, Nick, Kelly), from the exe's file entries (crew.py: ENT = 6 files, model then
+  // texture of each rider; ENTO = the textures of their 2nd outfit): [{model, tex: [outfit 1, outfit 2]}] x 3 ({lba, size}),
+  // null without crew (the entries are code then: their sizes are not those of a texture)
+  function crewLoc(exe) {
+    const bcd = (b) => (b >> 4) * 10 + (b & 15), at = (a) => { const p = a - 0x8000F800; if (p + 8 > exe.length) return null;
+      return { lba: (bcd(exe[p]) * 60 + bcd(exe[p + 1])) * 75 + bcd(exe[p + 2]) - 150, size: (exe[p + 4] | (exe[p + 5] << 8) | (exe[p + 6] << 16) | (exe[p + 7] << 24)) >>> 0 }; };
+    const ENT = 0x8001FBC4 + 0x7C, ENTO = 0x8001C1A0, TEX = 20 + 1024 + 128 * 128;
+    const L = [0, 1, 2].map((k) => ({ model: at(ENT + 16 * k), tex: [at(ENT + 16 * k + 8), at(ENTO + 8 * k)] }));
+    return L.every((x) => x.model && x.tex.every((e) => e && e.size === TEX && e.lba > 0) && x.model.size > 0 && x.model.size < 0x40000) ? L : null;
+  }
 
   // ---- grouping: .cue + its .bin files
   const ext = (n) => ((/\.([^.\\/]+)$/.exec(n) || [])[1] || '').toLowerCase();
@@ -108,6 +118,6 @@
   }
   const best = (list) => list.filter(usable).sort((a, b) => rank(a) - rank(b));
 
-  const api = { remixPatch, remixLoc, u32, ext, parseCue, group, identify, usable, best, ORIGINAL, REMIXED };
+  const api = { remixPatch, remixLoc, crewLoc, u32, ext, parseCue, group, identify, usable, best, ORIGINAL, REMIXED };
   if (isNode) module.exports = api; else root.CB2Id = api;
 })(this);

@@ -21,7 +21,32 @@ typedef struct {
     int has3d;                         /* tous les sommets ont une profondeur et des coordonnées dans le modèle */
 } FxPoly;
 int fx_classify(const FxPoly *p);      /* 1 : neige, 0 : autre */
-extern u16 fx_snow_moy;                /* après fx_classify : teinte moyenne de la texture de neige (15 bits, bit 15 mis ; 0 : aucune) */
+extern u16 fx_snow_moy;                /* après fx_classify : texture de neige, 0x8000 | sa table de teinte (0 : pas de la neige ;
+                                        * 0x8000 seul : sans table) */
+/* texel tx de la texture de neige id (fx_snow_moy), aux UV (fu, fv), couleur des sommets r, g, b (128 = 1), au pixel
+ * (X, Y) de l'image agrandie -> couleur 15 bits : niveau local de la texture (blocs de 8 x 8 texels interpolés,
+ * rapproché de la neige blanche) + part nc de l'écart du texel ; calcul en virgule flottante tramé 4 x 4 (fx.c) */
+#define FX_NB 32
+#define FX_NTN 96
+extern float fx_nbase[FX_NTN][FX_NB * FX_NB][3], fx_nk;
+static inline u16 fx_neige_tx(int id, u16 tx, double fu, double fv, float r, float g, float b, int raw, int X, int Y) {
+    static const float BAY[16] = { 0.5f, 8.5f, 2.5f, 10.5f, 12.5f, 4.5f, 14.5f, 6.5f, 3.5f, 11.5f, 1.5f, 9.5f, 15.5f, 7.5f, 13.5f, 5.5f };
+    const float (*B)[3] = fx_nbase[((id & 0x7fff) - 1) % FX_NTN];
+    float gx = (float)fu * 0.125f - 0.5f, gy = (float)fv * 0.125f - 0.5f;
+    gx = gx < 0 ? 0 : gx > FX_NB - 1 ? FX_NB - 1 : gx; gy = gy < 0 ? 0 : gy > FX_NB - 1 ? FX_NB - 1 : gy;
+    int i0 = (int)gx, j0 = (int)gy, i1 = i0 < FX_NB - 1 ? i0 + 1 : i0, j1 = j0 < FX_NB - 1 ? j0 + 1 : j0;
+    float ax = gx - (float)i0, ay = gy - (float)j0, k = fx_nk, d = BAY[(Y & 3) * 4 + (X & 3)] * (1.0f / 16);
+    const float *c00 = B[j0 * FX_NB + i0], *c10 = B[j0 * FX_NB + i1], *c01 = B[j1 * FX_NB + i0], *c11 = B[j1 * FX_NB + i1];
+    float t5[3] = { (float)(tx & 31), (float)((tx >> 5) & 31), (float)((tx >> 10) & 31) }, col[3] = { r, g, b };
+    int o[3];
+    for (int q = 0; q < 3; q++) {
+        float top = c00[q] + (c10[q] - c00[q]) * ax, bot = c01[q] + (c11[q] - c01[q]) * ax;
+        float v = top + (bot - top) * ay + k * t5[q];
+        if (!raw) v *= col[q] * (1.0f / 128);
+        int n = (int)(v + d); o[q] = n < 0 ? 0 : n > 31 ? 31 : n;
+    }
+    return (u16)((tx & 0x8000) | o[0] | o[1] << 5 | o[2] << 10);
+}
 /* triangle de neige (sommets connus), dans l'ordre où le jeu les envoie ; tag : image du jeu. Un triangle cohérent
  * (même repère du modèle pour ses trois sommets) note le passage caméra -> modèle de son morceau de décor ; un triangle
  * à cheval sur deux morceaux voit ses coordonnées du modèle refaites dans le repère de l'un d'eux. */
@@ -56,6 +81,8 @@ u32 fx_snow_px(const FxTri *t, double q, int dx, int dy);
 /* neige différée : le triangle est rangé (cœur t) et ses pixels ne notent que son numéro ; fx_resolve calcule à la fin
  * du lot les seuls pixels restés visibles (le décor se recouvre beaucoup) */
 #define FX_DEF 0x20000000u
+#define FX_TR 64                       /* tranches au plus (gpu.c, gpu_rows) */
+void gpu_rows(int t, int N, int *y0, int *y1);   /* lignes de la tranche t sur N (gpu.c) */
 void fx_defer(FxTri *f, int t, int X1, int Y1, int X2, int Y2);
 void fx_resolve(int t, int N);
 

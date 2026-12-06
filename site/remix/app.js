@@ -8,7 +8,7 @@
   const log = (t) => { $('#log').textContent += t + '\n'; $('#log').scrollTop = 1e9; };
 
   // ---------- the disc (chosen by the assistant, wizard.js): identified by ident.js, then used by every tool
-  const { remixPatch, remixLoc } = CB2Id, _P = {};
+  const { remixPatch, remixLoc, crewLoc } = CB2Id, _P = {};
   async function useDisc(info) { // info: CB2Id.identify(...) of a Cool Boarders 2 disc
     $('#log').textContent = '';
     try {
@@ -19,6 +19,7 @@
       S.state = info.state || 'other'; S.cfgOnDisc = info.cfg || null; S.loc = info.loc || null;
       try { S.chr = await d.readFile('/TITLE/CHR.DAT'); S.menu = MenuSkin.scan(S.chr); } catch (e) { S.chr = null; }
       S.menuMaps = {};
+      try { S.crewLoc = crewLoc(await d.readFile('/SCES_009.92')); } catch (e) { S.crewLoc = null; }   // a Remix with Jicchi, Nick, Kelly
       $('#discname').textContent = f.name; discState();
       $('#discline').style.display = 'flex';
       BD.init(); patchState();
@@ -87,13 +88,28 @@
     return (manGeo = { pos, uv, col });
   }
   async function getModel(path) {
-    if (!S.models[path]) { const prims = CB2.readPMD(await S.disc.readFile(path)); S.models[path] = { prims, pm: CB2.palMap(prims) }; }
+    if (!S.models[path]) { const crew = /^crew:/.test(path), prims = crew ? await crewModel(+path.slice(5)) : CB2.readPMD(await S.disc.readFile(path));
+      // Jicchi, Nick, Kelly: their own board is in their texture (its last 64 rows): left alone, the brush goes through it
+      S.models[path] = { prims, pm: CB2.palMap(prims), lock: crew ? new Uint8Array(TW * TH).fill(1, 192 * TW) : null }; }
     return S.models[path];
+  }
+  const free = (m, i) => m.pm[i] >= 0 && !(m.lock && m.lock[i]);   // a texel that the brush may change
+  // Jicchi, Nick, Kelly (cb2.js: CREW): their files as the Remix's mod crew makes them, read where it put them on a Remix
+  // disc with crew (S.crewLoc), computed from the CPU riders' files on the game's own disc
+  const readLba = async (d, e) => { const out = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < out.length / 2048; k++) out.set(await d.user(e.lba + k), k * 2048); return out.subarray(0, e.size); };
+  async function crewModel(k) {
+    if (S.crewLoc) return CB2.readPMD(await readLba(S.disc, S.crewLoc[k].model));
+    return CB2.crewModel(await S.disc.readFile('/DATA/CHR/PLAYER0.DAT'), k);
+  }
+  async function crewTexture(s) {   // outfit 1: the CPU rider's texture; outfit 2: the same recoloured (crew's 'crewtex' op)
+    const [k, o] = s.crew; if (S.crewLoc) return readLba(S.disc, S.crewLoc[k].tex[o]);
+    const op = (await modsPkg()).ops.crew.filter((x) => x[0] === 'crewtex')[k], p = o ? op[5] : { ...op[5], skip: [...Array(32).keys()] };
+    return S.disc.crewTex(await S.disc.readFile(op[2]), await S.disc.readFile(op[3]), await S.disc.readFile(op[4]), p);
   }
   async function getSlot(r, s) {
     if (!S.slots[s.id] && !S.disc) S.slots[s.id] = { r, s, m: MANNEQUIN, f: null, orig: BLANK, over: new Uint8ClampedArray(TW * TH * 4), dirty: false, blank: true };
     if (!S.slots[s.id]) {
-      const m = await getModel(r.model); const f = CB2.readFBD(await S.disc.readFile(s.file));
+      const m = await getModel(r.model); const f = CB2.readFBD(s.crew ? await crewTexture(s) : await S.disc.readFile(s.file));
       S.slots[s.id] = { r, s, m, f, orig: CB2.toRGBA(f, m.pm), over: new Uint8ClampedArray(TW * TH * 4), dirty: false };
     }
     return S.slots[s.id];
@@ -128,8 +144,12 @@
     return { up, lo };
   }
   function redraw() {
-    const c = composite(); sctx.putImageData(new ImageData(c, TW, TH), 0, 0);
+    const c = composite(); sctx.putImageData(new ImageData(c, TW, TH), 0, 0); if (CP) sctx.drawImage(ocv, 0, 0);
     tctx.imageSmoothingEnabled = false; tctx.clearRect(0, 0, tex.width, tex.height); tctx.drawImage(small, 0, 0, tex.width, tex.height);
+    if (S.cur && S.cur.m.lock) {   // the rider's own board (Jicchi, Nick, Kelly): left alone, greyed with its label
+      const y0 = 192 * ZOOM; tctx.fillStyle = 'rgba(10,22,38,.6)'; tctx.fillRect(0, y0, tex.width, tex.height - y0);
+      tctx.font = '700 12px system-ui,sans-serif'; tctx.fillStyle = '#e8f4ff'; tctx.textAlign = 'center'; tctx.fillText('🔒 ' + t('crewBoardLock'), tex.width / 2, y0 + 32 * ZOOM + 4); tctx.textAlign = 'start';
+    }
     if ($('#uvs').checked) {
       tctx.strokeStyle = 'rgba(61,181,255,.55)'; tctx.lineWidth = 1;
       if (S.cur.m.mannequin) { tctx.font = '11px system-ui,sans-serif'; tctx.fillStyle = 'rgba(61,181,255,.9)';
@@ -145,6 +165,31 @@
     }
   }
   $('#uvs').onchange = redraw;
+  // ---- an image laid on the pattern as a layer: drag = move, wheel = size, a transparent colour; Valider bakes it
+  let CP = null; const ocv = document.createElement('canvas'); ocv.width = TW; ocv.height = TH; const octx = ocv.getContext('2d');
+  function placeDraw() {   // the layer, in texels
+    octx.clearRect(0, 0, TW, TH); if (!CP) return;
+    const s = CP.s0 * 2 ** CP.z; octx.imageSmoothingEnabled = true; octx.save(); octx.translate(CP.x, CP.y); octx.rotate(CP.a); octx.scale(CP.flip ? -s : s, s);
+    octx.drawImage(CP.kc, -CP.kc.width / 2, -CP.kc.height / 2); octx.restore();
+  }
+  function placeKey() { CP.kc = keyed(CP.im, $('#cKeyOn').checked ? $('#cKey').value : null, +$('#cKeyTol').value); placeDraw(); redraw(); }
+  function placeStart(im, f) {
+    const bg = corner(im); $('#cKey').value = bg || '#ffffff'; $('#cKeyOn').checked = !!bg && !/png|gif|webp/i.test(f.type);
+    CP = { im, x: TW / 2, y: TH / 4, s0: Math.min(TW * 0.8 / im.width, TH * 0.4 / im.height), z: 0, a: 0, flip: false };
+    $('#cZoom').value = 0; $('#cRot').value = 0; $('#cPlace').hidden = false; $('#texwrap').classList.add('placing'); placeKey();
+  }
+  function placeEnd(keep) {
+    if (!CP) return;
+    if (keep) { placeDraw(); const p = octx.getImageData(0, 0, TW, TH).data, ov = S.cur.over, m = S.cur.m; pushHist();
+      for (let i = 0; i < TW * TH; i++) { const a = i * 4, al = p[a + 3]; if (al < 128 || !free(m, i)) continue; ov[a] = p[a]; ov[a + 1] = p[a + 1]; ov[a + 2] = p[a + 2]; ov[a + 3] = 255; } }
+    CP = null; octx.clearRect(0, 0, TW, TH); $('#cPlace').hidden = true; $('#texwrap').classList.remove('placing'); if (keep) changed(); else redraw();
+  }
+  $('#cZoom').oninput = (e) => { if (CP) { CP.z = e.target.value / 100; placeDraw(); redraw(); } };
+  $('#cRot').oninput = (e) => { if (CP) { CP.a = e.target.value * Math.PI / 180; placeDraw(); redraw(); } };
+  $('#cFlip').onclick = () => { if (CP) { CP.flip = !CP.flip; placeDraw(); redraw(); } };
+  for (const id of ['#cKeyOn', '#cKey', '#cKeyTol']) $(id).oninput = () => CP && placeKey();
+  $('#cPlaceOk').onclick = () => placeEnd(true); $('#cPlaceCancel').onclick = () => placeEnd(false);
+  document.addEventListener('cb2:slot', () => placeEnd(false));
   document.querySelectorAll('#tools .t').forEach((b) => (b.onclick = () => { document.querySelectorAll('#tools .t').forEach((x) => x.classList.remove('on')); b.classList.add('on'); S.tool = b.dataset.tool; }));
   const SW = ['#000000', '#ffffff', '#3a3a3a', '#8a8a8a', '#c8102e', '#ff8a3d', '#f2c14e', '#4fd18b', '#2e86de', '#1b3a6b', '#8e44ad', '#f4a6c0', '#f1c9a5', '#d9a07a', '#a86b45', '#5b3a24', '#e07a2e', '#fbe3c8'];
   SW.forEach((c) => { const i = document.createElement('i'); i.style.background = c; i.title = c; i.onclick = () => ($('#color').value = c); $('#swatches').appendChild(i); });
@@ -153,7 +198,7 @@
   function paintAt(x, y) {
     const sl = S.cur, sz = +$('#size').value, [r, g, b] = hex2($('#color').value), h = Math.floor((sz - 1) / 2);
     for (let yy = y - h; yy < y - h + sz; yy++) for (let xx = x - h; xx < x - h + sz; xx++) {
-      if (xx < 0 || yy < 0 || xx >= TW || yy >= TH || sl.m.pm[yy * TW + xx] < 0) continue;
+      if (xx < 0 || yy < 0 || xx >= TW || yy >= TH || !free(sl.m, yy * TW + xx)) continue;
       const i = (yy * TW + xx) * 4;
       if (S.tool === 'erase') sl.over[i + 3] = 0;
       else if (S.tool === 'tint') { const o = sl.orig, L = (0.3 * o[i] + 0.59 * o[i + 1] + 0.11 * o[i + 2]) / 160; sl.over[i] = Math.min(255, r * L); sl.over[i + 1] = Math.min(255, g * L); sl.over[i + 2] = Math.min(255, b * L); sl.over[i + 3] = 255; }
@@ -162,10 +207,10 @@
   }
   function fillAt(x, y) {
     const sl = S.cur, c = composite(), [r, g, b] = hex2($('#color').value), i0 = y * TW + x;
-    if (sl.m.pm[i0] < 0) return;
+    if (!free(sl.m, i0)) return;
     const tol = +$('#tol').value, near = (i) => Math.abs(c[i * 4] - c[i0 * 4]) + Math.abs(c[i * 4 + 1] - c[i0 * 4 + 1]) + Math.abs(c[i * 4 + 2] - c[i0 * 4 + 2]) <= tol;
     const seen = new Uint8Array(TW * TH), st = [i0], tint = $('#filltint').checked, o = sl.orig;
-    while (st.length) { const i = st.pop(); if (seen[i]) continue; seen[i] = 1; if (sl.m.pm[i] < 0 || !near(i)) continue;
+    while (st.length) { const i = st.pop(); if (seen[i]) continue; seen[i] = 1; if (!free(sl.m, i) || !near(i)) continue;
       const L = tint ? (0.3 * o[i * 4] + 0.59 * o[i * 4 + 1] + 0.11 * o[i * 4 + 2]) / 160 : 1;
       sl.over[i * 4] = Math.min(255, r * L); sl.over[i * 4 + 1] = Math.min(255, g * L); sl.over[i * 4 + 2] = Math.min(255, b * L); sl.over[i * 4 + 3] = 255;
       const X = i % TW, Y = (i / TW) | 0; if (X > 0) st.push(i - 1); if (X < TW - 1) st.push(i + 1); if (Y > 0) st.push(i - TW); if (Y < TH - 1) st.push(i + TW); }
@@ -183,12 +228,13 @@
     Object.assign(tex.style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + TZ.x + 'px', top: (H - h) / 2 + TZ.y + 'px' });
   }
   new ResizeObserver(fitTex).observe($('#texwrap'));
-  tex.onwheel = (e) => { e.preventDefault(); const box = $('#texwrap').getBoundingClientRect(), r = tex.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+  tex.onwheel = (e) => { e.preventDefault(); if (CP) { CP.z = Math.max(-3, Math.min(3, CP.z + (e.deltaY < 0 ? 0.1 : -0.1))); $('#cZoom').value = Math.round(CP.z * 100); placeDraw(); redraw(); return; } const box = $('#texwrap').getBoundingClientRect(), r = tex.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
     const z = Math.max(1, Math.min(8, TZ.z * (e.deltaY < 0 ? 1.25 : 0.8))); TZ.z = z; const w = TW * TZ.s * z, h = TH * TZ.s * z;
     TZ.x = e.clientX - box.left - fx * w - (box.width - w) / 2; TZ.y = e.clientY - box.top - fy * h - (box.height - h) / 2; fitTex(); };
   tex.oncontextmenu = (e) => e.preventDefault();
   tex.onpointerdown = (e) => {
     if (!S.cur) return;
+    if (CP && e.button === 0) { tex.setPointerCapture(e.pointerId); CP.drag = [e.clientX, e.clientY]; return; }
     if (e.button === 1 || e.button === 2) { e.preventDefault(); pan = [e.clientX, e.clientY]; tex.setPointerCapture(e.pointerId); return; }
     S.hold(); const [x, y] = texel(e);
     if (S.tool === 'pick') { const c = composite(); const i = (y * TW + x) * 4; $('#color').value = '#' + [c[i], c[i + 1], c[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''); return; }
@@ -198,8 +244,8 @@
   };
   let last = null;
   const strokeTo = (x, y) => { if (last) { const n = Math.max(Math.abs(x - last[0]), Math.abs(y - last[1])); for (let k = 1; k <= n; k++) paintAt(Math.round(last[0] + (x - last[0]) * k / n), Math.round(last[1] + (y - last[1]) * k / n)); } else paintAt(x, y); last = [x, y]; };
-  tex.onpointermove = (e) => { if (pan) { TZ.x += e.clientX - pan[0]; TZ.y += e.clientY - pan[1]; pan = [e.clientX, e.clientY]; fitTex(); return; } if (drawing) { const [x, y] = texel(e); strokeTo(x, y); changed(); } };
-  tex.onpointerup = () => { drawing = false; last = null; pan = null; S.release(); };
+  tex.onpointermove = (e) => { if (CP && CP.drag) { const r = tex.getBoundingClientRect(); CP.x += (e.clientX - CP.drag[0]) * TW / r.width; CP.y += (e.clientY - CP.drag[1]) * TH / r.height; CP.drag = [e.clientX, e.clientY]; placeDraw(); redraw(); return; } if (pan) { TZ.x += e.clientX - pan[0]; TZ.y += e.clientY - pan[1]; pan = [e.clientX, e.clientY]; fitTex(); return; } if (drawing) { const [x, y] = texel(e); strokeTo(x, y); changed(); } };
+  tex.onpointerup = () => { if (CP) CP.drag = null; drawing = false; last = null; pan = null; S.release(); };
   S.paintUV = (x, y, down) => { // painting from the 3D view
     if (S.tool === 'pick') { const c = composite(); const i = (y * TW + x) * 4; $('#color').value = '#' + [c[i], c[i + 1], c[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''); return; }
     if (down) { pushHist(); last = null; if (S.tool === 'fill') { fillAt(x, y); changed(); return; } }
@@ -209,13 +255,13 @@
   function changed() { S.cur.dirty = S.cur.over.some((v, i) => (i & 3) === 3 && v); S.cur.ver = (S.cur.ver || 0) + 1; redraw(); markList(); }
   // starting points (editors.js): another outfit of the same rider copied here, or a blank outfit
   async function copyFrom(r, s) {
-    const src = await getSlot(r, s), c = composite(src), o = S.cur.orig, ov = S.cur.over, pm = S.cur.m.pm; pushHist(); ov.fill(0);
-    for (let i = 0; i < TW * TH; i++) { const a = i * 4; if (pm[i] < 0 || Math.abs(c[a] - o[a]) + Math.abs(c[a + 1] - o[a + 1]) + Math.abs(c[a + 2] - o[a + 2]) < 3) continue;
+    const src = await getSlot(r, s), c = composite(src), o = S.cur.orig, ov = S.cur.over, m = S.cur.m; pushHist(); ov.fill(0);
+    for (let i = 0; i < TW * TH; i++) { const a = i * 4; if (!free(m, i) || Math.abs(c[a] - o[a]) + Math.abs(c[a + 1] - o[a + 1]) + Math.abs(c[a + 2] - o[a + 2]) < 3) continue;
       ov[a] = c[a]; ov[a + 1] = c[a + 1]; ov[a + 2] = c[a + 2]; ov[a + 3] = 255; }
     changed();
   }
   function applyOver(over) { pushHist(); S.cur.over.set(over); changed(); }   // a paint layer (the community gallery's calques)
-  function blankSlot() { pushHist(); const ov = S.cur.over, pm = S.cur.m.pm; for (let i = 0; i < TW * TH; i++) if (pm[i] >= 0) ov.set([236, 240, 245, 255], i * 4); changed(); }
+  function blankSlot() { pushHist(); const ov = S.cur.over, m = S.cur.m; for (let i = 0; i < TW * TH; i++) if (free(m, i)) ov.set([236, 240, 245, 255], i * 4); changed(); }
   $('#undo').onclick = () => { if (S.hist.length) { S.cur.over = S.hist.pop(); changed(); } };
   $('#reset').onclick = async () => { if (await dialog(t('resetTitle'), t('confirmReset'), [[t('cancel'), false], [t('reset'), true, true]])) { pushHist(); S.cur.over.fill(0); changed(); } };
   // template export / PNG import (same size as the texture, or any multiple)
@@ -224,7 +270,9 @@
   $('#imp').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importTex(f); };
   async function importTex(f) {
     if (!S.cur) return;
-    const img = await loadImg(URL.createObjectURL(f)); const c = document.createElement('canvas'); c.width = TW; c.height = TH;
+    const img = await loadImg(URL.createObjectURL(f));
+    if (img.width % TW || img.height % TH || img.width / TW !== img.height / TH) return placeStart(img, f);   // not a pattern: a layer to place
+    const c = document.createElement('canvas'); c.width = TW; c.height = TH;
     const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(img, 0, 0, TW, TH); const p = x.getImageData(0, 0, TW, TH).data;
     pushHist(); const o = S.cur.orig, ov = S.cur.over;
     for (let i = 0; i < TW * TH; i++) { const a = i * 4; if (p[a + 3] < 128) continue; const same = Math.abs(p[a] - o[a]) + Math.abs(p[a + 1] - o[a + 1]) + Math.abs(p[a + 2] - o[a + 2]) < 6;
@@ -232,6 +280,20 @@
     changed();
   }
   const loadImg = (src) => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = src; });
+  // an imported image laid as a layer: one of its colours (a JPG's background) can be made transparent
+  function keyed(im, hex, tol) {
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    if (hex == null) return c;
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, [r, g, b] = hex2(hex);
+    for (let i = 0; i < p.length; i += 4) { const e = Math.abs(p[i] - r) + Math.abs(p[i + 1] - g) + Math.abs(p[i + 2] - b); if (e <= tol) p[i + 3] = 0; else if (e <= tol * 1.5) p[i + 3] = Math.min(p[i + 3], Math.round(255 * (e - tol) / (tol * 0.5 + 1))); }
+    x.putImageData(d, 0, 0); return c;
+  }
+  function corner(im) {   // the image's background colour, if its 4 corners agree (a JPG on a plain background): '#rrggbb' or null
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    const px = [[0, 0], [im.width - 1, 0], [0, im.height - 1], [im.width - 1, im.height - 1]].map(([a, b]) => x.getImageData(a, b, 1, 1).data);
+    const hex = '#' + [0, 1, 2].map((k) => px[0][k].toString(16).padStart(2, '0')).join('');
+    return px.every((q) => q[3] > 200 && Math.abs(q[0] - px[0][0]) + Math.abs(q[1] - px[0][1]) + Math.abs(q[2] - px[0][2]) < 40) ? hex : null;
+  }
   function dl(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 
   // ---------- skin files: only the painted texels are stored (never the game's own pixels)
@@ -253,7 +315,7 @@
     const c = document.createElement('canvas'); c.width = TW; c.height = TH; c.getContext('2d').putImageData(new ImageData(S.cur.over.slice(), TW, TH), 0, 0);
     const j = { format: 'cb2skin', version: 1, name, author, rider: S.cur.r.id, slot: S.cur.s.id, replaces: S.cur.r.name + ' — ' + slotLabel(S.cur.s), png: c.toDataURL('image/png') };
     const file = meta.file && meta.name === name ? meta.file : name.replace(/[^\w\- ]+/g, '_') + '.cb2skin.json';   // reopened from the game's folder: same file
-    const blob = new Blob([JSON.stringify(j, null, 1)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(j, null, 2) + "\n"], { type: 'application/json' });
     const r = pc ? await S.out(blob, file, 'customcostumes') : (dl(blob, file), { how: 'dl', name: file });
     if (r.how !== 'cancel') S.cur.meta = { name, author, file };
     if (pc) $('#skinWhere').textContent = r.how === 'game' ? t('gSaved', file, 'customcostumes') : r.how === 'dl' ? t('pcSkinWhere') + (r.err ? ' (' + r.err + ')' : '') : $('#skinWhere').textContent;
@@ -309,9 +371,13 @@
   const FOV = 30;
   let renderer, scene, camera, mesh, group, glTex, glCanvasCtx, ground, yaw = -Math.PI / 2 + 0.6, pitch = 0.1, zoom = 1, spinOn = true, hold = 0, radius = 400;
   S.hold = () => (hold = Infinity); S.release = () => (hold = performance.now() + 1500);
-  const camAt = (cam, yw, R, z = 1) => {   // far enough to see the whole height (1966) and width (2 R) of the model
-    const tf = Math.tan(FOV * Math.PI / 360), d = (Math.max(1060 / tf, R * 1.15 / (tf * cam.aspect)) + R * 0.6) * z;
-    cam.position.set(Math.sin(yw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yw) * Math.cos(pitch) * d); cam.lookAt(0, 0, 0);
+  // the framing: the whole rider, or a close-up of the top (jacket) or of the bottom (pants), chosen with the lists of
+  // the Costume Editor or the Tout / Haut / Bas buttons; [centre height, half-height shown], reached smoothly
+  const FOC = { all: [0, 1060], top: [460, 640], bot: [-470, 600] }; let fy = 0, fh = 1060;
+  S.focus = 'all'; S.setFocus = (k) => { S.focus = FOC[k] ? k : 'all'; document.querySelectorAll('#vFoc button').forEach((b) => b.classList.toggle('on', b.dataset.f === S.focus)); };
+  const camAt = (cam, yw, R, z = 1, cy = 0, hh = 1060) => {   // far enough to see the height asked (1966 = all) and the width (2 R) of the model
+    const tf = Math.tan(FOV * Math.PI / 360), d = (Math.max(hh / tf, R * (hh < 1000 ? 0.8 : 1.15) / (tf * cam.aspect)) + R * 0.6) * z;
+    cam.position.set(Math.sin(yw) * Math.cos(pitch) * d, cy + Math.sin(pitch) * d, Math.cos(yw) * Math.cos(pitch) * d); cam.lookAt(0, cy, 0);
   };
   function initGL() {
     if (renderer) return;
@@ -323,14 +389,20 @@
     ground = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: 0x2a4062, transparent: true, opacity: 0.6 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -990; scene.add(ground);
     let drag = null, painting = false, over = false; const ray = new THREE.Raycaster();
     const pick = (e) => { if (S.view === 'menu') return null; const r = cv.getBoundingClientRect(); ray.setFromCamera({ x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 }, camera);
-      const h = mesh && ray.intersectObject(mesh)[0]; if (!h || !h.uv) return null; return [Math.min(TW - 1, Math.floor(h.uv.x * TW)), Math.min(TH - 1, Math.floor(h.uv.y * TH))]; };
+      // the first face hit that may be painted (through a locked board: what is behind it)
+      for (const h of mesh ? ray.intersectObject(mesh) : []) { if (!h.uv) continue; const x = Math.min(TW - 1, Math.floor(h.uv.x * TW)), y = Math.min(TH - 1, Math.floor(h.uv.y * TH));
+        if (S.cur && S.cur.m.lock && S.cur.m.lock[y * TW + x]) continue; return [x, y]; }
+      return null; };
     cv.oncontextmenu = (e) => e.preventDefault();
-    cv.onpointerenter = () => { over = true; S.hold(); };
-    cv.onpointerleave = () => { over = false; if (!drag && !painting) S.release(); };
+    // the rider stops while the pointer is ON him: a narrow band in the middle of the view, not the whole width
+    const onRider = (e) => { const r = cv.getBoundingClientRect(), half = Math.min(0.22 * r.width, 0.16 * r.height); return Math.abs(e.clientX - r.left - r.width / 2) < half; };
+    const hover = (e) => { const o = onRider(e); if (o === over) return; over = o; if (o) S.hold(); else if (!drag && !painting) S.release(); };
+    cv.onpointerenter = hover;
+    cv.onpointerleave = () => { if (over) { over = false; if (!drag && !painting) S.release(); } };
     cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); S.hold();
       if (e.button === 0 && $('#paint3d').checked) { const t = pick(e); if (t) { painting = true; S.paintUV(t[0], t[1], true); return; } }
       drag = [e.clientX, e.clientY]; };
-    cv.onpointermove = (e) => { if (painting) { const t = pick(e); if (t) S.paintUV(t[0], t[1], false); else S.endUV(); return; }
+    cv.onpointermove = (e) => { if (!drag && !painting) hover(e); if (painting) { const t = pick(e); if (t) S.paintUV(t[0], t[1], false); else S.endUV(); return; }
       if (!drag) return; yaw -= (e.clientX - drag[0]) * 0.01; pitch = Math.max(-0.5, Math.min(0.9, pitch + (e.clientY - drag[1]) * 0.01)); drag = [e.clientX, e.clientY]; };
     cv.onpointerup = cv.onpointercancel = (e) => { drag = null; painting = false; S.endUV(); if (!over || e.pointerType === 'touch') S.release(); };
     cv.onwheel = (e) => { e.preventDefault(); zoom = Math.max(0.35, Math.min(2.2, zoom * (e.deltaY > 0 ? 1.1 : 0.9))); };
@@ -338,11 +410,13 @@
     $('#rotL').onclick = turn(() => (yaw += Math.PI / 4)); $('#rotR').onclick = turn(() => (yaw -= Math.PI / 4));
     $('#rotF').onclick = turn(() => (yaw = S.view === 'menu' && menuSlot(S.cur) ? 0 : -Math.PI / 2)); $('#rotB').onclick = turn(() => (yaw = S.view === 'menu' && menuSlot(S.cur) ? Math.PI : Math.PI / 2));
     $('#spin').onclick = () => { spinOn = !spinOn; $('#spin').classList.toggle('on', spinOn); };
+    document.querySelectorAll('#vFoc button').forEach((b) => (b.onclick = () => S.setFocus(b.dataset.f)));
     const loop = () => {
       const w = cv.clientWidth, h = cv.clientHeight;
       if (w && h && (cv.width !== Math.floor(w * devicePixelRatio) || cv.height !== Math.floor(h * devicePixelRatio))) { renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); }
       if (spinOn && performance.now() > hold) yaw += 0.006;
-      camAt(camera, yaw, radius, zoom);
+      const [ty, th] = FOC[S.focus]; fy += (ty - fy) * 0.12; fh += (th - fh) * 0.12;
+      camAt(camera, yaw, radius, zoom, fy, fh);
       if (w && h) renderer.render(scene, camera); requestAnimationFrame(loop);
     };
     loop();
@@ -482,7 +556,8 @@
     // the two faces as large as the centre column allows (no scroll bar)
     function fitFaces() {
       const c = $('.bcenter'), W2 = c.clientWidth - 24, H2 = c.clientHeight - 24; if (W2 <= 0 || H2 <= 0) return;
-      const fw = Math.max(200, Math.min(W2, (H2 - 2 * 30 - 12 * 2 - 22) / 2 * 540 / 78, 1100)); $('#faces').style.setProperty('--fw', fw + 'px');
+      const sh = document.querySelector('.bshow'), shH = sh && sh.offsetParent ? sh.offsetHeight + 8 : 0;   // the showcase above the faces
+      const fw = Math.max(200, Math.min(W2, (H2 - shH - 2 * 30 - 2 * 18 - 12 * 2 - 22) / 2 * 540 / 78, 1100)); $('#faces').style.setProperty('--fw', fw + 'px');
     }
     new ResizeObserver(fitFaces).observe($('.bcenter'));
     const BSW = ['#000000', '#ffffff', '#3a3a3a', '#8a8a8a', '#c8102e', '#ff8a3d', '#f2c14e', '#4fd18b', '#2e86de', '#1b3a6b', '#8e44ad', '#f4a6c0', '#0a1626', '#ff7a1a', '#8fd3ff', '#2f7a5a', '#6b3b1a', '#e8f4ff'];
@@ -492,10 +567,11 @@
       header = null; regUI();
       S.disc.bootExe().then((p) => { region = p === '/SCUS_943.58' ? 'us' : 'eu'; regUI(); return S.disc.readFile(p); }).then((exe) => { header = Board.header(exe); if (card) setCard(card, cardName, true); }).catch((e) => ($('#mcInfo').textContent = t('error', e.message)));
       S.disc.readFile('/DATA/CHR/BOARD.DAT').then((dat) => { origs = Board.originals(dat); showOrig(); }).catch(() => { origs = []; showOrig(); });
+      cpu = []; Promise.all(['/DATA/CHR/ENEMY1.FBD', '/DATA/CHR/ENEMY2.FBD'].map((p) => S.disc.readFile(p))).then(([e1, e2]) => { cpu = Board.cpuBoards(e1, e2); showOrig(); }).catch(() => {});
       draw();
     }
     // the game's own designs (from the player's disc): editors.js shows them as cards
-    let origs = [];
+    let origs = [], cpu = [];   // cpu: the boards of Jicchi, Nick and Kelly (their texture)
     function showOrig() { document.dispatchEvent(new CustomEvent('cb2:boards')); }
     // the version decides the save's name: the disc's, or without a disc the one chosen here (or the card's own board)
     function regUI() { $('#bRegRow').hidden = !!S.disc; $('#bReg').value = region; }
@@ -573,8 +649,9 @@
     function fit(cover) { const m = cover ? Math.max : Math.min; P.s0 = m(FW / P.im.width, FH / P.im.height); P.z = 0; P.a = 0; P.ux = FW / 2; P.uy = FH / 2; syncSliders(); draw(); }
     async function importImage(file, k) {
       if (!file || !/^image\//.test(file.type)) return;
-      const im = await loadImg(URL.createObjectURL(file));
-      P = { face: k, im, ux: FW / 2, uy: FH / 2, s0: 1, z: 0, a: 0, flip: false }; fit(true);
+      const im = await loadImg(URL.createObjectURL(file)), bg = corner(im);
+      $('#bKey').value = bg || '#ffffff'; $('#bKeyOn').checked = !!bg && !/png|gif|webp/i.test(file.type);
+      P = { face: k, src: im, im: keyed(im, $('#bKeyOn').checked ? $('#bKey').value : null, +$('#bKeyTol').value), ux: FW / 2, uy: FH / 2, s0: 1, z: 0, a: 0, flip: false }; fit(true);
       $('#bPlace').hidden = false;
     }
     function endPlace(keep) {
@@ -587,6 +664,7 @@
     $('#bCover').onclick = () => P && fit(true);
     $('#bContain').onclick = () => P && fit(false);
     $('#bFlip').onclick = () => { if (P) { P.flip = !P.flip; draw(); } };
+    for (const id of ['#bKeyOn', '#bKey', '#bKeyTol']) $(id).oninput = () => { if (P) { P.im = keyed(P.src, $('#bKeyOn').checked ? $('#bKey').value : null, +$('#bKeyTol').value); draw(); } };
     $('#bPlaceOk').onclick = () => endPlace(true);
     $('#bPlaceCancel').onclick = () => endPlace(false);
     document.addEventListener('keydown', (e) => { if (!P) return; if (e.key === 'Enter') endPlace(true); else if (e.key === 'Escape') endPlace(false); });
@@ -594,6 +672,23 @@
     $('#bClear').onclick = () => { endPlace(false); hist.push(img.slice()); fillAll(col()); draw(); };
     // ready-made examples, drawn on the spot (top = rows 0-31, bottom = rows 32-63, nose on the left)
     const EX = {
+      // the Remix's own: night peak with its ski track; the logo on the bottom (Bungee, free font of the site)
+      peak(x) {
+        let g = x.createLinearGradient(0, 0, 0, 32); g.addColorStop(0, '#071222'); g.addColorStop(1, '#1f4f86'); x.fillStyle = g; x.fillRect(0, 0, W, 32);
+        x.fillStyle = '#fff'; for (const [a, b] of [[8, 4], [20, 10], [33, 3], [95, 5], [108, 12], [120, 4], [70, 3], [44, 9]]) x.fillRect(a, b, 1, 1);
+        x.fillStyle = '#fdf3c8'; x.beginPath(); x.arc(112, 8, 4, 0, 7); x.fill(); x.fillStyle = '#0b1b33'; x.beginPath(); x.arc(114, 7, 3.4, 0, 7); x.fill();
+        x.fillStyle = '#3d6a9c'; x.beginPath(); x.moveTo(0, 32); x.lineTo(0, 22); x.lineTo(14, 14); x.lineTo(26, 20); x.lineTo(40, 11); x.lineTo(58, 22); x.lineTo(76, 13); x.lineTo(92, 21); x.lineTo(106, 15); x.lineTo(128, 24); x.lineTo(128, 32); x.fill();
+        x.fillStyle = '#e8f4ff'; x.beginPath(); x.moveTo(30, 32); x.lineTo(58, 5); x.lineTo(66, 12); x.lineTo(74, 7); x.lineTo(104, 32); x.fill();
+        x.fillStyle = '#9db8d4'; x.beginPath(); x.moveTo(58, 5); x.lineTo(62, 18); x.lineTo(56, 32); x.lineTo(44, 32); x.fill(); x.beginPath(); x.moveTo(74, 7); x.lineTo(80, 20); x.lineTo(76, 32); x.lineTo(68, 32); x.fill();
+        x.strokeStyle = '#ff7a1a'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(58, 6); x.bezierCurveTo(70, 14, 50, 20, 64, 26); x.bezierCurveTo(70, 29, 66, 31, 62, 32); x.stroke();
+        g = x.createLinearGradient(0, 32, 0, 64); g.addColorStop(0, '#0e223d'); g.addColorStop(1, '#060f1d'); x.fillStyle = g; x.fillRect(0, 32, W, 32);
+        for (let i = -40; i < W + 40; i += 14) { x.fillStyle = 'rgba(255,122,26,.18)'; x.beginPath(); x.moveTo(i, 32); x.lineTo(i + 6, 32); x.lineTo(i - 10, 64); x.lineTo(i - 16, 64); x.fill(); }
+        x.textBaseline = 'alphabetic'; x.textAlign = 'left'; x.lineJoin = 'round';
+        x.font = '22px Bungee,Impact,sans-serif'; const w1 = x.measureText('CB2').width; x.font = '13px Bungee,Impact,sans-serif'; const w2 = x.measureText('REMIX').width, l = (W - (w1 + 3 + w2)) / 2;
+        x.font = '22px Bungee,Impact,sans-serif'; x.lineWidth = 3; x.strokeStyle = '#000'; x.strokeText('CB2', l, 57); x.fillStyle = '#e8f4ff'; x.fillText('CB2', l, 57);
+        x.font = '13px Bungee,Impact,sans-serif'; x.save(); x.translate(l + w1 + 3, 57); x.transform(1, 0, -0.25, 1, 0, 0); x.strokeText('REMIX', 0, 0); x.fillStyle = '#ff7a1a'; x.fillText('REMIX', 0, 0); x.restore();
+        x.fillStyle = '#ff7a1a'; x.fillRect(l + w1 + 3, 59, w2, 2);
+      },
       xmas(x) {
         let g = x.createLinearGradient(0, 0, 0, 32); g.addColorStop(0, '#b3121f'); g.addColorStop(1, '#7a0a14'); x.fillStyle = g; x.fillRect(0, 0, W, 32);
         x.fillStyle = '#fff'; x.beginPath(); x.moveTo(0, 32); for (let i = 0; i <= W; i += 8) x.quadraticCurveTo(i + 4, 24 + (i % 16 ? 2 : -1), i + 8, 27); x.lineTo(W, 32); x.fill();
@@ -606,15 +701,17 @@
         x.fillStyle = '#0f5a2b'; x.fillRect(16, 36, 96, 24);
         x.fillStyle = '#fff'; x.font = 'bold 13px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('HO HO HO', 64, 48);
       },
+      // hot-rod flames from the nose: 4 tongues curled at the tip, red outlined in dark, orange then yellow inside
       flames(x) {
-        x.fillStyle = '#111'; x.fillRect(0, 0, W, 64);
-        for (const y0 of [0, 32]) { for (let k = 0; k < 3; k++) { x.fillStyle = ['#ff3b00', '#ff8a00', '#ffd400'][k]; x.beginPath(); x.moveTo(0, y0 + 4 + k * 3); for (let i = 0; i < 9; i++) { const xx = 6 + i * (70 - k * 12) / 9; x.quadraticCurveTo(xx + 6, y0 + (i & 1 ? 2 + k * 3 : 14), xx + 10, y0 + 16); } x.lineTo(0, y0 + 28 - k * 3); x.fill(); } }
-      },
-      peak(x) {
-        let g = x.createLinearGradient(0, 0, 0, 32); g.addColorStop(0, '#0a1626'); g.addColorStop(1, '#2a5a8c'); x.fillStyle = g; x.fillRect(0, 0, W, 32);
-        x.fillStyle = '#e8f4ff'; x.beginPath(); x.moveTo(20, 32); x.lineTo(52, 6); x.lineTo(64, 16); x.lineTo(80, 4); x.lineTo(112, 32); x.fill();
-        x.fillStyle = '#9db8d4'; x.beginPath(); x.moveTo(52, 6); x.lineTo(58, 32); x.lineTo(44, 32); x.fill(); x.beginPath(); x.moveTo(80, 4); x.lineTo(86, 32); x.lineTo(72, 32); x.fill();
-        x.fillStyle = '#ff7a1a'; x.fillRect(0, 32, W, 32); x.fillStyle = '#0a1626'; x.font = 'bold 15px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('CB2 REMIX', 64, 48);
+        for (const y0 of [0, 32]) { const g = x.createLinearGradient(0, y0, 0, y0 + 32); g.addColorStop(0, '#202020'); g.addColorStop(0.5, '#080808'); g.addColorStop(1, '#202020'); x.fillStyle = g; x.fillRect(0, y0, W, 32); }
+        const T = [[5, 92, 4.6, -6], [12.5, 70, 4.8, 5], [19.5, 110, 5, -5], [27, 80, 4.6, 6]];   // centre, length, half thickness, curl
+        const path = (y0, s, ts, base, flip) => { x.beginPath(); x.rect(-2, y0, base + 2, 32);
+          for (const [yc0, len0, th0, c0] of T) { const yc = y0 + (flip ? 32 - yc0 : yc0), len = len0 * s, th = th0 * ts, c = (flip ? -c0 : c0) * ts;
+            x.moveTo(base - 2, yc - th); x.bezierCurveTo(len * 0.5, yc - th * 1.15, len * 0.82, yc - th * 0.9 + c * 0.2, len, yc + c);
+            x.bezierCurveTo(len * 0.86, yc + c * 0.15, len * 0.8, yc + th * 0.4, len * 0.62, yc + th * 0.75); x.bezierCurveTo(len * 0.4, yc + th * 1.1, base, yc + th * 1.1, base - 2, yc + th); x.closePath(); } };
+        for (const [y0, flip] of [[0, false], [32, true]]) { x.save(); x.beginPath(); x.rect(0, y0, W, 32); x.clip();
+          x.fillStyle = '#e81600'; path(y0, 1, 1, 20, flip); x.lineWidth = 2.2; x.lineJoin = 'round'; x.strokeStyle = '#300600'; x.stroke(); x.fill();
+          x.fillStyle = '#ff7400'; path(y0, 0.8, 0.62, 12, flip); x.fill(); x.fillStyle = '#ffd21a'; path(y0, 0.56, 0.34, 6, flip); x.fill(); x.restore(); }
       },
     };
     // ready-made examples, drawn on the spot -> RGBA 128 x 64
@@ -652,9 +749,10 @@
       catch (e) { S.dialog('Cool Boarders 2 Remix', e.message, [[t('ok'), true, true]]); }
     };
     $('#bFmt').onchange = (e) => { if (card && /^cb2_|^carte\./.test(cardName)) cardName = cardName.replace(/\.(srm|mcd)$/i, e.target.value); };
+    if (document.fonts) document.fonts.load('22px Bungee').then(showOrig, () => {});   // the examples' logo font
     regUI(); draw();
     return { init, redraw: draw, lang: () => { showOrig(); palette(); }, setCard, load, blank, importImage, png: pngText, savePC, exRGBA, EX: Object.keys(EX), fitFaces,
-      get origs() { return origs; }, get baseIdx() { return baseIdx; }, get card() { return card; }, get cardName() { return cardName; }, get rgba() { return img; }, get ver() { return ver; } };
+      get origs() { return origs; }, get cpu() { return cpu; }, get baseIdx() { return baseIdx; }, get card() { return card; }, get cardName() { return cardName; }, get rgba() { return img; }, get ver() { return ver; } };
   })();
 
   // ---------- patch panel (Remix)
@@ -728,17 +826,20 @@
   })();
   // the game as configured: mods + outfits (+ the Workshop's own edits) -> sector map, ready for d.build / composeSoundtrack
   async function configuredSectors(d, { mods, skins, slots = [] }, L) {
-    let sec = {}, loc = S.loc, chr0 = S.chr;
+    let sec = {}, loc = S.loc, chr0 = S.chr, crew = S.crewLoc;
+    const crewOff = () => { const n = [...new Set(slots.filter((x) => x.s.crew).map((x) => x.r.name))]; return n.length ? new Error(t('crewNeed', n.join(', '))) : null; };
+    if (!(mods ? mods.includes('crew') : crew) && crewOff()) throw crewOff();   // Jicchi, Nick, Kelly: only in a Remix with crew
     const user = async (l) => (sec[l] ? (sec[l] instanceof Uint8Array ? sec[l] : sec[l].data) : d.user(l));
     const putFile = async (lba, bytes) => { for (let k = 0; k < Math.ceil(bytes.length / 2048); k++) { const u = (await user(lba + k)).slice(); u.set(bytes.subarray(k * 2048, Math.min(bytes.length, (k + 1) * 2048)));
       sec[lba + k] = sec[lba + k] && !(sec[lba + k] instanceof Uint8Array) ? { sub: sec[lba + k].sub, data: u } : u; } };
     const readF = async (p) => { const e = d.files[p], out = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < out.length / 2048; k++) out.set(await user(e.lba + k), k * 2048); return out.subarray(0, e.size); };
-    if (mods) { L(t('patchApplying')); sec = await d.applyMods(await modsPkg(), mods, L); loc = remixLoc(await readF('/SCES_009.92')); if (S.chr) chr0 = await readF('/TITLE/CHR.DAT'); }
+    if (mods) { L(t('patchApplying')); sec = await d.applyMods(await modsPkg(), mods, L); const exe = await readF('/SCES_009.92'); loc = remixLoc(exe); crew = crewLoc(exe); if (S.chr) chr0 = await readF('/TITLE/CHR.DAT'); }
     for (const i of skins || []) { const k = S.skinIdx[i]; if (!k) continue; L(t('skinApplying', k.name)); await applySkin(await (await fetch('skins/' + k.file)).json()); slots.push(S.cur); }
     slots = [...new Set(slots)];
+    if (!crew && crewOff()) throw crewOff();
     for (const x of slots) {
       const nf = CB2.fromRGBA(x.f, x.m.pm, composite(x), (() => { const ch = new Uint8Array(TW * TH); for (let i = 0; i < TW * TH; i++) ch[i] = x.over[i * 4 + 3] ? 1 : 0; return ch; })());
-      const bytes = CB2.writeFBD(nf); await putFile(d.files[x.s.file].lba, bytes); L('✓ ' + x.r.name + ' — ' + slotLabel(x.s));
+      const bytes = CB2.writeFBD(nf); await putFile(x.s.crew ? crew[x.s.crew[0]].tex[x.s.crew[1]].lba : d.files[x.s.file].lba, bytes); L('✓ ' + x.r.name + ' — ' + slotLabel(x.s));
       if (x.s.enemy && loc) { const e = loc[x.s.enemy]; const raw = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < raw.length / 2048; k++) raw.set(await user(e.lba + k), k * 2048);
         await putFile(e.lba, CB2.patchEnemy(raw.subarray(0, e.size), bytes)); L(t('compTex')); }
     }
@@ -803,6 +904,6 @@
   });
   I18N.apply();
 
-  window.CB2App = { S, useDisc, setUS, renderMods, patchState, discState, cfgChanged, MODS, BD, applySkin, importTex, noDisc, dl, configuredSectors,
+  window.CB2App = { S, modsPkg, useDisc, setUS, renderMods, patchState, discState, cfgChanged, MODS, BD, applySkin, importTex, noDisc, dl, configuredSectors,
     selectSlot, getSlot, thumb, skinOver, copyFrom, blankSlot, applyOver, composite: () => composite(), saveSkin, slotLabel, openBuild: () => $('#btnBuild').onclick(), say };
 })();
