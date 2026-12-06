@@ -91,6 +91,9 @@ FEATURES = [   # id, French name, English name, description FR, description EN
     ('tricknames', 'Noms des figures', 'Trick names',
      'Le nom de chaque figure réussie (« 360 Melancholy », « Fakie to BackFlip Indy Grab »…) s’affiche sous le rider, comme dans la démo du jeu : Free Style, Half Pipe et 1re épreuve de la Compétition (le Big Air les montre déjà ; pas au Board Park, au Boarder Cross ni à deux). Réglable dans l’écran REMIX (onglet GAME : TRICK NAMES).',
      'The name of each trick you land (“360 Melancholy”, “Fakie to BackFlip Indy Grab”…) is shown under the rider, as in the game’s demo: Free Style, Half Pipe and the Competition’s first stage (the Big Air already shows them; not in the Board Park, the Boarder Cross or with two players). Switched on the REMIX screen (GAME tab: TRICK NAMES).'),
+    ('nosect', 'Chrono sans secteurs', 'Timer without sections',
+     'En course, le tableau de bord ne montre plus que le chrono (TIME) : plus de lignes SECT1, SECT2, SECT3 à gauche ni de temps record du secteur à droite (RECORD garde TOTAL et TRICK). Free Style, 1re épreuve de la Compétition et courses à deux.',
+     'In a race, the HUD only shows the timer (TIME): no more SECT1, SECT2, SECT3 lines on the left nor the section record on the right (RECORD keeps TOTAL and TRICK). Free Style, the Competition’s first stage and two-player races.'),
     ('sign', 'Signature sur l’écran titre', 'Signature on the title screen',
      'Sur l’écran titre, sous le copyright : « Mod by soaresden - 11-2026 », discret, dans le style du copyright. Décoche pour un écran titre sans signature.',
      'On the title screen, under the copyright line: “Mod by soaresden - 11-2026”, small, in the copyright’s style. Untick for a title screen without it.'),
@@ -300,6 +303,8 @@ def generate(pal_chd, ref_chd, pal_fs, delta_gz):
     pkg['ops']['touches'] = _tc.ops(O)
     import tricknames as _tn
     pkg['ops']['tricknames'] = _tn.ops(O)
+    import nosect as _ns
+    pkg['ops']['nosect'] = _ns.ops(O)
     import radar as _rd      # heads made by crew's operations (face, icons), repeated so that the mod works alone
     pkg['ops']['radar'] = _rd.ops(O, _cw.ALIASV, _cw.BASEV, _cw.MODESV, _cw.FBD, _cw.ICON_X, _cw.ICON_Y, _cw.ICON_CLUT_X, _cw.ICON_CLUT_Y,
                                   [_cw.face_op(), _cw.icons_op()])
@@ -343,7 +348,7 @@ def apply(disc, pkg, feats, log=lambda m: None):
     def buf(p):
         if p not in files: files[p] = bytearray(orig(p))
         return files[p]
-    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'options', INPUT, 'input_noair', BRAND, 'sign', 'sign_r') if f in feats]
+    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'options', INPUT, 'input_noair', BRAND, 'sign', 'sign_r') if f in feats]
     for feat in order:
         for op in pkg['ops'][feat]:
             t = op[0]
@@ -893,7 +898,7 @@ def load(path): return json.loads(gzip.decompress(open(path, 'rb').read()))
 B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 # bit order of the configuration code: fixed (never reorder; new mods go at the end), the same as the site's seed.js
 IDS = ['unlock', 'special', 'hardmirror', 'riders', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'crew', 'rear',
-       'news', 'hplive', 'options', 'radar', 'sign', 'speedo', 'camview', 'ridersel', 'boardlist', 'touches', 'tricknames']
+       'news', 'hplive', 'options', 'radar', 'sign', 'speedo', 'camview', 'ridersel', 'boardlist', 'touches', 'tricknames', 'nosect']
 assert sorted(IDS) == sorted(f[0] for f in FEATURES)
 RETIRED = {'lift', 'sign'}               # kept in IDS so that old codes still decode; no longer offered (v84: the signature
                                          # is always drawn, switched in the game: REMIX screen, GAME)
