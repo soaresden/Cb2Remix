@@ -716,7 +716,7 @@ static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
             break;                                    /* la suite (run[nr - 1]) est examinée à son tour */
         }
     for (int r = 0; r < nr; r++) {
-        int a = run[r].a, b = run[r].b, x0 = run[r].x0, x1 = run[r].x1, y = run[r].y, gauche = 0, droite = 0, dessus = b - a < 2;
+        int a = run[r].a, b = run[r].b, x0 = run[r].x0, x1 = run[r].x1, y = run[r].y, gauche = 0, droite = 0, dessus = 0, seul = b - a < 2;
         for (int j = 0; j < n && !dessus; j++) {
             const Prim *q = &list[j];
             if (!q->textured || q->kind > 1 || q->spray) continue;   /* poudre de la planche : passe sur les noms des figures */
@@ -727,7 +727,8 @@ static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
             if (k < cg[b] || gl_vide(q)) continue;
             if (qx >= x1) droite = 1; else if (qx + qw <= x0) gauche = 1; else dessus = 1;
         }
-        run[r].mode = dessus || (gauche && droite) ? 0 : droite ? 2 : 1;
+        /* un glyphe seul ne bouge que suivi d'un élément (chiffre d'un tableau devant « Pts » : « 0 Pts », comme « 181 Pts ») */
+        run[r].mode = dessus || (gauche && droite) ? 0 : droite ? 2 : seul ? 0 : 1;
     }
     /* lignes avec des éléments posés (touches) : recomposées en entier, éléments compris */
     {
@@ -940,44 +941,132 @@ static void hd_tableau8(Prim *list, int n, Glyphe *gl, int ngl) {
 #undef CR
 }
 
-/* Plaque ROUND n des résultats de la Compétition (affichage seul, demande du propriétaire) : le jeu la pose au milieu
- * de l'écran, à côté de « 2nd STAGE RESULT » ; elle est poussée à droite, son bord droit sur celui du tableau qui suit
- * (fin de la colonne POINT ou TIMELAG). Plaque = l'aplat sans texture qui contient le mot ROUND (page 384,256, case
- * 192,36, palette 784,465) ; tout ce qui tient dans son cadre (bords d'un point, mot, chiffre) bouge avec elle. Tableau =
- * le bord droit du plus large des aplats de plus de 100 points posés au-dessous. */
+/* En-têtes à droite des tableaux (affichage seul, demande du propriétaire : « la partie à droite doit venir être alignée
+ * avec la droite du tableau, c'est ça l'alignement et c'est pas un cas unique ») : le jeu pose la plaque ROUND n des
+ * résultats de la Compétition au milieu de l'écran, le bouton START du 1st STAGE RESULT un peu à sa gauche, le nom du
+ * parcours des écrans RANKING (records, fin du Big Air Contest...) centré ; chacun est poussé à droite, son bord droit
+ * visible sur celui du tableau qui suit (bord d'un point compris : fin de la colonne POINT, TOTAL ou TIMELAG, des
+ * pilules de planche du RANKING).
+ * Tableau = les aplats sans texture de plus de 100 points de large (lignes) posés jusqu'à 200 points sous l'en-tête ;
+ * son bord droit = le plus à droite de ces lignes et de leurs bords d'un point. En-têtes possibles, au-dessus de toutes
+ * ces lignes (rien de ce qui est entre deux lignes ou dessus ne bouge), dans la moitié droite du tableau, seuls à
+ * leur hauteur jusqu'au bord du tableau :
+ *  - plaque : aplat sans texture de 40 à 160 x 12 à 32 qui porte un élément texturé ; tout ce qui tient dans son
+ *    cadre (bords d'un point, mot, chiffre) bouge avec elle ; bord droit = son cadre ;
+ *  - élément texturé seul (bouton START) : bord droit = sa dernière colonne opaque ;
+ *  - ligne de la petite police (nom du parcours) : bord droit = l'encre de sa dernière lettre (après hd_chasse).
+ * Les plaques de gauche (1st STAGE RESULT, CLEAR RANK, 1stTRY, RANKING...) partent déjà du bord gauche du tableau. */
 static void hd_boite(const Prim *q, int *x0, int *y0, int *x1, int *y1) {
     if (q->kind == 1) { *x0 = q->v[0].x; *y0 = q->v[0].y; *x1 = *x0 + q->w; *y1 = *y0 + q->h; }
     else { *x0 = q->minx; *y0 = q->miny; *x1 = q->maxx; *y1 = q->maxy; }
 }
-static void hd_round(Prim *list, int n) {
-    for (int i = 0; i < n; i++) {
-        const Prim *p = &list[i];
-        if (p->kind != 1 || !p->textured || p->w != 48 || p->h != 16 || p->st.pg_x != 384 || p->st.pg_y != 256 || p->st.pg_depth != 0 ||
-            p->st.clut_x != 784 || p->st.clut_y != 465 || p->v[0].u != 192 || p->v[0].v != 36) continue;
-        int rx0, ry0, rx1, ry1; hd_boite(p, &rx0, &ry0, &rx1, &ry1);
-        int fx0 = 0, fy0 = 0, fx1 = 0, fy1 = 0, fw = 1 << 30;
-        for (int j = 0; j < n; j++) {              /* l'aplat de la plaque : le plus petit qui contient le mot */
-            const Prim *q = &list[j]; if (q->kind != 0 || q->textured) continue;
-            int a, b, c, d; hd_boite(q, &a, &b, &c, &d);
-            if (a <= rx0 && b <= ry0 && c >= rx1 && d >= ry1 && c - a < fw) { fx0 = a; fy0 = b; fx1 = c; fy1 = d; fw = c - a; }
-        }
-        if (fw > 160) continue;
-        int tab = -1, droite = fx1;
-        for (int j = 0; j < n; j++) {
-            const Prim *q = &list[j]; if (q->kind > 1 || q->textured) continue;
-            int a, b, c, d; hd_boite(q, &a, &b, &c, &d);
-            if (c - a > 100 && b >= fy1 && b < fy1 + 200 && c > tab) tab = c;
-            if (a >= fx0 - 2 && b >= fy0 - 2 && c <= fx1 + 2 && d <= fy1 + 2 && c > droite) droite = c;
-        }
-        int dx = tab - droite;
-        if (tab < 0 || dx <= 0 || dx > 200) continue;
-        for (int j = 0; j < n; j++) {
-            Prim *q = &list[j]; if (q->kind > 1) continue;
-            int a, b, c, d; hd_boite(q, &a, &b, &c, &d);
-            if (a >= fx0 - 2 && b >= fy0 - 2 && c <= fx1 + 2 && d <= fy1 + 2) gl_bouge(q, dx);
-        }
-        return;
+static int hd_3d(const Prim *q) { return q->kind == 0 && (q->v[0].z > 0 || q->v[1].z > 0 || q->v[2].z > 0); }
+#define ET_MAX 64
+static void hd_entete(Prim *list, int n, const Glyphe *gl, int ngl) {
+    struct { int x0, y0, x1, y1; } lg[ET_MAX]; int nl = 0;                          /* lignes des tableaux */
+    struct { int x0, y0, x1, y1, sorte, j, g0, g1; float droite; } c[ET_MAX]; int nc = 0;   /* sorte : 0 plaque, 1 élément, 2 ligne de texte */
+    for (int j = 0; j < n && nl < ET_MAX; j++) {
+        const Prim *q = &list[j]; int a, b, d, e;
+        if (q->kind > 1 || q->textured || hd_3d(q)) continue;
+        hd_boite(q, &a, &b, &d, &e);
+        if (d - a > 100 && e - b <= 40) { lg[nl].x0 = a; lg[nl].y0 = b; lg[nl].x1 = d; lg[nl].y1 = e; nl++; }
     }
+    if (!nl) return;
+    u8 *pris = calloc((size_t)n + 1, 1); if (!pris) return;                       /* glyphes (lignes de texte) */
+    for (int k = 0; k < ngl; k++) { pris[gl[k].i] = 1; if (gl[k].i2 >= 0) pris[gl[k].i2] = 1; }
+    for (int j = 0; j < n && nc < ET_MAX; j++) {                                  /* plaques */
+        const Prim *q = &list[j]; int a, b, d, e, k, dej = 0;
+        if (q->kind != 0 || q->textured || hd_3d(q)) continue;
+        hd_boite(q, &a, &b, &d, &e);
+        if (d - a < 40 || d - a > 160 || e - b < 12 || e - b > 32) continue;
+        for (k = 0; k < nc && !dej; k++) dej = c[k].x0 == a && c[k].y0 == b && c[k].x1 == d && c[k].y1 == e;
+        if (dej) continue;
+        int porte = 0, droite = d;
+        for (k = 0; k < n; k++) {
+            const Prim *r = &list[k]; int ra, rb, rc, rd;
+            if (r->kind > 1 || hd_3d(r)) continue;
+            hd_boite(r, &ra, &rb, &rc, &rd);
+            if (ra < a - 2 || rb < b - 2 || rc > d + 2 || rd > e + 2) continue;
+            if (r->textured) porte = 1; else if (rc > droite) droite = rc;
+        }
+        if (!porte) continue;
+        c[nc].x0 = a; c[nc].y0 = b; c[nc].x1 = d; c[nc].y1 = e; c[nc].sorte = 0; c[nc].j = j; c[nc].droite = (float)droite; nc++;
+    }
+    int np = nc;
+    for (int j = 0; j < n && nc < ET_MAX; j++) {                                  /* éléments texturés seuls */
+        const Prim *q = &list[j]; int a, b, d, e, k, dans = 0;
+        if (q->kind != 1 || !q->textured || pris[j] || q->flipx || q->flipy) continue;
+        hd_boite(q, &a, &b, &d, &e);
+        if (d - a < 16 || d - a > 128 || e - b < 8 || e - b > 32) continue;
+        for (k = 0; k < np && !dans; k++) dans = a >= c[k].x0 - 2 && b >= c[k].y0 - 2 && d <= c[k].x1 + 2 && e <= c[k].y1 + 2;
+        if (dans || gl_vide(q)) continue;
+        const RState *s = &q->st; int cx = s->pg_depth >= 2 ? 0 : s->clut_x, cy = s->pg_depth >= 2 ? 0 : s->clut_y, der = -1;
+        for (int i = 0; i < q->w; i++) for (int jj = 0; jj < q->h; jj++)
+            if (hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (q->v[0].u + i) & 255, (q->v[0].v + jj) & 255)) { der = i; break; }
+        c[nc].x0 = a; c[nc].y0 = b; c[nc].x1 = d; c[nc].y1 = e; c[nc].sorte = 1; c[nc].j = j; c[nc].droite = (float)(a + der + 1); nc++;
+    }
+    for (int g = 0; g < ngl && nc < ET_MAX;) {                                    /* lignes de texte (gl : triés par y puis x) */
+        int h = g + 1;
+        while (h < ngl && gl[h].y == gl[g].y && gl[h].x - gl[h - 1].x <= 16) h++;
+        const Prim *q0 = &list[gl[g].i]; int a = q0->kind == 1 ? q0->v[0].x : q0->minx, b = gl[g].y, d = a, e = b + 12, k, dans = 0; float dr = -1e9f;
+        for (k = g; k < h; k++) {
+            const Prim *q = &list[gl[k].i]; int x = q->kind == 1 ? q->v[0].x : q->minx; float l, r;
+            if (x < a) a = x; if (x + 8 > d) d = x + 8;
+            if (hd2d_chasse_encre(gl[k].rec, &l, &r) && x + r > dr) dr = x + r;
+        }
+        for (k = 0; k < np && !dans; k++) dans = a >= c[k].x0 - 2 && b >= c[k].y0 - 2 && d <= c[k].x1 + 2 && e <= c[k].y1 + 2;
+        if (!dans && dr > -1e8f) { c[nc].x0 = a; c[nc].y0 = b; c[nc].x1 = d; c[nc].y1 = e; c[nc].sorte = 2; c[nc].j = -1; c[nc].g0 = g; c[nc].g1 = h; c[nc].droite = dr; nc++; }
+        g = h;
+    }
+    for (int k = 0; k < nc; k++) {
+        int tx0 = 1 << 30, tx1 = -1, ty0 = 1 << 30, ty1 = -1, ok = 1, nlg = 0;
+        for (int l = 0; l < nl && ok; l++) {
+            if (lg[l].x0 < c[k].x1 && lg[l].x1 > c[k].x0 && lg[l].y0 < c[k].y1 && lg[l].y1 > c[k].y0) ok = 0;   /* sur une ligne */
+            else if (lg[l].x0 < c[k].x1 && lg[l].x1 > c[k].x0 && lg[l].y0 < c[k].y0) ok = 0;                     /* sous une ligne */
+            else if (lg[l].y0 >= c[k].y1 - 1 && lg[l].y0 < c[k].y1 + 200) {
+                if (lg[l].x0 < tx0) tx0 = lg[l].x0; if (lg[l].x1 > tx1) tx1 = lg[l].x1;
+                if (lg[l].y0 < ty0) ty0 = lg[l].y0; if (lg[l].y1 > ty1) ty1 = lg[l].y1;
+                nlg++;
+            }
+        }
+        /* pas de tableau dessous (au moins trois lignes, la première à moins de 80 points : pas la barre du nom de la
+         * figure sous le score du half-pipe), ou moitié gauche */
+        if (!ok || nlg < 3 || ty0 > c[k].y1 + 80 || c[k].x0 + c[k].x1 <= tx0 + tx1) continue;
+        int T = tx1, col[4] = { 0, 0, 0, 0 };
+        for (int j = 0; j < n; j++) {                                             /* bords d'un point des lignes : colonnes */
+            const Prim *q = &list[j]; int a, b, d, e;                             /* de points (pas la ligne rouge de CLEAR RANK) */
+            if (q->kind > 1 || q->textured || hd_3d(q)) continue;
+            hd_boite(q, &a, &b, &d, &e);
+            if (a >= tx1 - 2 && a <= tx1 + 1 && d - a == 1 && b >= ty0 - 2 && e <= ty1 + 2) col[a - tx1 + 2] += e - b;
+        }
+        for (int i = 0; i < 4; i++) if (col[i] >= 8 && tx1 - 2 + i + 1 > T) T = tx1 - 2 + i + 1;
+        for (int m = 0; m < nc && ok; m++) {                                      /* seul à sa hauteur jusqu'au bord du tableau */
+            if (m == k || c[m].y0 >= c[k].y1 || c[m].y1 <= c[k].y0) continue;
+            if (c[m].x0 >= c[k].x1 && c[m].x0 < T) ok = 0;
+        }
+        for (int j = 0; j < n && ok; j++) {                                       /* ni suivi jusqu'au bord, ni bout d'un groupe */
+            const Prim *q = &list[j]; int a, b, d, e;                             /* collé à sa gauche (chiffres d'un score) */
+            if (!q->textured || q->kind > 1 || hd_3d(q) || pris[j]) continue;
+            hd_boite(q, &a, &b, &d, &e);
+            if (e - b > 32 || d - a < 4 || b >= c[k].y1 || e <= c[k].y0) continue;
+            if (a < c[k].x0 - 2 && d >= c[k].x0 - 6 && d <= c[k].x1 && !gl_vide(q)) { ok = 0; continue; }
+            if (a < c[k].x1 || a >= T) continue;
+            if (c[k].sorte == 0 && a >= c[k].x0 - 2 && b >= c[k].y0 - 2 && d <= c[k].x1 + 2 && e <= c[k].y1 + 2) continue;
+            if (!gl_vide(q)) ok = 0;
+        }
+        int dx = (int)floorf(T - c[k].droite + 0.5f);
+        if (!ok || dx <= 0 || dx > 200) continue;
+        if (c[k].sorte == 0) {
+            for (int j = 0; j < n; j++) {
+                Prim *q = &list[j]; int a, b, d, e;
+                if (q->kind > 1 || hd_3d(q)) continue;
+                hd_boite(q, &a, &b, &d, &e);
+                if (a >= c[k].x0 - 2 && b >= c[k].y0 - 2 && d <= c[k].x1 + 2 && e <= c[k].y1 + 2) gl_bouge(q, dx);
+            }
+        } else if (c[k].sorte == 1) gl_bouge(&list[c[k].j], dx);
+        else for (int g = c[k].g0; g < c[k].g1; g++) { gl_bouge(&list[gl[g].i], dx); if (gl[g].i2 >= 0) gl_bouge(&list[gl[g].i2], dx); }
+    }
+    free(pris);
 }
 
 /* avant chaque lot : tuiles de chaque primitive texturée (calculées ou refaites si besoin) */
@@ -1080,7 +1169,7 @@ static void hd_prepass(Prim *list, int n) {
         for (int tv = tv0; tv <= tv1; tv++) for (int tu = tu0; tu <= tu1; tu++) hd_ptr[hd_np++] = hd_tile(s, tu, tv);
     }
     if (ngl) hd_chasse(list, n, gl, ngl);
-    hd_round(list, n);
+    hd_entete(list, n, gl, ngl);   /* en-têtes à droite des tableaux, sur le bord droit du tableau */
     /* colonnes du HUD (affichage seul) : les cases de la ligne d'une étiquette ancre sont décalées (valeurs SECT1-3 au x de TIME) */
     for (int a = 0; a < nanc; a++) {
         const Hd2dColonne *c = &hd2d_colonnes[anc[a].c];
