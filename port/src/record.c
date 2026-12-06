@@ -78,6 +78,7 @@ static void rec_frame(RecGrab grab, double t, int wide) {
     int w, h; const u32 *img = grab(t, &w, &h);
     memset(rec_canvas, 0, (size_t)rec_W * rec_H * 3);
     if (w > 0 && h > 0) {
+        if (w * 9 >= h * 15) wide = 1;   /* écran 2D déjà recomposé en 16:9 (large.c) : pas à resserrer en 4:3 */
         int dw = wide ? rec_W : rec_H * 4 / 3, dh = rec_H;
         if (dw > rec_W) { dw = rec_W; dh = rec_W * 3 / 4; }
         blit(img, w, h, (rec_W - dw) / 2, (rec_H - dh) / 2, dw, dh);

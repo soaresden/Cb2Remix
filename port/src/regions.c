@@ -1,4 +1,4 @@
-/* Contenus de l'autre version (onglet VERSIONS du menu, tout coupé par défaut) : écran titre, panneaux publicitaires
+/* Contenus de l'autre version (onglets JEU et SON du menu, tout coupé par défaut) : écran titre, panneaux publicitaires
  * et musique de chargement du disque européen (SCES-00992) dans le jeu américain (SCUS-94358), ou l'inverse. L'autre
  * disque est celui des musiques de l'autre version (version.c : chemin donné, sinon cherché à côté du disque ou de
  * l'exe) ; ses fichiers sont lus à l'exécution, rien n'est copié dans le dépôt. Enquête : docs/pal_vs_usa.md.
@@ -279,7 +279,7 @@ void regions_apply(void) {
     if (reg_loadmus) prepare_loadmus();
 }
 
-/* ------------------------------------------------------------------ menu (onglet VERSIONS) et réglages */
+/* ------------------------------------------------------------------ menu (onglets JEU et SON) et réglages */
 static const char *label(int on) {
     if (!on) return "d'origine";
     if (other_ver < 0) return "autre version introuvable";

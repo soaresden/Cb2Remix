@@ -1,4 +1,4 @@
-/* Aperçu « sans / avec » dans le menu (onglet AFFICHAGE) : l'image en cours du jeu (celle qui est derrière le menu)
+/* Aperçu « sans / avec » dans le menu (onglets ÉCRAN et GRAPHISMES) : l'image en cours du jeu (celle qui est derrière le menu)
  * redessinée avec l'option coupée et avec l'option mise, pour montrer ce que change chaque réglage avant de le choisir.
  * Rien n'est stocké : la dernière image envoyée par le jeu (liste de primitives gardée par gpu.c, gpu_record) est
  * redessinée hors écran (gpu_rerender, dans gpu_ivram) à l'ouverture du menu et à chaque changement de ligne ou de

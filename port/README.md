@@ -111,7 +111,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   affichage). Prix : une image du jeu de retard (40 ms). Les images qui contiennent des transferts vers la zone de
   dessin (films), et l'image affichée quand le jeu y dessine ou y transfère directement (écrans de chargement),
   s'affichent telles quelles. Hors course (menus à 50 images/s), l'image est identique à l'originale ;
-- **affichage et qualité automatique** (5 décembre 2026 ; mesures en fenêtre affichée, `PERF=1` sur la sortie d'erreur,
+- **affichage** (5 décembre 2026 ; mesures en fenêtre affichée, `PERF=1` sur la sortie d'erreur,
   `--client LxH` impose la taille de la zone d'affichage en test). Mesuré au départ d'une course x4, images fluides,
   neige, éclairage, textures lissées, zone 1536 x 864, machine chargée à 80-100 % par d'autres compilations : chaque
   image affichée coûtait 29 à 31 ms au fil principal (dessin x4 de l'image interpolée 15 ms, copie du fond 4 ms, fx 3 à
@@ -127,20 +127,8 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   le présentateur prend 7 ms par image en 1536 x 864 et 9 ms en 1920 x 1080 (étirement 2,5, copie 1,2, attente du
   rafraîchissement 5,4), sans retenir le fil principal. Mêmes scènes, mêmes effets : x3 49 / 66 / 117 images/s,
   x2 69 / 76 / 123. Le dessin logiciel x4
-  (1 200 primitives, 1,3 million de pixels) reste le mur sur ce processeur chargé, d'où la **qualité automatique**
-  (onglet CONFORT, clé `qualite_auto`, activée par défaut) : quand les images les plus lentes (95e centile de chaque
-  seconde, pas la moyenne : une image sur deux trop lente fait une saccade qu'une moyenne cachait) dépassent le budget
-  (16,7 ms par image affichée en mode fluide, émulation ou dessin par le fil de rendu ; 90 % d'un VBlank sinon) pendant
-  2 s, un cran de moins dans l'ordre éclairage, rendu x4 → x3, sensation de vitesse, images intermédiaires, neige en
-  dernier (l'effet le plus visible) (seuls les réglages activés comptent) ; nettement en dessous (95e centile sous 60 %
-  du budget) pendant 5 s, un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min), et **jamais pendant
-  une course** : le rétablir au milieu (moins de travail une fois coupé) faisait un va-et-vient visible, la neige qui
-  disparaît et revient, la cadence qui passe de 60 à 25 images/s et retour (« ça disparaît tout le temps et ça saute
-  l'image »). En x4 16:9 interpolé (16 cœurs chargés par d'autres programmes), neige + vitesse coûtent environ 10 ms par
-  image affichée (11 à 13 ms sans, 21 à 27 ms avec) : au-delà du budget, la qualité automatique coupe les images
-  intermédiaires et ne les rend qu'au menu. Les réglages du
-  joueur ne changent pas ; chaque pas est noté dans `cb2native.log` et affiché en bas du menu F1 (« Réglage
-  automatique en cours : … ») ;
+  (1 200 primitives, 1,3 million de pixels) reste le mur sur ce processeur chargé. Une **qualité automatique** (coupe d'effets quand l'image saccadait) a
+  existé du 5 au 6 décembre 2026 ; supprimée à la demande du propriétaire (les mesures ci-dessous datent d'elle) ;
 - **image fluide dessinée pendant l'émulation** (mode fluide, Windows) : l'image interpolée agrandie (et ses effets :
   neige, éclairage, vitesse, 16:9) est dessinée par un fil de rendu pendant que le fil principal émule les VBlank
   suivants, puis montrée au tour d'après (une image de retard, environ 16 ms). Le fil de rendu travaille sur un état
@@ -164,16 +152,19 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   un bandeau indique le mode pendant 2 secondes ;
 - **menu intégré** (F1 ou Échap ; L3+R3 à la manette) : les interrupteurs de l'écran REMIX (onglets COMP FREE AIR PIPE
   PARK GAME, lus et écrits en direct dans la mémoire du jeu : 16:9 et chocs tout de suite, les autres à la scène
-  suivante), l'affichage (plein écran, format auto/4:3/16:9 — auto suit l'option 16:9 du Remix —, lissage, résolution
-  interne, taille de fenêtre, fonds des courses réalistes ou d'origine, neige poudreuse, éclairage réaliste, sensation de vitesse ; chaque
-  ligne montre un aperçu « sans / avec » : l'image en cours du jeu redessinée hors écran avec l'option coupée puis mise,
-  en détail agrandi pour les textures, les sommets ou la neige), le volume,
-  l'onglet CONFORT (passer l'intro, jauge de charge des figures, sauvegarde rapide, musique des menus continue, qualité
-  automatique) et l'onglet VERSIONS (contenus de
-  l'autre version, plus bas). Réglages gardés dans `cb2native.ini`. La fenêtre prend le format de
+  suivante), puis les onglets du portage, rangés par thème (6 décembre 2026) : ÉCRAN (plein écran, taille de la
+  fenêtre, format auto/4:3/16:9 — auto suit l'option 16:9 du Remix —, écrans 2D en 16:9, résolution interne, lissage,
+  images fluides, compteur d'images, précision des sommets, perspective des textures),
+  GRAPHISMES (textes et logos redessinés, textures lissées, fonds des courses, arbres, tissus des costumes, neige du
+  sol, éclairage réaliste, poudre et flocons ; tous visibles en x2 à x4) — dans ces deux onglets, chaque ligne montre
+  un aperçu « sans / avec » : l'image en cours du jeu redessinée hors écran avec l'option coupée puis mise, en détail
+  agrandi pour les textures, les sommets ou la neige —, SON (volume, musiques, musique de
+  chargement, sous-titres du commentateur), JEU (passer l'intro, jauge de charge des figures, aperçu des parcours,
+  écran titre et panneaux de l'autre version, entrée REMIX du menu du jeu, sauvegarde rapide), PERSO et MANETTES ; la
+  barre des onglets défile (◀ ▶) si elle ne tient pas. Les contenus de l'autre version sont décrits plus bas (l'autre version, plus bas). Réglages gardés dans `cb2native.ini`. La fenêtre prend le format de
   l'image (16:9 : même hauteur, plus large) ; en 16:9, les courses (3D calculée en 16:9 par le jeu) prennent toute la
   largeur, et les **écrans 2D sont recomposés à la largeur de l'écran** (`src/large.c` ; case « Écrans 2D en 16:9 »
-  de l'onglet AFFICHAGE, `ecrans_2d_16_9=` dans l'ini, `--no-large` ; pas en graphismes d'origine, F2) : la dernière
+  de l'onglet ÉCRAN, `ecrans_2d_16_9=` dans l'ini, `--no-large` ; pas en graphismes d'origine, F2) : la dernière
   image du jeu est reprise sous forme de primitives et redessinée plus large, le fond est prolongé (un mur en carreaux
   est répété dans sa grille, un aplat ou un dégradé sans texture est étendu, une image — sol de neige, porte, photo de
   l'écran titre américain — est continuée d'après ses bords : couleur et grain de chaque ligne, lissés entre lignes
@@ -184,7 +175,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   Les vidéos et les images 24 bits posées telles quelles (écrans « Now Loading ») restent en 4:3 avec
   des bandes noires. Le jeu ne voit rien de tout cela et rien du jeu n'est stocké : le contenu vient de la mémoire
   vidéo du joueur au moment de l'image ;
-- **sous-titres du commentateur** (onglet AFFICHAGE, désactivés par défaut ; `sous_titres_commentateur=1` dans l'ini,
+- **sous-titres du commentateur** (onglet SON, désactivés par défaut ; `sous_titres_commentateur=1` dans l'ini,
   `--sous-titres` en test ; `src/soustitres.c`) : quand une voix part sur la voix 17 du SPU (celle du commentateur,
   `cmdq_add_bank1(0x20000, n)` et la file `sndq_add`), sa phrase s'affiche 2,5 s en bas de l'image, sur un fond
   semi-transparent, dans la police libre du HUD (Changa One, OFL, intégrée à l'exe par `#embed`), à la taille de la
@@ -193,7 +184,12 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   Half Pipe, épreuve TM, classement, podium, menus). La table (clé, numéro, phrase) est une recette : phrases
   transcrites par Whisper, à relire dans la page de correction, puis reportées par `tools/soustitres.py
   voix_commentateur.json`. Rien ne change dans le jeu (même `--hash`) ;
-- **aperçu des parcours** (prototype, `src/apercu_parcours.c`, pas encore dans le menu ; White Resort seulement) : la photo
+- **aperçu des parcours** (`src/apercu_parcours.c`, onglet JEU du menu F1 : « image du parcours » ou « photo
+  d'origine » ; le « survol animé » est abandonné depuis le 6 décembre 2026, ses fichiers `*_survol.apc` sont effacés
+  du cache ; les 15 vues — 10 descentes, les 3 tremplins du Big Air (Stadium Kicker, Ice Fang, Titan's Toe), Half Pipe, Board
+  Park — sont fabriquées en fond dès le
+  lancement, jusqu'à 3 processus à la fois selon le processeur, jamais lancées pendant une course ; une photo ROUND de
+  la Compétition est reconnue par le parcours en cours, et un élément non reconnu est réessayé) : la photo
   du parcours des écrans COURSE (hub Free Style et Compétition) et TOUR COMPETITION / ROUND (élément de 112 x 80 texels,
   reconnu à l'empreinte de ses couleurs) est remplacée, à l'affichage x2..x4, par une vue du vrai parcours rendue par le
   portage (x4, neige, éclairage, arbres redessinés) : cadre peint vert et transparent du jeu gardés, titre redessiné
@@ -240,7 +236,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   des rapports construits à la main (USB et Bluetooth, DualSense et DS4), la correspondance, la reconfiguration et
   l'aller-retour dans l'ini, puis liste les manettes branchées et montre pendant 10 s les touches appuyées ;
 - **sauvegarde rapide** (F5 ; la recharger : Maj+F5 ou F9 ; manette : stick droit enfoncé + LB / + RB ; ou l'onglet
-  CONFORT du menu) : l'état complet de la machine émulée (processeur, GTE, RAM, scratchpad, interruptions, DMA,
+  JEU du menu) : l'état complet de la machine émulée (processeur, GTE, RAM, scratchpad, interruptions, DMA,
   timers, mémoire vidéo et GPU, SPU et sa mémoire, lecteur CD avec l'audio XA en cours, MDEC, échange avec la manette)
   dans `cb2native_rapide.etat` à côté de l'exe (une place, 4 Mo ; `src/etat.c`). Chaque module décrit son état par une
   fonction `X_state(io)` qui sert à l'écriture comme à la lecture. Le fichier est écrit en entier puis renommé (jamais à
@@ -262,7 +258,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   traduit comme avec `--exec blocs` ; prendre un état ne change pas la partie (même `--hash` que sans, sauf quand les
   fonctions lisibles ont été mises de côté : écrans des menus seulement ; vérifié en course au Free Style, Half-pipe,
   Board Park, Big Air Contest et Big Air Master, 6 décembre 2026) ;
-- **jauge de charge des figures** (onglet CONFORT, coupée par défaut, clé `jauge_figures`) : pendant l'élan d'un saut
+- **jauge de charge des figures** (onglet JEU, coupée par défaut, clé `jauge_figures`) : pendant l'élan d'un saut
   (rider accroupi, saut tenu), une petite croix en bas à gauche de l'image montre la rotation demandée : haut / bas =
   avant / arrière, droite / gauche = de côté ; graduation tous les 10 (un tour), branche pleine à 50 ; le centre est
   jaune pendant l'élan, la jauge reste 0,4 s après le départ du saut. Lue dans le bloc du rider du joueur (mêmes champs
@@ -273,22 +269,13 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   mêmes 32 premiers octets) ; riders de TM (Big Air Master) en 0x8009DD60. Vérifié au Big Air, au Board Park, au Big Air
   Contest et au Big Air Master (`--trace-jauge`). Dessinée par l'exe, rien n'est écrit dans le jeu ; pas
   au Half Pipe (le jeu n'y a pas cette charge) ;
-- **passer l'intro** (onglet CONFORT, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
+- **passer l'intro** (onglet JEU, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
   l'écran titre, sans l'écran d'avertissement (carte mémoire, copie), la présentation (« presents », logo UEP) ni le
   film d'ouverture. Les trois appels (INIT 0x8005AF54 et 0x8005BA0C, MODE_SEL 0x800687B0 film 0) sont reconnus quand le
   processeur entre dans la fonction (adresse de retour et mot `jal` de l'appelant, propre à l'overlay chargé) et
   rendent la main tout de suite ; la mémoire du jeu n'est pas retouchée et le reste du démarrage est le même (lecture de
   la carte mémoire, table des fichiers, réglages). Les fichiers que le jeu lit d'habitude pendant l'intro (environ
   6 s au rythme du lecteur) se lisent en accéléré (comme Tab) jusqu'à l'écran titre : 3 s environ après le lancement ;
-- **musique des menus continue** (onglet CONFORT, activée par défaut, clé `musique_menus_continue`) : le jeu relance
-  la musique d'un menu depuis le début à chaque changement d'écran (piste 2 au menu des modes, piste 3 sur les écrans
-  du rider, de la tenue, de la planche et du parcours ; à chaque retour d'une course, après chaque écoute à la radio).
-  Quand il redemande Play depuis le début d'une de ces deux pistes, le lecteur reprend là où elle en serait si elle
-  n'avait jamais été coupée (dernier secteur joué + temps écoulé, en boucle sur la durée de la piste), sauf si elle
-  venait de finir (le jeu la reboucle : départ du début). Les rapports de position restent vrais : le jeu voit la fin
-  de la piste au bon moment. La radio de l'écran du choix (Free Style) ne change que la musique de la course (« The
-  Siren » = piste 4, « Two Point Five » = piste 5…, RANDOM = liste mélangée des pistes 4 à 12) : les menus gardent
-  leur piste 3 (`src/cdrom.c`) ;
 - **poudre du jeu** (`src/gpu.c`, `spray_check`) : sous la planche, dans les virages et avec Carré, le jeu pose à plat un
   quadrilatère semi-transparent additif de 64 x 64 texels (page 384,256, texels 0..63 x 188..251, couleur 64) dont la
   texture va jusqu'aux bords, et ne le dessine qu'une image du jeu sur deux ou trois (une grande et une petite, ou
@@ -311,7 +298,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   build (`build.sh` passe `CB2_COMMIT`), disque (version, Remix et son code CB2-XXXX-XXXX lu au secteur 16), BIOS, carte
   mémoire, tous les réglages et le contenu de `cb2native.ini`, tenues et planches perso ; ensuite : écran (overlay
   chargé : `INIT.BIN`, `MODE_SEL.BIN`, `FREE.BIN`…) et mode de jeu quand ils changent, réglages changés dans le menu F1
-  (ancienne → nouvelle valeur), manettes (`journal("manette : ...")`), qualité automatique, sauvegardes rapides,
+  (ancienne → nouvelle valeur), manettes (`journal("manette : ...")`), sauvegardes rapides,
   **lags** (image affichée plus de 33 ms après la précédente, avec l'écran et les réglages actifs ; 5 lignes par
   seconde au plus), ouverture et fermeture du menu F1 (onglet, ligne, durée), et à la sortie un résumé (durée, images, FPS
   moyen, nombre de lags). **Chien de garde** (fil à part, `journal_chien`) : si la boucle principale ne fait plus un
@@ -321,7 +308,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   fenêtre, rendu, réglage automatique), redite toutes les 10 s, puis « repart après » ; il vide aussi le journal chaque
   seconde (rien de perdu si le jeu est fermé de force). `journal=0` dans
   `cb2native.ini` le coupe ; en test, `--journal fichier` ;
-- **compteur d'images** (F3, ou « Compteur d'images (FPS) » dans l'onglet AFFICHAGE, coupé par défaut, clé
+- **compteur d'images** (F3, ou « Compteur d'images (FPS) » dans l'onglet ÉCRAN, coupé par défaut, clé
   `compteur_fps`) : en haut à droite de l'image, en texte de la fenêtre (net à toutes les tailles), les images
   affichées par seconde (sur 0,5 s), la pire image de la dernière seconde (ms) et les images du jeu par seconde (25 ou
   50 en PAL : une lenteur du jeu ou du rendu) ; vert à 59 et plus, jaune, orange sous 55, rouge sous 40. Avec
@@ -332,8 +319,8 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   surveillance à part. Test en fenêtre : `--fenetre-test N:dossier:pas` (boutons de `--press` / `--hasard`, image
   affichée enregistrée toutes les « pas » images avec une ligne dans `dossier/info.txt`, sortie à l'image N) ; avec
   `--fenetre-menu F:ms:touches`, le menu F1 joué au clavier à partir de l'image F, une touche toutes les ms
-  millisecondes (F ouvrir sur AFFICHAGE, U D L R, O choisir, B fermer, Q E onglets, P plein écran, . attendre).
-  Gel corrigé le 6 décembre 2026 : l'aperçu « sans / avec » de l'onglet AFFICHAGE était calculé par le fil de
+  millisecondes (F ouvrir sur ÉCRAN, U D L R, O choisir, B fermer, Q E onglets, P plein écran, . attendre).
+  Gel corrigé le 6 décembre 2026 : l'aperçu « sans / avec » de l'onglet AFFICHAGE (aujourd'hui ÉCRAN et GRAPHISMES) était calculé par le fil de
   présentation pendant que le fil principal redessinait l'image sous le menu ; les deux lançaient en même temps un
   travail sur l'équipe de cœurs de `gpu.c` (`run_job`, événements à réarmement automatique) et s'attendaient pour
   toujours, au premier changement de ligne. L'aperçu est maintenant calculé par le fil principal (`present`, le
@@ -393,7 +380,7 @@ d'avoir de la musique en jouant sur un `.iso`.
   (0,96 à 0,97), boucle de la piste 3 (plus courte) relancée par le jeu à la fin de la musique américaine, changement
   à la volée retrouvé à la bonne position. À confirmer à l'oreille.
 
-**Contenus de l'autre version** (onglet VERSIONS du menu, tout coupé par défaut ; code : `src/regions.c`, enquête :
+**Contenus de l'autre version** (onglets JEU et SON du menu, tout coupé par défaut ; code : `src/regions.c`, enquête :
 `docs/pal_vs_usa.md`) : avec l'autre disque trouvé comme pour les musiques (même chemin, même recherche), trois
 lignes au choix, « d'origine » ou « de la version US / PAL » :
 
@@ -507,7 +494,8 @@ sans fenêtre ni lancement (tests).
 
 ### Tenues et planches perso (`src/custom.c`)
 
-Deux dossiers à côté de l'exe, lus au lancement (onglet PERSO du menu F1 : ce qui est chargé, aperçu ; les fichiers
+Deux dossiers à côté de l'exe, lus au lancement (onglet PERSO du menu F1 : les tenues chargées, aperçu ; les planches
+n'y sont plus depuis le 6 décembre 2026, demande du propriétaire ; les fichiers
 lus et les erreurs vont dans `cb2native.log`) :
 
 - `customcostumes/*.cb2skin.json` : les tenues du site du Remix (format des fichiers « Enregistrer la tenue » et de
@@ -522,11 +510,28 @@ lus et les erreurs vont dans `cb2native.log`) :
   secteurs que le site (`tools/dev/test_crewskin.js --skins --dump` de la branche `remix` contre `--perso-dump`).
 - `customboards/` : planche PNG 128 x 64 (`*.cb2board.png` ou l'« Exporter PNG » de l'éditeur du site ; tEXt
   facultatifs `cb2name`, `cb2style` = Free Style / All-Around / Alpine, `cb2type` = Type-1..3 ; autre taille :
-  recadrée comme le site), carte mémoire du site (128 Ko) ou sauvegarde brute de 16 Ko. Celle choisie dans l'onglet
-  PERSO (`planche_perso=` dans `cb2native.ini` ; la première par défaut) est écrite comme `Board.writeFile` dans une
+  recadrée comme le site), carte mémoire du site (128 Ko) ou sauvegarde brute de 16 Ko. La première par ordre
+  alphabétique (ou celle de `planche_perso=` dans `cb2native.ini`, gardée d'un lancement à l'autre ; vide : aucune) est écrite comme `Board.writeFile` dans une
   copie de la carte du joueur que voit le jeu (`sio.c`) : c'est la planche « Original » (`BESCES-00992BOARD1`,
   `BASCUS-94358BOARD1` sur le disque américain). Les secteurs qui diffèrent de la carte du joueur ne sont jamais
   écrits dans son `.mcd`. Dans le jeu : OPTIONS > BOARD EDIT, puis l'outil Load de l'éditeur.
+  **Planche posée** : un PNG avec le tEXt `cb2slot` = place 0..20 (0-5 FREESTYLE 1-6, 6-11 ALL AROUND 1-6, 12-17
+  ALPINE 1-6, 18-20 SPECIAL de chaque style) remplace ce design du jeu, comme le site du Remix (`board.js`
+  `placeBoards` / `placeMenu`, branche `planches`) : `DATA/CHR/BOARD.DAT` (le design 8 bpp et, pour les designs 1-3,
+  sa paire de faces 4 bpp ; contour d'origine gardé, couleurs exactes si elles tiennent, sinon médiane + k-moyennes)
+  et `TITLE/MAIN_SEL.FBD` (image de la VRAM des menus) servis à la place du disque. Toutes les planches posées sont
+  actives (même place : la dernière dans l'ordre des fichiers). Vérifié : 6 planches (palette exacte et quantifiée,
+  faces, SPECIAL), 465 secteurs identiques à `board.js` (node), planche visible dans le hub et en course.
+  **Planche de la carte posée** (6 décembre 2026) : la planche du mode board perso (celle que le jeu voit sur la
+  carte : `planche_perso=` ci-dessus, sinon le fichier `BESCES-00992BOARD1` / `BASCUS-94358BOARD1` de la carte du
+  joueur, dessinée dans BOARD EDIT ; 16 Ko : en-tête de sauvegarde 0x200, « ORGBOARD », style × 4 + type, somme de
+  contrôle, palette 256 couleurs, image 8 bpp 128 × 64) est aussi posée sur une place, comme un PNG `cb2slot` : on la
+  choisit sur l'écran BOARD même sans BOARD EDIT (retiré du Remix en v108). `planche_carte_place=` dans
+  `cb2native.ini` : `auto` (défaut : le design 6 de son style, ou le design libre suivant en descendant puis la
+  SPECIAL du style si des PNG `cb2slot` les ont pris), `special` (la SPECIAL de son style d'abord), `0`..`20` (cette
+  place ; un PNG `cb2slot` sur la même place passe avant) ou `non` ; pas deux fois si un PNG `cb2slot` identique est déjà
+  posé (l'éditeur du site exporte la planche d'une carte avec sa place). Une carte sans planche ne change rien (même
+  `--hash`). Vérifié : 465 secteurs identiques à `board.js` (carte et `planche_perso=`), planche sur l'écran BOARD.
 
 Dossiers vides ou absents : même `--hash` qu'avant. En test (`--headless`), les dossiers ne sont lus qu'avec
 `--perso dossier/` ; `--perso-dump f` écrit les secteurs servis (`[u32 lba][2048 octets]`, triés) et la carte vue par
@@ -575,7 +580,7 @@ rapide (stick droit enfoncé + LB) ; Maj+F5 ou F9 : la recharger (stick droit en
 Tests sans fenêtre : `cb2native.exe --headless 3000 --press 2200-2206:START --shot 2300:titre.png --wav son.wav disque.chd`
 (`--toc` : format et table des pistes du disque, puis sortie ; `--no-cd-audio` coupe la musique pour n'écouter que les voix du SPU, `--trace` journalise CD / SPU / carte,
 `--card f.mcd` branche une carte, `--perso dossier/` lit ses tenues et planches perso, `--musiques-de autre.chd` joue les musiques de l'autre version, `--menu-key F:onglet:ligne` actionne une ligne du menu à l'image F,
-`--menu-shot onglet img.png` capture le menu à la fin (`--menu-ligne N`, `--menu-taille 1920x1080`, `--menu-statut texte` : ligne de la qualité automatique), `--scale N` rend en xN ; sans fenêtre, x1 par défaut ; `--no-subpixel` garde les sommets entiers, `--no-perspective` le placage affine, `--no-ciel` les fonds d'origine (pixels) ;
+`--menu-shot onglet img.png` capture le menu à la fin (`--menu-ligne N`, `--menu-taille 1920x1080`), `--scale N` rend en xN ; sans fenêtre, x1 par défaut ; `--no-subpixel` garde les sommets entiers, `--no-perspective` le placage affine, `--no-ciel` les fonds d'origine (pixels) ;
 `--savestate F:etat` prend une sauvegarde rapide juste après l'image F, `--loadstate etat` part d'une sauvegarde
 rapide et reprend à son image (`--hash` : même empreinte que la partie continue) ; `--passer-intro`, `--jauge`,
 `--trace-jauge` (état du saut et charges du rider à chaque image), `--ecran F:img.png` capture la fenêtre entière,

@@ -15,11 +15,12 @@ void apercu_parcours_ajoute(const u32 *fb, int w, int h);
 int  apercu_parcours_ferme(void);
 void apercu_parcours_cache(const char *dir);
 void apercu_parcours_init(const char *exe_dir, const char *disque, const char *bios);   /* fenêtre : apercus\ */
-void apercu_parcours_mode(int m);           /* 1 image, 2 survol animé, 0 photo d'origine (menu F1) */
+void apercu_parcours_mode(int m);           /* 1 image du parcours, 0 photo d'origine (menu F1) */
 int  apercu_parcours_taille(int w, int h);
 const u16 *apercu_parcours_image(const u16 *tex, int w, int h, int *F);
+void apercu_parcours_tick(int en_course);  /* à chaque VBlank (fenêtre) : fabrique en fond les vues qui manquent */
 
-/* fabrication (processus enfant) : --fabrique-apercu fichier[:survol] */
+/* fabrication (processus enfant) : --fabrique-apercu fichier */
 int  apercu_fab_debut(const char *arg, int *frames);
 void apercu_fab_dossier(const char *dir);
 u16  apercu_fab_pad(int f);

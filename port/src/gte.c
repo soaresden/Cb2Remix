@@ -2,6 +2,7 @@
 #include "psx.h"
 #include "vitesse.h"
 #include <string.h>
+#include <math.h>
 
 #define D (P->gte.d)
 #define C (P->gte.c)
@@ -156,7 +157,26 @@ static u32 vertex_id(int i) {
 }
 
 float gte_hproj = 0;                /* distance de projection H de la dernière projection (fx.c) */
-static void prec_store(const s64 full[3], int ir_lo, u32 id, int vi) {
+/* Étirement de l'écran : la matrice du décor étire chaque axe de la caméra à part (lignes de normes 0,75 / 1,07 / 1 avec
+ * l'écran large du Remix, 1 / 1,07 / 1 sans : rapport d'aspect des pixels). Les positions notées pour fx.c sont ramenées
+ * à l'échelle de l'axe de la profondeur : un morceau du décor a alors dans la caméra la même forme que dans son modèle (à
+ * un facteur près). Sans cela, fx.c refusait comme « incohérents » presque tous les triangles de neige (écart de plus de
+ * 4 % entre les rapports de longueur des côtés), sauf ceux que l'angle de la caméra laissait passer : le relief et les
+ * paillettes de la poudreuse apparaissaient sur une image, disparaissaient sur la suivante. Seulement si les lignes sont
+ * orthogonales (étirement après la rotation) ; sinon positions telles quelles. */
+static s16 ani_m[3][3]; static double ani_kx = 1, ani_ky = 1;
+static void ani_calc(const s16 m[3][3]) {
+    if (!memcmp(ani_m, m, sizeof ani_m)) return;
+    memcpy(ani_m, m, sizeof ani_m);
+    double n[3], d[3];
+    for (int r = 0; r < 3; r++) n[r] = (double)m[r][0] * m[r][0] + (double)m[r][1] * m[r][1] + (double)m[r][2] * m[r][2];
+    for (int r = 0; r < 3; r++) { int s = (r + 1) % 3; d[r] = (double)m[r][0] * m[s][0] + (double)m[r][1] * m[s][1] + (double)m[r][2] * m[s][2]; }
+    ani_kx = ani_ky = 1;
+    if (n[0] > 0 && n[1] > 0 && n[2] > 0 && d[0] * d[0] < 1e-4 * n[0] * n[1] && d[1] * d[1] < 1e-4 * n[1] * n[2] && d[2] * d[2] < 1e-4 * n[2] * n[0]) {
+        ani_kx = sqrt(n[2] / n[0]); ani_ky = sqrt(n[2] / n[1]);
+    }
+}
+static void prec_store(const s64 full[3], int ir_lo, u32 id, int vi, const s16 m[3][3]) {
     u32 key = D[14];
     s32 xi = lo16(key), yi = hi16(key);
     double k = sf ? 4096.0 : 1.0;
@@ -184,7 +204,8 @@ static void prec_store(const s64 full[3], int ir_lo, u32 id, int vi) {
     /* division saturée (sommet tout près ou derrière la caméra) : la position d'écran ne suit plus la profondeur, une
      * texture corrigée en perspective se tordrait (fond de montagne du Big Air) : pas de profondeur, placage d'origine */
     e->key = key; e->frame = P->frames; e->id = id; e->x = (float)x; e->y = (float)y; e->z = zs;
-    e->vx = (float)(full[0] / 4096.0); e->vy = (float)(full[1] / 4096.0); e->m[0] = VX(vi); e->m[1] = VY(vi); e->m[2] = VZ(vi);
+    ani_calc(m);
+    e->vx = (float)(full[0] / 4096.0 * ani_kx); e->vy = (float)(full[1] / 4096.0 * ani_ky); e->m[0] = VX(vi); e->m[1] = VY(vi); e->m[2] = VZ(vi);
     gte_hproj = (float)h;
 }
 
@@ -215,7 +236,7 @@ static void rtp(int i, int last) {
     s64 y = (s64)q * IR2 + (s32)C[25]; set_mac0(y);
     push_sxy(x >> 16, y >> 16);
     gte_rtp_total++; if (vsrc[i]) gte_rtp_known++;
-    prec_store(full, lm ? 0 : -0x8000, vertex_id(i), i);
+    prec_store(full, lm ? 0 : -0x8000, vertex_id(i), i, m);
     if (vit_gte_on) {                                /* sensation de vitesse : mouvement de la caméra (vitesse.c) */
         if (vit_gte_dirty) { s32 t3[3] = { (s32)C[5], (s32)C[6], (s32)C[7] }; vit_gte_group(m, t3, (s32)C[24], (s32)C[25], (u16)C[26]); }
         vit_gte_vertex(full[0] / 4096.0, full[1] / 4096.0, full[2] / 4096.0, lo16(D[14]), hi16(D[14]));

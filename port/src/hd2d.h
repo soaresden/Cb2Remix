@@ -32,4 +32,7 @@ int hd2d_partiels(const int **out);                        /* indices des recett
 extern const unsigned hd2d_chasse[];                       /* empreintes des glyphes de la petite police (chasse fixe de 8) */
 extern const int hd2d_nchasse;
 int hd2d_chasse_encre(int i, float *l, float *r);          /* 1 si la recette i en est un ; bords de son encre (texels) */
+extern const unsigned hd2d_chasse8[];                      /* empreintes des glyphes de la police système (cases 8 x 8) */
+extern const int hd2d_nchasse8;
+int hd2d_chasse8_encre(int i, float *l, float *r);         /* idem pour la police système (2 : trait plat, - _) */
 #endif

@@ -222,26 +222,34 @@ const unsigned short *hd2d_image(int i, int F) {
     return o;
 }
 
-/* Glyphes de la petite police à chasse fixe (hd2d_chasse, recomposés par gpu.c) : bords gauche et droit de l'encre
- * visible (remplissage, contour et ombre compris), en texels de la case. 1 si la recette en fait partie. */
-int hd2d_chasse_encre(int i, float *l, float *r) {
-    static signed char *ok; static float *el, *er;
+/* Glyphes de la petite police à chasse fixe (hd2d_chasse, cases 8 x 12) et de la police système (hd2d_chasse8, cases
+ * 8 x 8), recomposés par gpu.c : bords gauche et droit de l'encre visible (remplissage, contour et ombre compris), en
+ * texels de la case. Rend 1 si la recette est un glyphe de la liste demandée (2 : trait plat, encre d'au plus 1,5 texel
+ * de haut : - _). */
+static int chasse_encre(int i, int liste, float *l, float *r) {
+    static signed char *ok, *plat; static float *el, *er;   /* ok : 1 petite police, 2 police système, -1 aucune */
     if (i < 0 || i >= hd2d_nrecettes) return 0;
     if (!ok) {
-        ok = calloc(hd2d_nrecettes, 1); el = calloc(hd2d_nrecettes, sizeof *el); er = calloc(hd2d_nrecettes, sizeof *er);
-        if (!ok || !el || !er) { free(ok); free(el); free(er); ok = 0; return 0; }
+        ok = calloc(hd2d_nrecettes, 1); plat = calloc(hd2d_nrecettes, 1); el = calloc(hd2d_nrecettes, sizeof *el); er = calloc(hd2d_nrecettes, sizeof *er);
+        if (!ok || !plat || !el || !er) { free(ok); free(plat); free(el); free(er); ok = 0; return 0; }
         for (int k = 0; k < hd2d_nrecettes; k++) {
-            const Hd2dRecette *R = &hd2d_recettes[k];
-            int c = 0; while (c < hd2d_nchasse && !(hd2d_chasse[c] == R->sum && R->w == 8 && R->h == 12)) c++;
-            if (c == hd2d_nchasse) { ok[k] = -1; continue; }
+            const Hd2dRecette *R = &hd2d_recettes[k]; int quoi = -1;
+            for (int c = 0; c < hd2d_nchasse && quoi < 0; c++) if (hd2d_chasse[c] == R->sum && R->w == 8 && R->h == 12) quoi = 1;
+            for (int c = 0; c < hd2d_nchasse8 && quoi < 0; c++) if (hd2d_chasse8[c] == R->sum && R->w == 8 && R->h == 8) quoi = 2;
+            if (quoi < 0) { ok[k] = -1; continue; }
             int np = 0; for (int q = 0; q < R->ncont; q++) np += R->cnt[q];
-            float mn = 1e9f, mx = -1e9f;
-            for (int q = 0; q < np; q++) { float x = (R->pts[2 * q] >> 1) / 32.0f; if (x < mn) mn = x; if (x > mx) mx = x; }
+            float mn = 1e9f, mx = -1e9f, ymn = 1e9f, ymx = -1e9f;
+            for (int q = 0; q < np; q++) {
+                float x = (R->pts[2 * q] >> 1) / 32.0f, y = R->pts[2 * q + 1] / 32.0f;
+                if (x < mn) mn = x; if (x > mx) mx = x; if (y < ymn) ymn = y; if (y > ymx) ymx = y;
+            }
             if (np == 0) { ok[k] = -1; continue; }
-            el[k] = mn - R->orad / 16.0f; er[k] = mx + R->orad / 16.0f + R->sdx; ok[k] = 1;
+            el[k] = mn - R->orad / 16.0f; er[k] = mx + R->orad / 16.0f + R->sdx; ok[k] = (signed char)quoi; plat[k] = ymx - ymn <= 1.5f;
         }
     }
-    if (ok[i] != 1) return 0;
+    if (ok[i] != liste) return 0;
     if (l) *l = el[i]; if (r) *r = er[i];
-    return 1;
+    return liste == 2 && plat[i] ? 2 : 1;
 }
+int hd2d_chasse_encre(int i, float *l, float *r) { return chasse_encre(i, 1, l, r); }
+int hd2d_chasse8_encre(int i, float *l, float *r) { return chasse_encre(i, 2, l, r); }
