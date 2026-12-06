@@ -10,6 +10,8 @@
 void custom_init(const char *dir);
 /* cdrom.c : secteur lu sur le disque (lba absolu, raw : 2352 octets) ; remplacé par celui des tenues perso s'il y a lieu */
 void custom_sector(u32 lba, u8 *raw);
+/* à chaque VBlank (main.c) : écran WEAR, les tenues perso du rider ajoutées à celles que fait défiler la ligne JACKET */
+void custom_tick(void);
 /* onglet PERSO du menu (menu.c) */
 int  custom_menu_lines(MenuLine *out);
 int  custom_menu_input(int line, int d);
@@ -23,7 +25,7 @@ void custom_journal(FILE *f);
 int  custom_dump(const char *path);
 #ifdef _WIN32
 #include <windows.h>
-/* aperçu de la ligne choisie de l'onglet PERSO (planche : dessus et dessous ; tenue : sa texture) dans (x0,y0)-(x1,y1) */
+/* aperçu de la ligne choisie de l'onglet PERSO (tenue : sa texture) dans (x0,y0)-(x1,y1) */
 void custom_dessine(HDC dc, int x0, int y0, int x1, int y1, int line);
 #endif
 

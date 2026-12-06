@@ -23,12 +23,32 @@
  *     encodée comme Board.encode (32 couleurs, médiane + k-moyennes), en-tête de sauvegarde pris dans l'exe du disque ;
  *   - carte mémoire de 128 Ko (.mcd .srm .mcr .mc, celle qu'enregistre l'éditeur du site) qui contient une planche ;
  *   - fichier de sauvegarde brut de 16 Ko (« ORGBOARD » à 0x200).
- * La planche choisie (onglet PERSO du menu, une à la fois) est présentée au jeu comme la planche de la carte : la carte
+ * La planche choisie (une à la fois : planche_perso= du .ini, sinon la première par ordre alphabétique ; plus de choix
+ * dans le menu F1 depuis le 6 décembre 2026) est présentée au jeu comme la planche de la carte : la carte
  * vue par le jeu est celle du joueur avec ce fichier écrit dedans (Board.writeFile), en mémoire seulement (sio.c) ; les
  * secteurs qui en diffèrent ne sont jamais recopiés dans le fichier .mcd du joueur. Dans le jeu, comme avec une carte
  * écrite par le site : OPTIONS > BOARD EDIT, puis l'outil Load de l'éditeur (BDEDIT) lit la planche de la carte ; elle
  * devient la planche du joueur (CUSTOM sur l'écran BOARD, voir remix/boardlist.py). Le jeu ne lit la carte qu'à ces
- * moments-là (au démarrage : répertoire et SAVE0) : changer de planche dans le menu vaut pour le prochain Load.
+ * moments-là (au démarrage : répertoire et SAVE0).
+ *
+ * Écran WEAR (disque européen) : les tenues perso de Yaggi, Jin, Cindy et Irin (veste + pantalon) ne remplacent plus une
+ * tenue du jeu : elles s'ajoutent à celles que fait défiler la ligne JACKET (voir custom_tick, plus bas).
+ *
+ * Planche posée : un PNG avec le tEXt cb2slot (place 0..20) remplace un des 21 designs du jeu dans BOARD.DAT et
+ * MAIN_SEL.FBD (board.js placeBoards / placeMenu, voir plus bas) ; sans carte mémoire, toutes actives.
+ *
+ * Planche de la carte posée (6 décembre 2026, demande du propriétaire : « Oui, sur une place ») : la planche du mode
+ * board perso (celle de BOARD EDIT, gardée sur la carte : fichier BESCES-00992BOARD1 / BASCUS-94358BOARD1, 2 blocs =
+ * 16 Ko : 0x000 en-tête de sauvegarde (« SC », icône, titre) ; 0x200 « ORGBOARD » ; 0x208 style * 4 + type (u16) ;
+ * 0x20C somme de contrôle (u32, bchecksum des 0x2200 octets suivants) ; 0x210 palette de 256 couleurs 15 bits ; 0x410
+ * image 8 bpp 128 x 64, lignes 0-31 dessus, 32-63 dessous, spatule à gauche ; le jeu les copie en course à 0x801F1E00 /
+ * 0x801F2000, motif 23, là où le Remix met ses interrupteurs, et BOARD EDIT est retiré du Remix depuis la v108) est
+ * aussi posée sur une des 21 places, comme un PNG cb2slot, pour qu'on la retrouve au choix de la planche. C'est la
+ * planche que le jeu voit sur la carte : celle de planche_perso= (customboards/), sinon celle de la carte du joueur.
+ * Place : planche_carte_place= du .ini : « auto » (défaut : design 6 de son style, ou le premier design libre en
+ * descendant 5..1 puis la SPECIAL du style, si un PNG cb2slot a déjà pris la place), « special » (la SPECIAL de son
+ * style d'abord), 0..20 (cette place ; un PNG cb2slot sur la même place passe avant), « non » (pas posée). Une planche
+ * identique déjà posée par un PNG cb2slot (celle que l'éditeur du site a exportée de la carte) ne l'est pas deux fois.
  *
  * Dossiers vides ou absents : rien n'est préparé, le jeu lit exactement le disque et la carte (même --hash). */
 #pragma clang fp contract(off)
@@ -47,12 +67,14 @@ int cd_read_sector_user(u32 lba, u8 *out);
 int chd_inflate(const u8 *src, size_t n, u8 *out, size_t on);
 u8 *card_player(void);                       /* sio.c : carte du joueur (0 : pas de carte) */
 void card_view(const u8 *view);              /* sio.c : carte vue par le jeu (0 : celle du joueur) */
+int gpu_charge(int x, int y, int w, int h, const u16 *px);   /* gpu.c : image chargée en mémoire vidéo (LoadImage) */
 
 #define TW 128
 #define TH 256
 #define BW 128
 #define BH 64
 #define BSIZE 0x4000
+#define NPLACES 21                                  /* places des planches de BOARD.DAT */
 
 /* ------------------------------------------------------------------ messages */
 static char *jr; static size_t jr_n, jr_cap;
@@ -134,6 +156,7 @@ static u8 *disc_file(const char *path, u32 *size, u32 *lba) {   /* fichier du di
     for (u32 k = 0; k < (s + 2047) / 2048; k++) if (!cd_read_sector_user(l + k, d + (size_t)k * 2048)) { free(d); return 0; }
     *size = s; if (lba) *lba = l; return d;
 }
+u8 *custom_disc_file(const char *path, u32 *size) { return disc_file(path, size, 0); }   /* visages.c : portraits du menu */
 
 /* ------------------------------------------------------------------ riders et tenues (cb2.js : RIDERS) */
 enum { COMBO, HIDDEN, COLOR };
@@ -675,7 +698,7 @@ static void menu_apply(const int *map, u8 *up, u8 *lo, const u8 *over, const u8 
 }
 
 /* ------------------------------------------------------------------ PNG (8 bits, non entrelacé ; comme skins/cb2skins.js) */
-typedef struct { int w, h; u8 *rgba; char name[96], style[48], type[48]; } Png;
+typedef struct { int w, h; u8 *rgba; char name[96], style[48], type[48], slot[48]; } Png;
 static void latin1_utf8(const u8 *s, size_t n, char *o, size_t on) {
     size_t k = 0; for (size_t i = 0; i < n && k + 3 < on; i++) { if (s[i] < 0x80) o[k++] = (char)s[i]; else { o[k++] = (char)(0xc0 | s[i] >> 6); o[k++] = (char)(0x80 | (s[i] & 0x3f)); } } o[k] = 0;
 }
@@ -696,7 +719,7 @@ static const char *png_decode(const u8 *b, size_t n, Png *P) {
             const u8 *v = d + kl + 1; size_t vl = len - kl - 1; int utf = ty[0] == 'i';
             if (utf) { if (vl < 2 || v[0]) goto next; v += 2; vl -= 2; for (int z = 0; z < 2; z++) { size_t l = strnlen((const char *)v, vl); if (l >= vl) goto next; v += l + 1; vl -= l + 1; } }
             char *dst = !strncmp((const char *)d, "cb2name", kl) && kl == 7 ? P->name : !strncmp((const char *)d, "cb2style", kl) && kl == 8 ? P->style
-                      : !strncmp((const char *)d, "cb2type", kl) && kl == 7 ? P->type : 0;
+                      : !strncmp((const char *)d, "cb2type", kl) && kl == 7 ? P->type : !strncmp((const char *)d, "cb2slot", kl) && kl == 7 ? P->slot : 0;
             size_t cap = dst == P->name ? sizeof P->name : sizeof P->style;
             if (dst) { if (utf) { size_t l = vl < cap - 1 ? vl : cap - 1; memcpy(dst, v, l); dst[l] = 0; } else latin1_utf8(v, vl, dst, cap); }
         }
@@ -800,9 +823,12 @@ static int jtruthy(const Js *v) { return v && (v->t == 2 || (v->t == 3 && v->num
 #define MAXF 64
 typedef struct { char file[200]; char name[96]; int r, s, on; Recipe rc; int is_recipe; u8 *over; } Costume;
 static Costume cos_[MAXF]; static int ncos, cos_err;
-typedef struct { char file[200]; char name[96]; u8 *data; int style, type; u8 rgba[BW * BH * 4]; } BoardF;
+typedef struct { char file[200]; char name[96]; u8 *data; int style, type, slot; u8 rgba[BW * BH * 4]; } BoardF;   /* slot : -1 = carte */
 static BoardF brd[MAXF]; static int nbrd, brd_err, brd_sel = -1;     /* brd_sel : -1 aucune */
+static BoardF pla[MAXF]; static int npla;                            /* posées sur une place (cb2slot) */
 static char ini_board[200]; static int ini_board_set;            /* planche_perso= du .ini */
+enum { CP_AUTO = -2, CP_SPECIAL = -3, CP_NON = -1 };
+static int ini_cplace = CP_AUTO, ini_cplace_set;                 /* planche_carte_place= : auto, special, non, 0..20 */
 static char ini_off[MAXF][200]; static int nini_off;              /* tenue_coupee= */
 static int ready;
 static char board_name_eu[] = "BESCES-00992BOARD1", board_name_us[] = "BASCUS-94358BOARD1";
@@ -810,6 +836,12 @@ static const char *board_name; static u8 *board_header;          /* en-tête de 
 static u8 *chr0; static u32 chr_len, chr_lba; static MRider mrid[4]; static int menu_ok;
 static int *mmap_[4];
 static int loc_ok; static u32 loc_lba[4], loc_size[4];           /* gray snow eg es */
+/* écran WEAR (custom_tick) : wear_ok = MAIN_SEL.BIN du disque européen (jeu d'origine ou Remix), adresses ci-dessous */
+static int wear_ok, nwear;
+static int wsel = -1, wval = -1;                 /* tenue perso choisie sur l'écran / validée par le jeu (-1 : celle du jeu) */
+static u8 wbad[MAXF];                            /* tenue de l'écran WEAR inutilisable (fichier du jeu illisible) */
+/* la tenue de la place (r, s) se choisit sur l'écran WEAR : veste + pantalon de Yaggi, Jin, Cindy, Irin */
+static int in_wear(int r, int s) { return wear_ok && r < 4 && RIDERS[r].slots[s].kind == COMBO; }
 
 static int hexcol(const char *s, int *o) {
     if (!s || s[0] != '#' || strlen(s) < 7) return 0;
@@ -939,9 +971,18 @@ static const char *load_board(const char *file, const u8 *b, size_t n, BoardF *B
     const char *ext = strrchr(file, '.');
     char lext[8] = { 0 }; if (ext) for (int i = 0; i < 7 && ext[i + 1]; i++) lext[i] = (char)tolower((unsigned char)ext[i + 1]);
     B->data = malloc(BSIZE);
+    B->slot = -1;
     if (!strcmp(lext, "png")) {
-        if (!board_header) return "en-tête de sauvegarde introuvable dans l'exécutable du disque";
         Png P; const char *e = png_decode(b, n, &P); if (e) return e;
+        if (P.slot[0]) {                                         /* cb2slot : posée sur une des 21 places de BOARD.DAT */
+            char *end; long v = strtol(P.slot, &end, 10); while (isspace((unsigned char)*end)) end++;
+            if (end == P.slot || *end || v < 0 || v >= NPLACES) { free(P.rgba); return "cb2slot inconnu (place 0 à 20)"; }
+            if (P.w == BW && P.h == BH) memcpy(B->rgba, P.rgba, BW * BH * 4); else cover(&P, B->rgba);
+            for (int i = 0; i < BW * BH; i++) B->rgba[i * 4 + 3] = 255;
+            B->slot = (int)v; if (P.name[0]) set_name(B->name, sizeof B->name, P.name);
+            free(P.rgba); return 0;
+        }
+        if (!board_header) { free(P.rgba); return "en-tête de sauvegarde introuvable dans l'exécutable du disque"; }
         int st = parse_style(P.style), ty = parse_type(P.type);
         if (st < 0) { free(P.rgba); return "cb2style inconnu (Free Style, All-Around ou Alpine)"; }
         if (ty < 0) { free(P.rgba); return "cb2type inconnu (Type-1, Type-2 ou Type-3)"; }
@@ -962,13 +1003,104 @@ static const char *load_board(const char *file, const u8 *b, size_t n, BoardF *B
     return 0;
 }
 
+/* ------------------------------------------------------------------ planches posées sur les places (board.js placeBoards / placeMenu)
+ * Une planche dont le PNG porte cb2slot (0..20 : style * 6 + design, 18-20 : SPECIAL de chaque style) remplace le design
+ * de cette place : dans /DATA/CHR/BOARD.DAT (courses : 42 TIM, les 21 designs 8 bpp 128 x 64 puis 9 paires de faces 4 bpp
+ * 128 x 32 qui copient les designs 1-3 de chaque style) et dans /TITLE/MAIN_SEL.FBD (image de la VRAM des menus, qui
+ * contient les mêmes designs aux mêmes places). Le contour reste celui d'origine (texels de couleur 0x0000 transparents),
+ * le noir s'écrit 0x0400 ; couleurs exactes si elles tiennent (255, ou 15 pour une face), sinon médiane + k-moyennes. */
+typedef struct { int bpp, cn, cx, cy, x, y, w, h; u32 cat, at; } TimB;
+static int tims_b(const u8 *d, u32 n, TimB *out, int max) {
+    int k = 0; if (n < 8) return 0;
+    u32 o = le32(d + 4) * 4;
+    while (k < max && o + 20 <= n && le32(d + o) == 0x10) {
+        u32 fl = le32(d + o + 4), p = o + 8; TimB *t = &out[k]; memset(t, 0, sizeof *t);
+        if (fl & 8) { u32 cl = le32(d + p); t->cat = p + 12; t->cn = (int)(le16(d + p + 8) * le16(d + p + 10)); t->cx = (int)le16(d + p + 4); t->cy = (int)le16(d + p + 6);
+                      if (t->cat + (u32)t->cn * 2 > n || cl < 12) return k; p += cl; }
+        if (p + 12 > n) return k;
+        u32 il = le32(d + p); t->bpp = fl & 7 ? 8 : 4; t->at = p + 12; t->x = (int)le16(d + p + 4); t->y = (int)le16(d + p + 6);
+        t->w = (int)le16(d + p + 8) * (fl & 7 ? 2 : 4); t->h = (int)le16(d + p + 10);
+        if (il < 12 || t->at + (u32)t->w * t->h * t->bpp / 8 > n) return k;
+        o = p + il; k++;
+    }
+    return k;
+}
+static int c15(const int *c) { int v = (c[0] >> 3) | ((c[1] >> 3) << 5) | ((c[2] >> 3) << 10); return v ? v : 0x0400; }
+static void repaint(u8 *d, const TimB *t, const u8 *rgba, int y0) {     /* board.js repaint (+ indexed) */
+    int n = t->cn - 1, np = 0, (*cols)[3] = malloc(256 * sizeof *cols), nc = 0;
+    int *where = malloc((size_t)t->w * t->h * sizeof(int)), *idx = malloc((size_t)t->w * t->h * sizeof(int));
+    u8 (*px)[3] = malloc((size_t)t->w * t->h * 3);
+    for (int y = 0; y < t->h; y++) for (int x = 0; x < t->w; x++) {
+        int a = t->bpp == 8 ? d[t->at + y * t->w + x] : (d[t->at + ((y * t->w + x) >> 1)] >> ((x & 1) * 4)) & 15;
+        if (!le16(d + t->cat + a * 2)) continue;
+        const u8 *q = rgba + ((y0 + y) * BW + x) * 4; where[np] = y * t->w + x; px[np][0] = q[0]; px[np][1] = q[1]; px[np][2] = q[2]; np++;
+    }
+    int keys[257], nu = 0;
+    for (int i = 0; i < np && nu <= n; i++) {
+        int c[3] = { px[i][0], px[i][1], px[i][2] }, k = c15(c), f = 0;
+        for (int j = 0; j < nu && !f; j++) f = keys[j] == k;
+        if (!f) { if (nu < n) for (int z = 0; z < 3; z++) cols[nu][z] = c[z]; keys[nu++] = k; }
+    }
+    nc = nu <= n ? nu : quant((const u8 (*)[3])px, np, n, 4, cols);
+    for (int k = 0; k < nc; k++) for (int z = 0; z < 3; z++) cols[k][z] = cols[k][z] < 0 ? 0 : cols[k][z] > 255 ? 255 : cols[k][z];
+    for (int i = 0; i < np; i++) idx[i] = nearest_w((const int (*)[3])cols, nc, px[i][0], px[i][1], px[i][2]);
+    for (int k = 0; k <= n; k++) { int v = k == 0 ? 0 : k - 1 < nc ? c15(cols[k - 1]) : 0x0400; d[t->cat + k * 2] = (u8)v; d[t->cat + k * 2 + 1] = (u8)(v >> 8); }
+    if (t->bpp == 8) { memset(d + t->at, 0, (size_t)t->w * t->h); for (int j = 0; j < np; j++) d[t->at + where[j]] = (u8)(idx[j] + 1); }
+    else { memset(d + t->at, 0, (size_t)t->w * t->h / 2); for (int j = 0; j < np; j++) { int x = where[j] % t->w; d[t->at + (where[j] >> 1)] |= (u8)((idx[j] + 1) << ((x & 1) * 4)); } }
+    free(cols); free(where); free(idx); free(px);
+}
+static int designs(const u8 *d, u32 n, TimB *D, TimB *L) {                 /* les 21 designs et les 18 faces ; 0 : fichier inattendu */
+    TimB T[64]; int nt = tims_b(d, n, T, 64), nd = 0, nl = 0; TimB Lall[64];
+    for (int i = 0; i < nt; i++) {
+        if (T[i].bpp == 8 && T[i].w == BW && T[i].h == BH && T[i].cn == 256) { if (nd < NPLACES) D[nd] = T[i]; nd++; }
+        if (T[i].bpp == 4 && T[i].w == BW && T[i].h == BH / 2 && T[i].cn == 16) Lall[nl++] = T[i];
+    }
+    if (nd != NPLACES || nl < 18) return 0;
+    if (L) memcpy(L, Lall + nl - 18, 18 * sizeof *L);
+    return 1;
+}
+static u8 *place_dat, *place_fbd; static u32 place_dat_n, place_dat_lba, place_fbd_n, place_fbd_lba;
+static void places_prepare(void) {                                       /* placeBoards puis placeMenu, une fois */
+    static const char *ST[3] = { "FREESTYLE", "ALL AROUND", "ALPINE" };
+    int last[NPLACES]; for (int k = 0; k < NPLACES; k++) last[k] = -1;
+    for (int i = 0; i < npla; i++) {                                     /* même place : la dernière (ordre des fichiers) */
+        if (last[pla[i].slot] >= 0) say("planche perso %s : place %d déjà prise par %s, remplacée", pla[i].file, pla[i].slot, pla[last[pla[i].slot]].file);
+        last[pla[i].slot] = i;
+    }
+    u8 *dat = disc_file("/DATA/CHR/BOARD.DAT", &place_dat_n, &place_dat_lba); TimB D[NPLACES], L[18];
+    if (!dat || !designs(dat, place_dat_n, D, L)) { say("planches perso : DATA/CHR/BOARD.DAT illisible ou inattendu, planches posées ignorées"); free(dat); return; }
+    int slots[NPLACES], ns = 0;
+    for (int k = 0; k < NPLACES; k++) {
+        if (last[k] < 0) continue;
+        const u8 *rgba = pla[last[k]].rgba; slots[ns++] = k;
+        repaint(dat, &D[k], rgba, 0);
+        if (k < 18 && k % 6 < 3) { int q = k / 6 * 3 + k % 6; repaint(dat, &L[2 * q], rgba, 0); repaint(dat, &L[2 * q + 1], rgba, BH / 2); }
+        if (k < 18) say("planche perso %s -> %s %d", pla[last[k]].file, ST[k / 6], k % 6 + 1); else say("planche perso %s -> SPECIAL %s", pla[last[k]].file, ST[k - 18]);
+    }
+    place_dat = dat;
+    u8 *f = disc_file("/TITLE/MAIN_SEL.FBD", &place_fbd_n, &place_fbd_lba);
+    if (!f || place_fbd_n < 20 || f[0] != 'F' || f[1] != 'B') { say("planches perso : TITLE/MAIN_SEL.FBD illisible, menus non modifiés"); free(f); return; }
+    u32 ix = le16(f + 12), iy = le16(f + 14), iw = le16(f + 16), ih = le16(f + 18), img0 = 20 + le16(f + 8) * le16(f + 10) * 2;
+    for (int j = 0; j < ns; j++) {
+        const TimB *t = &D[slots[j]];
+        const u32 rx[2] = { (u32)t->x, (u32)t->cx }, ry[2] = { (u32)t->y, (u32)t->cy }, rw[2] = { BW / 2, 256 }, rh[2] = { BH, 1 }, src[2] = { t->at, t->cat };
+        for (int z = 0; z < 2; z++) {
+            if (rx[z] < ix || ry[z] < iy || rx[z] + rw[z] > ix + iw || ry[z] + rh[z] > iy + ih) continue;
+            for (u32 r = 0; r < rh[z]; r++) { u32 o = img0 + ((ry[z] - iy + r) * iw + rx[z] - ix) * 2; if (o + rw[z] * 2 <= place_fbd_n) memcpy(f + o, dat + src[z] + r * rw[z] * 2, rw[z] * 2); }
+        }
+    }
+    place_fbd = f;
+}
+
 /* ------------------------------------------------------------------ préparation */
+static Sec *sbase; static int nsbase;              /* préparés par build() : tenues imposées, CHR.DAT, planches posées */
+static void wear_merge(void);
 static void build(void) {
     nb = 0;
     SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab);
     SlotSt *order[NRIDERS * 12]; int no = 0;
     for (int i = 0; i < ncos; i++) {
-        Costume *c = &cos_[i]; if (!c->on) continue;
+        Costume *c = &cos_[i]; if (in_wear(c->r, c->s) || !c->on) continue;   /* écran WEAR : ajoutée par wear_merge */
         if (RIDERS[c->r].crew && !crew_ok) { say("tenue perso %s : %s n'existe que dans un Remix avec le mod « Jicchi, Nick et Kelly jouables » (crew) : ignorée", c->file, RIDERS[c->r].name); c->on = 0; continue; }
         SlotSt *st = slot_get(tab, c->r, c->s);
         if (!st) { say("tenue perso %s : fichier du jeu illisible (%s)", c->file, RIDERS[c->r].slots[c->s].file); c->on = 0; continue; }
@@ -1018,16 +1150,242 @@ static void build(void) {
         free(chr);
     }
     for (int k = 0; k < NRIDERS * 12; k++) if (tab[k]) { free(tab[k]->raw); free(tab[k]); }
-    /* tri par secteur, puis échange (le jeu est arrêté pendant le menu) */
-    for (int i = 1; i < nb; i++) { Sec t = bsec[i]; int j = i - 1; while (j >= 0 && bsec[j].lba > t.lba) { bsec[j + 1] = bsec[j]; j--; } bsec[j + 1] = t; }
-    Sec *old = subs; Sec *nw = nb ? malloc((size_t)nb * sizeof *nw) : 0; if (nb) memcpy(nw, bsec, (size_t)nb * sizeof *nw);
-    subs = nw; nsubs = nb; free(old);
+    if (place_dat) put_file(place_dat_lba, place_dat, place_dat_n);         /* planches posées (cb2slot) */
+    if (place_fbd) put_file(place_fbd_lba, place_fbd, place_fbd_n);
+    free(sbase); sbase = nb ? malloc((size_t)nb * sizeof *sbase) : 0; if (nb) memcpy(sbase, bsec, (size_t)nb * sizeof *sbase); nsbase = nb;
+    wear_merge();                                       /* + la tenue choisie sur l'écran WEAR, tri, échange */
 }
 void custom_sector(u32 lba, u8 *raw) {
     if (!nsubs || lba < 150) return;
     u32 l = lba - 150; int a = 0, b = nsubs - 1;
     while (a <= b) { int m = (a + b) / 2; if (subs[m].lba == l) { memcpy(raw + 24, subs[m].d, 2048); return; } if (subs[m].lba < l) a = m + 1; else b = m - 1; }
 }
+
+/* ------------------------------------------------------------------ écran WEAR : les tenues perso en plus de celles du jeu
+ * Disque européen (jeu d'origine ou Remix) : une tenue perso de Yaggi, Jin, Cindy ou Irin (veste + pantalon) n'est plus
+ * imposée à la place de sa tenue du jeu (l'interrupteur de l'onglet PERSO ne la concerne plus) : la ligne JACKET de
+ * l'écran WEAR la propose après la dernière tenue du jeu. Gauche / droite font le tour : tenues du jeu 0..n-1, puis les
+ * tenues perso du rider dans l'ordre des fichiers, puis la tenue 0. Le code du jeu n'est pas touché : à chaque VBlank, quand l'overlay
+ * MAIN_SEL est en mémoire, custom_tick lit le choix de l'écran du joueur 1 (rider montré W_CHAR, veste W_JACKET,
+ * pantalon W_PANTS, que le jeu recopie dans g_rider / 0x8005740C / 0x8005740E à la validation) et la manette :
+ *   - gauche / droite fait passer le jeu de sa dernière tenue à la première (ou l'inverse) : la première (ou la
+ *     dernière) tenue perso du rider est choisie, et le choix de l'écran est remis à la veste et au pantalon qu'elle
+ *     habille ; sur une tenue perso, gauche / droite donne la suivante / la précédente, ou la tenue 0 / 2 du jeu
+ *     (Cindy et Irin ont sur le Remix les tenues 3..5 du mod outfits, dont l'aperçu est fait par le code du Remix au
+ *     changement de tenue : le portage ne peut pas le refaire, elles restent du côté de la tenue 2) ; un changement sans gauche / droite (autre pantalon, Rond, ouverture de l'écran) revient aux tenues du jeu
+ *     (ou à la tenue perso validée, si le choix est le sien) ; autre rider : tenue 0 du jeu ;
+ *   - aperçu : les images TIM de cette veste et de ce pantalon (TITLE/CHR.DAT en mémoire, tables
+ *     W_TIM_UP / W_TIM_LO) prennent les couleurs de la tenue perso (calcul du site, menu.js, comme pour CHR.DAT
+ *     avant) et sont remises d'origine dès qu'elle n'est plus choisie ; l'image montrée est rechargée en mémoire vidéo
+ *     comme le fait le jeu (func_800640AC : LoadImage des deux images, puis les trois blocs 48 x 32 du bas de la veste
+ *     tournés « veste » fois) ;
+ *   - course : la tenue choisie est servie à la place du fichier de sa place (build).
+ * Boss (le Remix lui donne une ligne sur l'écran WEAR, mais son modèle du menu vient du mod crew : bossout.py, aperçu
+ * pas encore fait), Gray, Snowman (pas d'écran WEAR), Jicchi, Nick, Kelly et les tenues cachées : comme avant, imposées
+ * par l'onglet PERSO (tenue_coupee=). Disque américain : comme avant pour toutes. Joueur 1 seulement. */
+#define MS_OVL     0x8005AEA8u   /* adresse de chargement des overlays */
+#define WEAR_SIG1  0x800602A4u   /* addiu s5, s5, 0xB314 (MAIN_SEL : copie des choix à l'ouverture de l'écran BOARDER) */
+#define WEAR_SIG2  0x80061A00u   /* sh zero, 0xB314(at) (MAIN_SEL : veste remise à 0 pour un autre rider) */
+#define W_CHAR     0x8007B310u   /* s16 : rider montré, joueur 1 */
+#define W_JACKET   0x8007B314u   /* s16 : veste choisie sur l'écran, joueur 1 */
+#define W_PANTS    0x8007B316u   /* s16 : pantalon */
+#define W_TIM_UP   0x8007C488u   /* u32[4][3] : image TIM de chaque veste (haut du modèle), CHR.DAT en mémoire */
+#define W_TIM_LO   0x8007C4B8u   /* u32[4][3] : image TIM de chaque pantalon (bas) */
+#define G_RIDER    0x80057408u
+#define G_JACKET   0x8005740Cu
+#define G_PANTS    0x8005740Eu
+#define G_MODE     0x80057420u
+#define G_HIDDEN   0x8005742Au   /* s16 : tenues cachées de Cindy et Irin débloquées */
+#define CREW_ACUR  0x8001FBC8u   /* Remix, mod crew : alias montré sur l'écran BOARDER (0 : aucun) */
+static int wact, wch, wj, wp, wlr, wlr_n, wagain;
+static s16 wg[3];
+static u8 *wprev[MAXF][2];                       /* aperçu : palette (512 octets) puis pixels de la veste / du pantalon */
+static u8 wpatch[4][2][3], wpv_bad[4];           /* image TIM en mémoire changée par nous ; rider sans aperçu */
+static u8 *wrace[MAXF]; static u32 wrace_lba[MAXF], wrace_n[MAXF];   /* fichier de course de chaque tenue, une fois */
+static u8 *wram(u32 a) { return P->ram + (a & 0x1fffff); }
+static int wr16s(u32 a) { return *(s16 *)wram(a); }
+static void ww16(u32 a, int v) { *(u16 *)wram(a) = (u16)v; }
+static void wear_target(int i, int *tj, int *tp) {
+    const Slot *S = &RIDERS[cos_[i].r].slots[cos_[i].s];
+    *tj = S->a - 1; *tp = S->b - 1;
+}
+static int wear_is(int i, int r, int j, int p) { int tj, tp; if (i < 0) return 0; wear_target(i, &tj, &tp); return cos_[i].r == r && tj == j && tp == p; }
+static int wear_list(int ch, int *L) {           /* tenues perso du rider ch sur l'écran WEAR, dans l'ordre des fichiers */
+    /* tenues cachées débloquées : le jeu met le pantalon de Cindy et d'Irin sur leur veste (main_sel_rider_panel) */
+    int same = wr16s(G_HIDDEN) && *(u32 *)wram(G_MODE) && (ch == 2 || ch == 3), n = 0;
+    for (int i = 0; i < ncos; i++) {
+        if (cos_[i].r != ch || !in_wear(ch, cos_[i].s) || wbad[i]) continue;
+        int tj, tp; wear_target(i, &tj, &tp); if (same && tj != tp) continue;
+        L[n++] = i;
+    }
+    return n;
+}
+/* fichier de course de la tenue i (fromRGBA + writeFBD, comme build), calculé une fois */
+static int wear_race(int i) {
+    if (wrace[i]) return 1;
+    if (wbad[i]) return 0;
+    const Costume *c = &cos_[i];
+    SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, c->r, c->s);
+    if (!st) { say("tenue perso %s : fichier du jeu illisible (%s)", c->file, RIDERS[c->r].slots[c->s].file); wbad[i] = 1; return 0; }
+    if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4);
+    wrace[i] = slot_bytes(st); wrace_lba[i] = st->lba; wrace_n[i] = st->size;
+    free(st->raw); free(st);
+    return 1;
+}
+/* secteurs servis : ceux de build(), puis le fichier de course de la tenue choisie sur l'écran WEAR ; tri par secteur,
+ * puis échange (le jeu attend : appelé entre deux images) */
+static void wear_merge(void) {
+    nb = 0;
+    if (nsbase > bcap) { bcap = nsbase + 64; bsec = realloc(bsec, bcap * sizeof *bsec); }
+    if (nsbase) memcpy(bsec, sbase, (size_t)nsbase * sizeof *bsec);
+    nb = nsbase;
+    if (wsel >= 0 && wear_race(wsel)) put_file(wrace_lba[wsel], wrace[wsel], wrace_n[wsel]);
+    for (int i = 1; i < nb; i++) { Sec t = bsec[i]; int j = i - 1; while (j >= 0 && bsec[j].lba > t.lba) { bsec[j + 1] = bsec[j]; j--; } bsec[j + 1] = t; }
+    Sec *old = subs; Sec *nw = nb ? malloc((size_t)nb * sizeof *nw) : 0; if (nb) memcpy(nw, bsec, (size_t)nb * sizeof *nw);
+    subs = nw; nsubs = nb; free(old);
+}
+/* aperçu de la tenue i : la veste et le pantalon de l'écran WEAR, comme build() faisait pour TITLE/CHR.DAT */
+static int wear_preview(int i) {
+    if (wprev[i][0]) return 1;
+    if (wbad[i]) return 0;
+    const Costume *c = &cos_[i]; int r = c->r; const Slot *S = &RIDERS[r].slots[c->s];
+    if (!menu_ok || !mrid[r].ok) return 0;
+    SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, r, c->s);
+    if (!st) { wbad[i] = 1; return 0; }
+    if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4);
+    if (!mmap_[r]) mmap_[r] = build_map(chr0, chr_len, &mrid[r], r, st->m);
+    if (mmap_[r]) {
+        u8 *up = malloc(128 * 144 * 4), *lo = malloc(128 * 112 * 4), *chr = malloc(chr_len); memcpy(chr, chr0, chr_len);
+        for (int half = 0; half < 2; half++) {        /* veste (avec le pantalon 0), puis pantalon (avec la veste 0) */
+            int v = (half ? S->b : S->a) - 1; const Tim *T = half ? &mrid[r].lo[v] : &mrid[r].up[v];
+            tim_rgba(chr0, half ? &mrid[r].up[0] : T, up); tim_rgba(chr0, half ? T : &mrid[r].lo[0], lo);
+            menu_apply(mmap_[r], up, lo, st->over, st->orig);
+            write_tim(chr, T, half ? lo : up);
+            u32 np = (u32)T->img.w * 2 * T->img.h; u8 *b = malloc(512 + np);
+            memcpy(b, chr + T->clut.o + 12, 512); memcpy(b + 512, chr + T->img.o + 12, np); wprev[i][half] = b;
+        }
+        free(up); free(lo); free(chr);
+    }
+    free(st->raw); free(st);
+    if (!wprev[i][0]) { wbad[i] = 1; return 0; }
+    return 1;
+}
+/* image TIM k de la table tab (W_TIM_UP / W_TIM_LO) du rider r en mémoire, si c'est bien celle de CHR.DAT (T) */
+static u8 *wear_tim(u32 tab, int r, int k, const Tim *T) {
+    u32 a = *(u32 *)wram(tab + 12 * (u32)r + 4 * (u32)k), np = (u32)T->img.w * 2 * T->img.h;
+    if (a < 0x80010000u || a + 8 + 524 + 12 + np > 0x80200000u) return 0;
+    u8 *t = wram(a);
+    if (le32(t) != 0x10 || le32(t + 4) != 9 || le32(t + 8) != 524 || le32(t + 532) != 12 + np) return 0;
+    if ((int)le16(t + 12) != T->clut.x || (int)le16(t + 14) != T->clut.y || (int)le16(t + 16) != 256 || (int)le16(t + 18) != 1) return 0;
+    if ((int)le16(t + 536) != T->img.x || (int)le16(t + 538) != T->img.y || (int)le16(t + 540) != T->img.w || (int)le16(t + 542) != T->img.h) return 0;
+    return t;
+}
+/* écran WEAR du rider ch (0..3), veste j, pantalon p : rechargé en mémoire vidéo depuis les images en mémoire */
+static void wear_upload(int ch, int j, int p) {
+    if (ch > 3 || j < 0 || j > 2 || p < 0 || p > 2) return;   /* tenues cachées (Remix : outfits / wearprev) : pas les nôtres */
+    u8 *u = wear_tim(W_TIM_UP, ch, j, &mrid[ch].up[j]), *l = wear_tim(W_TIM_LO, ch, p, &mrid[ch].lo[p]);
+    if (!u || !l) return;
+    const Tim *TU = &mrid[ch].up[j], *TL = &mrid[ch].lo[p];
+    gpu_charge(TU->clut.x, TU->clut.y, 256, 1, (const u16 *)(u + 20));
+    gpu_charge(TU->img.x, TU->img.y, TU->img.w, TU->img.h, (const u16 *)(u + 544));
+    gpu_charge(TL->clut.x, TL->clut.y, 256, 1, (const u16 *)(l + 20));
+    int w = TL->img.w, h = TL->img.h; u16 *b = malloc((size_t)w * h * 2); memcpy(b, l + 544, (size_t)w * h * 2);
+    /* func_800640AC : les blocs 48 x 32 en y 160, 192, 224 (lignes 16, 48, 80 de l'image) tournent « veste » fois,
+     * sauf pour la tenue cachée de Cindy et Irin hors du mode 0 */
+    int rot = wr16s(G_HIDDEN) && *(u32 *)wram(G_MODE) && (ch == 2 || ch == 3) ? 0 : j;
+    if (h == 112 && w >= 48)
+        for (int n = 0; n < rot; n++) for (int y = 0; y < 32; y++) {
+            u16 t[48]; u16 *r0 = b + (16 + y) * w, *r1 = b + (48 + y) * w, *r2 = b + (80 + y) * w;
+            memcpy(t, r0, 96); memcpy(r0, r1, 96); memcpy(r1, r2, 96); memcpy(r2, t, 96);
+        }
+    gpu_charge(TL->img.x, TL->img.y, w, h, b); free(b);
+}
+/* images TIM de l'écran en mémoire : celles de la tenue perso choisie, les autres comme CHR.DAT ; rechargée en
+ * mémoire vidéo si l'image montrée (ch, j, p) a changé ou si force */
+static void wear_sync(int ch, int j, int p, int force) {
+    if (!menu_ok) return;
+    int cr = -1, tj = -1, tp = -1;
+    if (wsel >= 0 && wear_preview(wsel)) { cr = cos_[wsel].r; wear_target(wsel, &tj, &tp); }
+    for (int r = 0; r < 4; r++) {
+        if (!mrid[r].ok || wpv_bad[r]) continue;
+        u8 *t[2][3]; int ok = 1, shown = 0;
+        for (int half = 0; half < 2; half++) for (int k = 0; k < 3; k++)
+            if (!(t[half][k] = wear_tim(half ? W_TIM_LO : W_TIM_UP, r, k, half ? &mrid[r].lo[k] : &mrid[r].up[k]))) ok = 0;
+        if (!ok) continue;                            /* CHR.DAT pas (encore) en mémoire */
+        if (r == cr) {                                /* avant d'y toucher : les images en mémoire sont celles de CHR.DAT */
+            int same = 1;
+            for (int half = 0; half < 2; half++) for (int k = 0; k < 3; k++) {
+                const Tim *T = half ? &mrid[r].lo[k] : &mrid[r].up[k]; const u8 *q = t[half][k];
+                if (!wpatch[r][half][k] && (memcmp(q + 20, chr0 + T->clut.o + 12, 512) || memcmp(q + 544, chr0 + T->img.o + 12, (u32)T->img.w * 2 * T->img.h))) same = 0;
+            }
+            if (!same) { wpv_bad[r] = 1; say("tenues perso : images de l'écran WEAR de %s inattendues en mémoire, pas d'aperçu", RIDERS[r].name); continue; }
+        }
+        for (int half = 0; half < 2; half++) for (int k = 0; k < 3; k++) {
+            const Tim *T = half ? &mrid[r].lo[k] : &mrid[r].up[k]; u32 np = (u32)T->img.w * 2 * T->img.h;
+            u8 *rc = t[half][k] + 20, *rp = t[half][k] + 544;
+            int mine = r == cr && k == (half ? tp : tj);
+            const u8 *wc = mine ? wprev[wsel][half] : chr0 + T->clut.o + 12, *wp_ = mine ? wprev[wsel][half] + 512 : chr0 + T->img.o + 12;
+            if (!mine && !wpatch[r][half][k]) continue;
+            if (memcmp(rc, wc, 512) || memcmp(rp, wp_, np)) {
+                memcpy(rc, wc, 512); memcpy(rp, wp_, np);
+                if (r == ch && k == (half ? p : j)) shown = 1;
+            }
+            wpatch[r][half][k] = (u8)mine;
+        }
+        if (r == ch && (shown || force) && !wpv_bad[r]) wear_upload(ch, j, p);
+    }
+}
+static void wear_set_screen(int j, int p) { ww16(W_JACKET, j); ww16(W_PANTS, p); }   /* choix de l'écran (joueur 1) */
+void custom_tick(void) {
+    if (!nwear) return;
+    if (*(u32 *)wram(WEAR_SIG1) != 0x26B5B314u || *(u32 *)wram(WEAR_SIG2) != 0xA420B314u) { wact = 0; return; }
+    int lr = pad_buttons & 0x20 ? 1 : pad_buttons & 0x80 ? -1 : 0;     /* droite / gauche (gardé 6 VBlank) */
+    if (lr) { wlr = lr; wlr_n = 0; } else if (wlr && ++wlr_n > 6) wlr = 0;
+    int ch = wr16s(W_CHAR), j = wr16s(W_JACKET), p = wr16s(W_PANTS);
+    s16 g[3] = { (s16)wr16s(G_RIDER), (s16)wr16s(G_JACKET), (s16)wr16s(G_PANTS) };
+    if ((crew_ok && *(u32 *)wram(CREW_ACUR)) || ch < 0 || ch >= NRIDERS || j < 0 || j > 7 || p < 0 || p > 7) { wact = 0; return; }
+    int was = wsel, force = 0;
+    if (!wact) {                                      /* écran ouvert : la tenue perso validée, si le jeu l'a gardée */
+        wact = 1; memcpy(wg, g, sizeof g);
+        if (!wear_is(wval, g[0], g[1], g[2])) wval = -1;
+        wsel = wval; wch = ch; wj = j; wp = p;
+    } else {
+        if (memcmp(g, wg, sizeof g)) {                /* choix validé par le jeu */
+            memcpy(wg, g, sizeof g);
+            wval = wear_is(wsel, g[0], g[1], g[2]) ? wsel : -1;
+        }
+        if (ch != wch) { if (!wear_is(wsel, ch, j, p)) wsel = wear_is(wval, ch, j, p) ? wval : -1; }   /* autre rider (ou Rond) */
+        else if (j != wj || p != wp) {
+            int L[MAXF], n = wear_list(ch, L), k = -1, s = 0;
+            for (int x = 0; x < n; x++) if (L[x] == wsel) k = x;
+            /* sens du pas dans les tenues du jeu (+1 / -1, d'une tenue à la voisine ou de la dernière à la 1re), pour un
+             * pas fait avec gauche / droite et sans changer le pantalon */
+            if (wlr && j != wj && p == wp) { int d = j - wj; s = d == 1 || d == -1 ? d : d > 0 ? -1 : 1; }
+            if (!s) wsel = wear_is(wval, ch, j, p) ? wval : -1;       /* autre pantalon, Rond, copie des choix… */
+            else if (k >= 0) {                        /* depuis une tenue perso : la voisine, ou une tenue du jeu */
+                k += s;
+                if (k >= n) { wsel = -1; wear_set_screen(0, p); }
+                else if (k < 0) { wsel = -1; wear_set_screen(2, p); }   /* tenue 2 : voir plus haut (Remix : 3..5) */
+                else { int tj, tp; wsel = L[k]; wear_target(wsel, &tj, &tp); wear_set_screen(tj, tp); }
+                force = 1;
+            } else if (n && ((s > 0 && j < wj) || (s < 0 && j > wj))) {   /* le jeu repasse de sa dernière tenue à la 1re */
+                int tj, tp;
+                wsel = L[s > 0 ? 0 : n - 1]; wear_target(wsel, &tj, &tp); wear_set_screen(tj, tp); force = 1;
+            } else wsel = -1;
+        }
+        wch = ch; wj = wr16s(W_JACKET); wp = wr16s(W_PANTS);
+    }
+    if (wsel != was) {
+        wear_merge();
+        if (wsel >= 0) say("écran WEAR : tenue perso « %s » (%s)", cos_[wsel].name, cos_[wsel].file);
+    }
+    /* rechargée aussi aux 4 VBlank suivants : le VBlank peut tomber entre le changement de tenue par le jeu et son propre
+     * chargement des images (alors fait après le nôtre) */
+    if (force || wsel != was) wagain = 4;
+    wear_sync(ch, wj, wp, wagain > 0);
+    if (wagain > 0) wagain--;
+}
+
 static void board_apply(void) {
     u8 *real = card_player();
     if (brd_sel < 0 || !real) { card_view(0); return; }
@@ -1035,6 +1393,51 @@ static void board_apply(void) {
     if (!card_write(v, board_name, brd[brd_sel].data, BSIZE)) { say("planche perso %s : carte mémoire pleine (2 blocs libres nécessaires)", brd[brd_sel].file); card_view(0); }
     else card_view(v);
     free(v);
+}
+/* planche de la carte (mode board perso) posée sur une place : ajoutée en tête de pla[] (un PNG cb2slot de la même place
+ * passe donc avant), avant places_prepare */
+static void card_place(void) {
+    static const char *ST[3] = { "FREESTYLE", "ALL AROUND", "ALPINE" };
+    if (ini_cplace == CP_NON || npla >= MAXF) return;
+    BoardF B; memset(&B, 0, sizeof B);
+    if (brd_sel >= 0) {                                          /* customboards/ : la planche présentée comme celle de la carte */
+        B = brd[brd_sel]; B.data = 0;
+        char t[200]; snprintf(t, sizeof t, "%s (planche de la carte)", brd[brd_sel].file); set_name(B.file, sizeof B.file, t);
+    } else {
+        const u8 *c = card_player(); if (!c) return;
+        const char *nm = board_name; int f = card_find(c, nm);
+        if (f < 0) { nm = board_name == board_name_eu ? board_name_us : board_name_eu; f = card_find(c, nm); }   /* celle de l'autre version */
+        if (f < 0) return;                                       /* pas de planche du mode board perso sur la carte */
+        int ch[16], nc = card_chain(c, f, ch);
+        if (nc < 2) { say("planche de la carte : fichier incomplet (%d bloc), pas posée", nc); return; }
+        static u8 data[BSIZE]; for (int k = 0; k < 2; k++) memcpy(data + k * 8192, c + ch[k] * 8192, 8192);
+        const u8 *d = data + 0x200;
+        if (memcmp(d, "ORGBOARD", 8)) { say("planche de la carte : illisible (pas de ORGBOARD), pas posée"); return; }
+        if (bchecksum(d + 0x10, 0x2200) != le32(d + 12)) { say("planche de la carte : somme de contrôle fausse (le jeu la refuserait aussi), pas posée"); return; }
+        B.data = data; board_preview(&B); B.data = 0;
+        snprintf(B.file, sizeof B.file, "carte mémoire (%s)", nm);
+        snprintf(B.name, sizeof B.name, "planche de la carte");
+    }
+    for (int i = 0; i < npla; i++) if (!memcmp(pla[i].rgba, B.rgba, sizeof B.rgba)) {   /* déjà là (PNG exporté par le site) */
+        say("planche de la carte : déjà posée par %s (place %d)", pla[i].file, pla[i].slot); return; }
+    int st = B.style >= 0 && B.style < 3 ? B.style : 0, taken[NPLACES] = { 0 };
+    for (int i = 0; i < npla; i++) taken[pla[i].slot] = 1;
+    int slot = -1;
+    if (ini_cplace >= 0) {
+        if (taken[ini_cplace]) { say("planche de la carte : place %d déjà prise par un PNG cb2slot, pas posée", ini_cplace); return; }
+        slot = ini_cplace;
+    } else {                                                     /* auto : design 6..1 puis SPECIAL ; special : SPECIAL d'abord */
+        int cand[7], n = 0;
+        if (ini_cplace == CP_SPECIAL) cand[n++] = 18 + st;
+        for (int k = 5; k >= 0; k--) cand[n++] = st * 6 + k;
+        if (ini_cplace != CP_SPECIAL) cand[n++] = 18 + st;
+        for (int k = 0; k < n && slot < 0; k++) if (!taken[cand[k]]) slot = cand[k];
+        if (slot < 0) { say("planche de la carte : toutes les places de son style sont prises par des PNG cb2slot, pas posée"); return; }
+    }
+    B.slot = slot;
+    memmove(pla + 1, pla, (size_t)npla * sizeof *pla); pla[0] = B; npla++;
+    if (slot < 18) say("planche de la carte %s -> place %d, %s %d (planche_carte_place= du .ini)", B.file, slot, ST[slot / 6], slot % 6 + 1);
+    else say("planche de la carte %s -> place %d, SPECIAL %s (planche_carte_place= du .ini)", B.file, slot, ST[slot - 18]);
 }
 
 /* ------------------------------------------------------------------ dossiers */
@@ -1091,7 +1494,7 @@ void custom_init(const char *dir) {
             if (!c->name[0]) base_name(F[i].name, c->name, sizeof c->name);
             c->on = 1; for (int k = 0; k < nini_off; k++) if (!strcmp(ini_off[k], c->file)) c->on = 0;
             char lab[96]; slot_label(c->r, c->s, lab, sizeof lab);
-            say("tenue perso %s : « %s » -> %s%s", F[i].name, c->name, lab, c->on ? "" : " (coupée dans le menu)");
+            say("tenue perso %s : « %s » -> %s", F[i].name, c->name, lab);
             ncos++;
         }
         for (int i = 0; i < nc; i++) free(F[i].data);
@@ -1116,7 +1519,15 @@ void custom_init(const char *dir) {
         chr0 = disc_file("/TITLE/CHR.DAT", &chr_len, &chr_lba);
         menu_ok = chr0 && menu_scan(chr0, chr_len, mrid);
         if (!menu_ok) say("tenues perso : TITLE/CHR.DAT illisible, écran WEAR non modifié");
-        build();
+        if (!strcmp(exe, "/SCES_009.92")) {           /* écran WEAR (custom_tick) : MAIN_SEL.BIN attendu */
+            u32 mn; u8 *ms = disc_file("/MAIN_SEL.BIN", &mn, 0);
+            wear_ok = ms && mn >= WEAR_SIG2 + 4 - MS_OVL && le32(ms + (WEAR_SIG1 - MS_OVL)) == 0x26B5B314u && le32(ms + (WEAR_SIG2 - MS_OVL)) == 0xA420B314u;
+            free(ms);
+        }
+        int imp = 0, off = 0;
+        for (int i = 0; i < ncos; i++) { if (in_wear(cos_[i].r, cos_[i].s)) nwear++; else if (cos_[i].on) imp++; else off++; }
+        say("tenues perso : %d sur l'écran WEAR (gauche / droite après la dernière tenue du jeu), %d imposée%s, %d coupée%s (onglet PERSO)",
+            nwear, imp, imp > 1 ? "s" : "", off, off > 1 ? "s" : "");
     }
     memset(F, 0, MAXF * sizeof *F);
     int nbf = list_dir(d, "customboards", F, MAXF);
@@ -1132,6 +1543,7 @@ void custom_init(const char *dir) {
             const char *e = load_board(F[i].name, F[i].data, F[i].n, B);
             if (e) { say("planche perso %s : %s", F[i].name, e); brd_err++; free(B->data); continue; }
             if (!B->name[0]) base_name(F[i].name, B->name, sizeof B->name);
+            if (B->slot >= 0) { free(B->data); B->data = 0; if (npla < MAXF) pla[npla++] = *B; continue; }
             static const char *ST[3] = { "Free Style", "All-Around", "Alpine" };
             say("planche perso %s : « %s » (%s, Type-%d)", F[i].name, B->name, B->style < 3 ? ST[B->style] : "?", B->type + 1);
             nbrd++;
@@ -1140,46 +1552,58 @@ void custom_init(const char *dir) {
         brd_sel = nbrd ? 0 : -1;
         if (ini_board_set) { brd_sel = -1; for (int i = 0; i < nbrd; i++) if (!strcmp(brd[i].file, ini_board)) brd_sel = i; if (!ini_board[0] || brd_sel < 0) brd_sel = ini_board[0] && nbrd ? 0 : -1; }
         if (nbrd && !card_player()) say("planches perso : pas de carte mémoire (en test : --card fichier.mcd)");
-        board_apply();
+        if (nbrd) board_apply();
     }
     free(F);
-    if (ncos || nbrd || cos_err || brd_err) say("perso : %d tenue(s), %d planche(s) chargée(s) ; %d fichier(s) en erreur", ncos, nbrd, cos_err + brd_err);
+    card_place();                                       /* planche de la carte (mode board perso) sur une place */
+    if (npla) places_prepare();
+    if (ncos || place_dat) build();
+    if (ncos || nbrd || npla || cos_err || brd_err) say("perso : %d tenue(s), %d planche(s) chargée(s), %d posée(s) ; %d fichier(s) en erreur", ncos, nbrd, npla, cos_err + brd_err);
     ready = 1;
 }
 
-/* ------------------------------------------------------------------ menu, réglages */
+/* ------------------------------------------------------------------ menu, réglages
+ * Onglet PERSO : les tenues seulement. Les lignes des planches perso (planche de la carte, compte des planches posées)
+ * ont été retirées du menu le 6 décembre 2026 (demande du propriétaire) ; les planches de customboards/ sont toujours
+ * chargées au lancement : posées (cb2slot) sur leur place, sinon la planche de la carte est celle de planche_perso= du
+ * .ini, ou la première par ordre alphabétique (journal : ce qui est chargé, erreurs). */
 #define NCOSL 12
+#define L0 1                                       /* lignes avant celles des tenues */
 int custom_menu_lines(MenuLine *out) {
     int n = 0;
-    snprintf(out[n].label, 64, "Planche perso (Original board)");
-    if (!nbrd) snprintf(out[n].value, 40, "aucune dans customboards");
-    else if (brd_sel < 0) snprintf(out[n].value, 40, "non (celle de la carte)");
-    else { char v[40]; set_name(v, 30, brd[brd_sel].name); snprintf(out[n].value, 40, "%s (%d/%d)", v, brd_sel + 1, nbrd); }
-    n++;
-    snprintf(out[n].label, 64, "Planches perso"); snprintf(out[n].value, 40, "%d chargée%s%s", nbrd, nbrd > 1 ? "s" : "", brd_err ? ", erreurs : voir le journal" : ""); n++;
     snprintf(out[n].label, 64, "Costumes perso (tenues)"); snprintf(out[n].value, 40, "%d chargé%s%s", ncos, ncos > 1 ? "s" : "", cos_err ? ", erreurs : voir le journal" : ""); n++;
-    for (int i = 0; i < ncos && n < 3 + NCOSL; i++) {
+    for (int i = 0; i < ncos && n < L0 + NCOSL; i++) {
         if (i == NCOSL - 1 && ncos > NCOSL) { snprintf(out[n].label, 64, "  … et %d autres", ncos - i); snprintf(out[n].value, 40, "-"); n++; break; }
         char lab[64], nm[40]; slot_label(cos_[i].r, cos_[i].s, lab, sizeof lab); set_name(nm, 26, cos_[i].name);
         char t[160]; snprintf(t, sizeof t, "  %s (%s)", nm, lab); set_name(out[n].label, 64, t);
-        snprintf(out[n].value, 40, "%s", cos_[i].on ? "ON" : "OFF"); n++;
+        snprintf(out[n].value, 40, "%s", in_wear(cos_[i].r, cos_[i].s) ? "écran WEAR" : cos_[i].on ? "ON" : "OFF"); n++;
     }
     return n;
 }
 int custom_menu_input(int line, int d) {
-    if (line == 0 && nbrd) { brd_sel += d; if (brd_sel >= nbrd) brd_sel = -1; if (brd_sel < -1) brd_sel = nbrd - 1; board_apply(); return 0; }
-    int i = line - 3;
-    if (i >= 0 && i < ncos && !(i == NCOSL - 1 && ncos > NCOSL)) { cos_[i].on ^= 1; if (ready) build(); }
+    (void)d;
+    int i = line - L0;
+    if (i >= 0 && i < ncos && !(i == NCOSL - 1 && ncos > NCOSL) && !in_wear(cos_[i].r, cos_[i].s)) { cos_[i].on ^= 1; if (ready) build(); }
     return 0;
 }
 int custom_ini(const char *l) {
     if (!strncmp(l, "planche_perso=", 14)) { set_name(ini_board, sizeof ini_board, l + 14); ini_board[strcspn(ini_board, "\r\n")] = 0; ini_board_set = 1; return 1; }
+    if (!strncmp(l, "planche_carte_place=", 20)) {
+        const char *s = l + 20; while (*s == ' ' || *s == '\t') s++;
+        char v[32]; set_name(v, sizeof v, s); v[strcspn(v, " \t\r\n")] = 0; for (char *p = v; *p; p++) *p = (char)tolower((unsigned char)*p);
+        char *e; long n = strtol(v, &e, 10);
+        ini_cplace = !strcmp(v, "non") || !strcmp(v, "no") || !strcmp(v, "off") ? CP_NON : !strcmp(v, "special") ? CP_SPECIAL
+                   : e != v && !*e && n >= 0 && n < NPLACES ? (int)n : CP_AUTO;
+        if (ini_cplace == CP_AUTO && strcmp(v, "auto")) say("planche_carte_place=%s : inconnu (auto, special, 0 à 20 ou non), auto", v);
+        ini_cplace_set = 1; return 1;
+    }
     if (!strncmp(l, "tenue_coupee=", 13)) { if (nini_off < MAXF) { set_name(ini_off[nini_off], 200, l + 13); ini_off[nini_off][strcspn(ini_off[nini_off], "\r\n")] = 0; nini_off++; } return 1; }
     return 0;
 }
 void custom_ini_save(FILE *f) {
     if (ready && nbrd) fprintf(f, "planche_perso=%s\n", brd_sel >= 0 ? brd[brd_sel].file : "");
     else if (ini_board_set) fprintf(f, "planche_perso=%s\n", ini_board);
+    if (ini_cplace_set) { if (ini_cplace >= 0) fprintf(f, "planche_carte_place=%d\n", ini_cplace); else fprintf(f, "planche_carte_place=%s\n", ini_cplace == CP_NON ? "non" : ini_cplace == CP_SPECIAL ? "special" : "auto"); }
     if (ready) { for (int i = 0; i < ncos; i++) if (!cos_[i].on) fprintf(f, "tenue_coupee=%s\n", cos_[i].file); }
     else for (int i = 0; i < nini_off; i++) fprintf(f, "tenue_coupee=%s\n", ini_off[i]);
 }
@@ -1213,7 +1637,7 @@ void custom_dessine(HDC dc, int x0, int y0, int x1, int y1, int line) {
     int W = x1 - x0, H = y1 - y0; if (W < 40 || H < 40) return;
     SetTextColor(dc, RGB(200, 205, 220));
     TEXTMETRICW tm; GetTextMetricsW(dc, &tm); int th = tm.tmHeight + 4;
-    int ci = line - 3;
+    int ci = line - L0;
     if (ci >= 0 && ci < ncos && !(ci == NCOSL - 1 && ncos > NCOSL)) {         /* tenue : sa texture de course (128 x 256) */
         const Costume *c = &cos_[ci];
         int s = (H - th) / TH; if (s * TW > W) s = W / TW; if (s < 1) s = 1;
@@ -1225,15 +1649,6 @@ void custom_dessine(HDC dc, int x0, int y0, int x1, int y1, int line) {
         }
         if (img_ok) blit(dc, img, TW, TH, x0 + (W - TW * s) / 2, y0 + th, TW * s, TH * s);
         caption(dc, x0, y0, "Texture de course (à la scène suivante)");
-        return;
-    }
-    if (brd_sel >= 0 && line <= 1) {                                           /* planche : dessus et dessous */
-        const BoardF *B = &brd[brd_sel]; static const char *ST[3] = { "Free Style", "All-Around", "Alpine" };
-        int s = W / BW; if (s * BH + 2 * th > H) s = (H - 2 * th) / BH; if (s < 1) s = 1;
-        char t[160]; snprintf(t, sizeof t, "%s : %s, Type-%d", B->name, B->style < 3 ? ST[B->style] : "?", B->type + 1); caption(dc, x0, y0, t);
-        blit(dc, B->rgba, BW, BH / 2, x0 + (W - BW * s) / 2, y0 + th, BW * s, BH / 2 * s);
-        blit(dc, B->rgba + BW * BH / 2 * 4, BW, BH / 2, x0 + (W - BW * s) / 2, y0 + th + BH / 2 * s + th / 2, BW * s, BH / 2 * s);
-        caption(dc, x0, y0 + th + BH * s + th, "Jeu : OPTIONS > BOARD EDIT > Load");
     }
 }
 #endif

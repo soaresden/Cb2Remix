@@ -1,4 +1,4 @@
-/* Sous-titres du commentateur (menu F1, onglet AFFICHAGE, ligne « Sous-titres du commentateur » ; désactivés par
+/* Sous-titres du commentateur (menu F1, onglet SON, ligne « Sous-titres du commentateur » ; désactivés par
  * défaut ; .ini : sous_titres_commentateur=1 ; test : --sous-titres).
  *
  * Le commentateur parle toujours sur la voix 17 du SPU : les overlays passent par cmdq_add_bank1(0x20000, n)
@@ -20,6 +20,7 @@
  * taille de la fenêtre, donc nette en x1 comme en x4. Rien ne change dans le jeu (empreinte --hash identique). */
 #include "psx.h"
 #include "menu.h"
+#include "journal.h"
 #include <windows.h>
 #include <string.h>
 #include <stdio.h>
@@ -258,12 +259,18 @@ static u32 cle_son(const u8 *ram, u32 addr) {
 
 /* spu.c, key_on : départ d'une voix */
 void soustitres_key_on(int voix, const u8 *ram, u32 addr) {
+    static int log = -1; if (log < 0) { const char *e = getenv("CB2_SOUSTITRES_LOG"); log = e ? atoi(e) : 0; }   /* test : clés des sons (2 : toutes les voix) */
+    if (log >= 2 && voix != 17) fprintf(stderr, "voix %d : image %u, clé %08X\n", voix, P->frames, cle_son(ram, addr));
     if (voix != 17 || !cfg.soustitres) return;
     u32 k = cle_son(ram, addr);
-    static int log = -1; if (log < 0) log = getenv("CB2_SOUSTITRES_LOG") != 0;   /* test : clés des sons de la voix 17 */
     if (log) fprintf(stderr, "voix 17 : image %u, clé %08X\n", P->frames, k);
     for (const Phrase *p = PHRASES; p->texte; p++)
         if (p->cle == k) { if (p->texte[0]) { st_txt = p->texte; st_f0 = P->frames; } return; }
+    /* phrase sans sous-titre : notée une fois par son dans cb2native.log (à transcrire, avec l'écran du moment) */
+    static u32 vus[64]; static int nv;
+    for (int i = 0; i < nv; i++) if (vus[i] == k) return;
+    if (nv < 64) vus[nv++] = k;
+    journal("sous-titres : phrase du commentateur inconnue (clé %08X, %s)", k, journal_ecran());
 }
 
 /* main.c, render : dessine la phrase en cours dans l'image (dx, dy, dw, dh de la fenêtre) */

@@ -4,7 +4,7 @@
 #define COSTUMES_H
 #include <stdint.h>
 
-extern int costumes_on;            /* réglage « Matières des costumes » (menu AFFICHAGE), coupé en graphismes d'origine (F2) */
+extern int costumes_on;            /* réglage « Matières des costumes » (menu GRAPHISMES), coupé en graphismes d'origine (F2) */
 
 /* Avant un lot de primitives : la texture (page, profondeur, palette) de ce triangle est-elle un costume reconnu ?
  * Renvoie l'image F fois plus fine de la zone reconnue (u16 15 bits, 0 = transparent ; *ru0, *rv0, *rw, *rh : la zone
