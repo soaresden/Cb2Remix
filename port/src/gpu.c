@@ -544,6 +544,18 @@ static int arb_find(const RState *s, int u0, int v0, int u1, int v1, int *ru0, i
                 if (arb_try(s, cx, cy, i, tu, tv)) { rec = i; ou = tu; ov = tv; }
             }
     }
+    /* morceaux plus petits d'un arbre tout proche (seizièmes et moins, aux coordonnées de texture arrondies par le
+     * découpage du jeu : 143..159 x 67..97 pour la case 144..159 x 64..95), vus avant tout arbre entier ou quart à cet
+     * emplacement : origines alignées sur 16 texels (celles des textures d'arbres dans leur page) qui contiennent le
+     * rectangle, au plus 4 x 8 essais par recette */
+    for (int i = 0; i < arbres_nrecettes && rec < 0; i++) {
+        const ArbreRecette *r = &arbres_recettes[i];
+        if (w > r->w || h > r->h) continue;
+        int a0 = u1 - r->w + 1, b0 = v1 - r->h + 1; if (a0 < 0) a0 = 0; if (b0 < 0) b0 = 0;
+        for (int tv = (b0 + 15) & ~15; tv <= v0 && rec < 0; tv += 16)
+            for (int tu = (a0 + 15) & ~15; tu <= u0 && rec < 0; tu += 16)
+                if (arb_try(s, cx, cy, i, tu, tv)) { rec = i; ou = tu; ov = tv; }
+    }
     e->key[0] = k0; e->key[1] = k1; e->key[2] = k2; e->rec = (short)rec; e->ru0 = (short)ou; e->rv0 = (short)ov;
     e->raw = rec >= 0 ? rep_raw(s->pg_x, s->pg_y, s->pg_depth, cx, cy, u0, v0, w, h) : 0;
     if (rec >= 0) {
