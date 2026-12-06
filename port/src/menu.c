@@ -14,9 +14,8 @@
 #include <string.h>
 #include <stdlib.h>
 
-Settings cfg = { 0, 0, 0, 10, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1 };
+Settings cfg = { 0, 0, 0, 10, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1 };
 int menu_open, menu_tab, menu_cursor, menu_action;
-char menu_auto_status[120];
 char cfg_music_path[700];
 static int remix;
 
@@ -106,7 +105,7 @@ void menu_init(int has_remix) { remix = has_remix; menu_tab = remix ? 0 : NREMIX
  * (apercu.c, apercu_maj). Les clés du .ini ne changent pas. */
 enum { O_FULL, O_ASPECT, O_SMOOTH, O_RES, O_SUBPIX, O_PERSP, O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_SNOW, O_LIGHT, O_INTERP,
        O_SCALE, O_SPEED, O_LARGE, O_TISSUS, O_SOUSTITRES, O_FPS, O_APERCU,
-       O_AUTOQ, O_VOLUME, O_MUSIC, O_MENUCONT, O_SKIP, O_JAUGE, O_SAVE, O_LOAD, O_REMIXMENU,
+       O_UNUSED1, O_VOLUME, O_MUSIC, O_UNUSED2, O_SKIP, O_JAUGE, O_SAVE, O_LOAD, O_REMIXMENU,
        O_REG_TITLE, O_REG_PANELS, O_REG_LOADMUS, O_REG_USMUS };
 enum { T_ECRAN = NREMIX, T_GRAPH, T_SON, T_JEU, T_PERSO, T_MANETTES, T_N };
 static const signed char ONGLET[4][12] = {
@@ -162,7 +161,6 @@ static void opt_line(int o, MenuLine *l) {
     case O_RES: a = "Résolution interne"; v = RES[cfg.res]; break;
     case O_SMOOTH: a = "Lissage de l'image"; v = cfg.smooth ? "doux" : "net (pixels)"; break;
     case O_INTERP: a = "Images par seconde"; v = cfg.interp ? "fluides (interpolées)" : "d'origine (25 en course)"; break;
-    case O_AUTOQ: a = "Qualité automatique (si l'image saccade)"; v = cfg.autoq ? "oui" : "non"; break;
     case O_FPS: a = "Compteur d'images (FPS)"; v = cfg.fps ? "affiché (F3)" : "caché (F3)"; break;
     case O_SUBPIX: a = "Précision des sommets"; v = cfg.subpix ? "fine (sans tremblement)" : "d'origine (tremblement)"; break;
     case O_PERSP: a = "Perspective des textures"; v = cfg.persp ? "corrigée" : "d'origine (gondole)"; break;
@@ -176,7 +174,6 @@ static void opt_line(int o, MenuLine *l) {
     case O_SPEED: a = "Poudre et flocons (sensation de vitesse)"; v = cfg.speed ? "oui" : "non"; break;
     case O_VOLUME: a = "Volume"; snprintf(buf, sizeof buf, "%d %%", cfg.volume * 10); v = buf; break;
     case O_MUSIC: a = "Musiques"; v = version_music_label(); break;
-    case O_MENUCONT: a = "Musique des menus continue"; v = cfg.menu_cont ? "oui (reprend où elle en était)" : "non (repart du début)"; break;
     case O_SOUSTITRES: a = "Sous-titres du commentateur"; v = cfg.soustitres ? "oui (en anglais)" : "non"; break;
     case O_SKIP: a = "Passer l'intro (au prochain lancement)"; v = cfg.skip_intro ? "oui" : "non"; break;
     case O_JAUGE: a = "Jauge de charge des figures"; v = cfg.jauge ? "oui" : "non"; break;
@@ -229,10 +226,8 @@ static int opt_change(int o, int d, int k) {
     case O_SOUSTITRES: cfg.soustitres ^= 1; break;
     case O_FPS: cfg.fps ^= 1; break;
     case O_APERCU: cfg.apercu = (cfg.apercu + 3 + d) % 3; break;
-    case O_AUTOQ: cfg.autoq ^= 1; break;
     case O_VOLUME: cfg.volume += d; if (cfg.volume < 0) cfg.volume = 0; if (cfg.volume > 10) cfg.volume = 10; return 0;
     case O_MUSIC: cfg.music ^= 1; version_music_apply(); return 0;
-    case O_MENUCONT: cfg.menu_cont ^= 1; return 0;
     case O_SKIP: cfg.skip_intro ^= 1; return 0;
     case O_JAUGE: cfg.jauge ^= 1; return 0;
     case O_REMIXMENU: cfg.remix_menu ^= 1; return 0;
@@ -299,8 +294,8 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "jauge_figures")) cfg.jauge = !!v;
         else if (!strcmp(k, "fonds_realistes")) ciel_cfg = !!v;
         else if (!strcmp(k, "entree_remix_jeu")) cfg.remix_menu = !!v;
-        /* qualite_auto, musique_menus_continue : toujours actives, plus des options (demande du propriétaire, 6 décembre
-         * 2026) ; les clés des anciens fichiers sont ignorées */
+        /* qualite_auto, musique_menus_continue : supprimées (demande du propriétaire, 6 décembre 2026 : la musique des
+         * écrans des riders est corrigée autrement) ; les clés des anciens fichiers sont ignorées */
         else if (!strcmp(k, "arbres")) cfg.arbres = !!v;
         else if (!strcmp(k, "ecrans_2d_16_9")) large_on = !!v;
         else if (!strcmp(k, "tissus_hd")) cfg.tissus = !!v;
