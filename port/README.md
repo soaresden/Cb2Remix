@@ -516,6 +516,10 @@ lus et les erreurs vont dans `cb2native.log`) :
   WEAR dans `TITLE/CHR.DAT`) est porté en C avec les arrondis de JavaScript ; les secteurs obtenus sont servis à la
   place de ceux du disque (`cdrom.c`), le `.chd` n'est jamais modifié. Chaque tenue s'active ou se coupe dans
   l'onglet PERSO (`tenue_coupee=` dans `cb2native.ini`).
+  Jicchi, Nick et Kelly (« rider » `jicchi` / `nick` / `kelly`, « slot » `JICCHI0`, `JICCHI1`…) : seulement sur un
+  disque du Remix avec le mod crew ; leurs fichiers (modèle de course, textures des 2 tenues) sont ceux que le Remix a
+  ajoutés, aux adresses écrites dans l'exe (`crew.py` ENT / ENTO, comme `CB2Id.crewLoc` du site). Vérifié : mêmes
+  secteurs que le site (`tools/dev/test_crewskin.js --skins --dump` de la branche `remix` contre `--perso-dump`).
 - `customboards/` : planche PNG 128 x 64 (`*.cb2board.png` ou l'« Exporter PNG » de l'éditeur du site ; tEXt
   facultatifs `cb2name`, `cb2style` = Free Style / All-Around / Alpine, `cb2type` = Type-1..3 ; autre taille :
   recadrée comme le site), carte mémoire du site (128 Ko) ou sauvegarde brute de 16 Ko. Celle choisie dans l'onglet
