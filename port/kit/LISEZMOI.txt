@@ -26,10 +26,16 @@ LE REMIX
   Puis mets le disque obtenu dans ce dossier.
 
 TENUES ET PLANCHES PERSO
-  À côté du jeu, deux dossiers lus au lancement (le menu F1, onglet PERSO, montre les tenues chargées ; les erreurs
-  sont dans le journal cb2native.log) :
-  - customcostumes : tenues .cb2skin.json du Prêt-à-porter du site du Remix (« Enregistrer la tenue »). Chacune
-    peut être activée ou coupée dans l'onglet PERSO (effet à la scène suivante). Ton disque n'est jamais modifié.
+  À côté du jeu, deux dossiers lus au lancement (le menu F1, onglet PERSO, montre le costume de chaque rider ; les
+  erreurs sont dans le journal cb2native.log) :
+  - customcostumes : tenues .cb2skin.json du Prêt-à-porter du site du Remix (« Enregistrer la tenue »). Ton disque
+    n'est jamais modifié. Pour jouer un costume :
+    * Yaggi, Jin, Cindy, Irin (et sur le Remix Boss, Jicchi, Nick, Kelly) : écran WEAR, gauche / droite après la
+      dernière tenue du jeu fait défiler tes costumes, croix pour valider. Le dernier choisi est proposé d'emblée.
+    * Gray, Snowman (et Boss hors Remix), tenues cachées, disque américain : menu F1, onglet PERSO, gauche /
+      droite sur la ligne du rider ; le costume est porté dès la scène suivante.
+    Le choix est gardé d'une session à l'autre (cb2native.ini). Pour revenir à la tenue du jeu : valide une tenue
+    du jeu sur l'écran WEAR, ou choisis « tenue du jeu » dans l'onglet PERSO.
   - customboards : planches PNG 128 x 64 (« Exporter PNG » de l'éditeur de planches du site ; morceaux de texte
     facultatifs cb2name, cb2style = Free Style / All-Around / Alpine, cb2type = Type-1..3), cartes mémoire écrites
     par le site (.srm, .mcd) ou sauvegardes brutes de 16 Ko. La première par ordre alphabétique (ou celle de
@@ -89,10 +95,16 @@ THE REMIX
   then put it in this folder.
 
 CUSTOM OUTFITS AND BOARDS
-  Two folders next to the game, read at startup (menu F1, PERSO tab, lists the loaded outfits; errors go to
+  Two folders next to the game, read at startup (menu F1, PERSO tab, shows each rider's costume; errors go to
   cb2native.log):
-  - customcostumes: .cb2skin.json outfits from the Remix site's Ready-to-wear ("Save outfit"). Each one can be
-    switched on or off in the PERSO tab (applies from the next scene). Your disc is never changed.
+  - customcostumes: .cb2skin.json outfits from the Remix site's Ready-to-wear ("Save outfit"). Your disc is never
+    changed. To play a costume:
+    * Yaggi, Jin, Cindy, Irin (and on the Remix Boss, Jicchi, Nick, Kelly): WEAR screen, left / right past the
+      game's last outfit scrolls through your costumes, cross to confirm. The last one chosen comes up first.
+    * Gray, Snowman (and Boss outside the Remix), hidden outfits, US disc: menu F1, PERSO tab, left / right on
+      the rider's line; the costume is worn from the next scene.
+    The choice is kept from one session to the next (cb2native.ini). To go back to the game's outfit: confirm a
+    game outfit on the WEAR screen, or pick "tenue du jeu" in the PERSO tab.
   - customboards: 128 x 64 PNG boards (the site's board editor "Export PNG"; optional text chunks cb2name,
     cb2style = Free Style / All-Around / Alpine, cb2type = Type-1..3), memory cards written by the site (.srm, .mcd)
     or raw 16 KB saves. The first one in alphabetical order (or planche_perso= in cb2native.ini): the game sees it

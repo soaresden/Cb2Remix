@@ -494,16 +494,32 @@ sans fenêtre ni lancement (tests).
 
 ### Tenues et planches perso (`src/custom.c`)
 
-Deux dossiers à côté de l'exe, lus au lancement (onglet PERSO du menu F1 : les tenues chargées, aperçu ; les planches
-n'y sont plus depuis le 6 décembre 2026, demande du propriétaire ; les fichiers
+Deux dossiers à côté de l'exe, lus au lancement (onglet PERSO du menu F1 : le costume choisi de chaque rider, aperçu ;
+les planches n'y sont plus depuis le 6 décembre 2026, demande du propriétaire ; les fichiers
 lus et les erreurs vont dans `cb2native.log`) :
 
 - `customcostumes/*.cb2skin.json` : les tenues du site du Remix (format des fichiers « Enregistrer la tenue » et de
   `skins/*.cb2skin.json` : v1 `png` 128 x 256, v2 `recipe`). Le calcul du site (`configuredSectors` de `app.js` :
   `fromRGBA` + `writeFBD`, texture de Compétition de Gray et Snowman sur un disque du Remix, textures de l'écran
   WEAR dans `TITLE/CHR.DAT`) est porté en C avec les arrondis de JavaScript ; les secteurs obtenus sont servis à la
-  place de ceux du disque (`cdrom.c`), le `.chd` n'est jamais modifié. Chaque tenue s'active ou se coupe dans
-  l'onglet PERSO (`tenue_coupee=` dans `cb2native.ini`).
+  place de ceux du disque (`cdrom.c`), le `.chd` n'est jamais modifié.
+  **Choix du costume** (6 décembre 2026, « jouer mes costumes sans galère ») : un costume ne s'impose plus ; chaque
+  rider porte au plus un costume, le dernier choisi, gardé d'une session à l'autre (`costume_<rider>=fichier` dans
+  `cb2native.ini`, `rider` = yaggi jin cindy irin jicchi nick kelly boss gray snow ; absent : tenue du jeu ; fichier
+  disparu : tenue du jeu et une ligne dans le journal). `tenue_coupee=` n'est plus lu (signalé dans le journal).
+  - Écran WEAR (disque européen et Remix) : Yaggi, Jin, Cindy, Irin, et sur le Remix Boss, Jicchi, Nick et Kelly.
+    Gauche / droite après la dernière tenue du jeu fait défiler les costumes du rider, puis revient aux tenues du
+    jeu ; le costume choisi est proposé d'emblée à l'ouverture de l'écran. Croix / START valide : la course charge
+    ce costume (secteurs servis selon `G_JACKET` / `G_PANTS`). Valider une tenue du jeu enlève le costume.
+    Aperçu : Yaggi..Irin exact (textures de `TITLE/CHR.DAT` envoyées en VRAM) ; Boss, Jicchi, Nick, Kelly
+    approché (palette du modèle de l'écran recoloriée : recette exacte couleur par couleur, PNG peint par
+    transport des couleurs), le jeu étant amené sur la bonne tenue de base par des appuis gauche / droite simulés
+    (`custom_pad`, `sio.c`, manette 1 seulement ; une ligne pour ces riders : la tenue 1 ou 2).
+  - Onglet PERSO du menu F1 (gauche / droite sur la ligne du rider) : Gray et Snowman (pas d'écran WEAR), Boss
+    hors Remix, les tenues cachées (« slot » `_S0`..`_S2`), le disque américain ; le costume est alors imposé dès la
+    scène suivante (un costume « couleur 2 » de Boss / Gray / Snowman est servi sur le fichier de la couleur 1, celle
+    que le jeu charge) et l'aperçu de l'écran BOARDER suit (palette). Pour les riders à écran WEAR, l'onglet ne fait
+    que présélectionner.
   Jicchi, Nick et Kelly (« rider » `jicchi` / `nick` / `kelly`, « slot » `JICCHI0`, `JICCHI1`…) : seulement sur un
   disque du Remix avec le mod crew ; leurs fichiers (modèle de course, textures des 2 tenues) sont ceux que le Remix a
   ajoutés, aux adresses écrites dans l'exe (`crew.py` ENT / ENTO, comme `CB2Id.crewLoc` du site). Vérifié : mêmes
@@ -534,8 +550,9 @@ lus et les erreurs vont dans `cb2native.log`) :
   `--hash`). Vérifié : 465 secteurs identiques à `board.js` (carte et `planche_perso=`), planche sur l'écran BOARD.
 
 Dossiers vides ou absents : même `--hash` qu'avant. En test (`--headless`), les dossiers ne sont lus qu'avec
-`--perso dossier/` ; `--perso-dump f` écrit les secteurs servis (`[u32 lba][2048 octets]`, triés) et la carte vue par
-le jeu (`f.mcd`, et `f.K.mcd` pour chaque planche) : comparés octet pour octet au moteur du site (node, `app.js` /
+`--perso dossier/` ; `--perso-ini ligne` applique une ligne de `cb2native.ini` (`costume_gray=x.cb2skin.json`) ;
+`--perso-dump f` impose toutes les tenues comme le site et écrit les secteurs servis (`[u32 lba][2048 octets]`,
+triés) et la carte vue par le jeu (`f.mcd`, et `f.K.mcd` pour chaque planche) : comparés octet pour octet au moteur du site (node, `app.js` /
 `board.js`) : 6 et 39 tenues sur le disque européen d'origine, 39 tenues sur un Remix complet (2 367 secteurs, 0 écart),
 5 planches de formats différents.
 

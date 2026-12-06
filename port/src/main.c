@@ -739,7 +739,7 @@ static void draw_menu(HDC dc, int cw, int ch) {
     }
     SelectObject(dc, font_small); SetTextColor(dc, RGB(130, 140, 170));
     const char *h1 = menu_tab < 6 ? "Effet à la scène suivante (16:9 et chocs : tout de suite). Sauvé avec la carte mémoire."
-                   : perso ? "Tenues : effet à la scène suivante (fichiers de customcostumes)."
+                   : perso ? "Costumes (customcostumes) : choisis sur l'écran WEAR, ou imposés dès la scène suivante."
                    : menu_tab == menu_tab_manettes() ? (manettes_capture() ? "Appuyez, sur la manette, sur la touche voulue pour le bouton indiqué    Échap : arrêter"
                                                     : "Entrée (Croix, A) sur un bouton : le changer seul    Touches gardées par type de manette (cb2native.ini)")
                    : menu_tab == menu_tab_jeu() ? "F5 (R3 + LB) : sauvegarde rapide    Maj+F5, F9 (R3 + RB) : la recharger    (carte mémoire non comprise)"
@@ -1416,7 +1416,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];
         else if (!strcmp(argv[i], "--card") && i + 1 < argc) cardf = argv[++i];
         else if (!strcmp(argv[i], "--perso") && i + 1 < argc) perso_dir = argv[++i];
-        else if (!strcmp(argv[i], "--perso-dump") && i + 1 < argc) perso_dump = argv[++i];
+        else if (!strcmp(argv[i], "--perso-dump") && i + 1 < argc) { perso_dump = argv[++i]; custom_tout = 1; }   /* toutes imposées (site) */
+        else if (!strcmp(argv[i], "--perso-ini") && i + 1 < argc) custom_ini(argv[++i]);   /* test : une ligne de cb2native.ini (costume_gray=…) */
         else if (!strcmp(argv[i], "--musiques-de") && i + 1 < argc) music_cli = argv[++i];
         else if (!strcmp(argv[i], "--menu-shot") && i + 2 < argc) { mtab = atoi(argv[++i]); mshot = argv[++i]; }
 #ifdef _WIN32

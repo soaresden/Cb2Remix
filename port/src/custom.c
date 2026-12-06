@@ -31,8 +31,10 @@
  * devient la planche du joueur (CUSTOM sur l'écran BOARD, voir remix/boardlist.py). Le jeu ne lit la carte qu'à ces
  * moments-là (au démarrage : répertoire et SAVE0).
  *
- * Écran WEAR (disque européen) : les tenues perso de Yaggi, Jin, Cindy et Irin (veste + pantalon) ne remplacent plus une
- * tenue du jeu : elles s'ajoutent à celles que fait défiler la ligne JACKET (voir custom_tick, plus bas).
+ * Un costume ne s'impose plus (6 décembre 2026) : chaque rider a son costume choisi (costume_<rider>= du .ini, gardé d'une
+ * session à l'autre). Disque européen : celui de Yaggi, Jin, Cindy, Irin (et sur le Remix de Boss, Jicchi, Nick, Kelly)
+ * se choisit sur l'écran WEAR, après les tenues du jeu ; les autres (Gray, Snowman, tenues cachées, disque américain)
+ * dans l'onglet PERSO du menu F1, et sont alors imposés. Voir custom_tick, plus bas.
  *
  * Planche posée : un PNG avec le tEXt cb2slot (place 0..20) remplace un des 21 designs du jeu dans BOARD.DAT et
  * MAIN_SEL.FBD (board.js placeBoards / placeMenu, voir plus bas) ; sans carte mémoire, toutes actives.
@@ -400,21 +402,26 @@ static double hsl_f(double n, double h, double s, double l) {
     return js_round(255 * (l - a * js_max(-1, js_min(js_min(k - 3, 9 - k), 1))));
 }
 static void mix(const int *p, const int *q, double t, double *o) { for (int i = 0; i < 3; i++) o[i] = js_round(p[i] + (q[i] - p[i]) * t); }
+/* une couleur (r, g, b) par la recette : 1 et c si elle change (aussi pour l'aperçu par la palette, custom_tick) */
+static int recolor_px(double r, double g, double b, const Recipe *R, double *c) {
+    double h, s, l;
+    hsl(r, g, b, &h, &s, &l);
+    if (R->keep && h >= 5 && h <= 45 && s >= 0.18 && s <= 0.8 && l >= 0.3 && l <= 0.88) return 0;
+    if (R->keepWhite && s < 0.2 && l > 0.62) return 0;
+    if (R->op == 1) {
+        double H = fmod(h + R->deg + 360, 360), S = js_min(1, s * R->sat), L = js_max(0, js_min(1, l + R->light));
+        c[0] = hsl_f(0, H, S, L); c[1] = hsl_f(8, H, S, L); c[2] = hsl_f(4, H, S, L);
+    } else if (R->op == 3) { double v = js_max(0, js_min(1, (l - 0.5) * R->contrast + 0.5)); c[0] = c[1] = c[2] = js_round(v * 255); }
+    else if (R->op == 2) mix(R->a, R->b, l, c);
+    else if (R->op == 4) { if (l < 0.5) mix(R->a, R->b, l * 2, c); else mix(R->b, R->c, (l - 0.5) * 2, c); }
+    else return 0;
+    if (fabs(c[0] - r) + fabs(c[1] - g) + fabs(c[2] - b) < 6) return 0;
+    return 1;
+}
 static void recolor(const u8 *orig, u8 *over, const Recipe *R) {
     for (int i = 0; i < TW * TH * 4; i += 4) {
-        if (orig[i + 3] == 0) continue;
-        double r = orig[i], g = orig[i + 1], b = orig[i + 2], h, s, l, c[3];
-        hsl(r, g, b, &h, &s, &l);
-        if (R->keep && h >= 5 && h <= 45 && s >= 0.18 && s <= 0.8 && l >= 0.3 && l <= 0.88) continue;
-        if (R->keepWhite && s < 0.2 && l > 0.62) continue;
-        if (R->op == 1) {
-            double H = fmod(h + R->deg + 360, 360), S = js_min(1, s * R->sat), L = js_max(0, js_min(1, l + R->light));
-            c[0] = hsl_f(0, H, S, L); c[1] = hsl_f(8, H, S, L); c[2] = hsl_f(4, H, S, L);
-        } else if (R->op == 3) { double v = js_max(0, js_min(1, (l - 0.5) * R->contrast + 0.5)); c[0] = c[1] = c[2] = js_round(v * 255); }
-        else if (R->op == 2) mix(R->a, R->b, l, c);
-        else if (R->op == 4) { if (l < 0.5) mix(R->a, R->b, l * 2, c); else mix(R->b, R->c, (l - 0.5) * 2, c); }
-        else continue;
-        if (fabs(c[0] - r) + fabs(c[1] - g) + fabs(c[2] - b) < 6) continue;
+        double c[3];
+        if (orig[i + 3] == 0 || !recolor_px(orig[i], orig[i + 1], orig[i + 2], R, c)) continue;
         over[i] = clamp8(c[0]); over[i + 1] = clamp8(c[1]); over[i + 2] = clamp8(c[2]); over[i + 3] = 255;
     }
 }
@@ -829,19 +836,24 @@ static BoardF pla[MAXF]; static int npla;                            /* posées 
 static char ini_board[200]; static int ini_board_set;            /* planche_perso= du .ini */
 enum { CP_AUTO = -2, CP_SPECIAL = -3, CP_NON = -1 };
 static int ini_cplace = CP_AUTO, ini_cplace_set;                 /* planche_carte_place= : auto, special, non, 0..20 */
-static char ini_off[MAXF][200]; static int nini_off;              /* tenue_coupee= */
+static int choice[NRIDERS];                                       /* costume choisi de chaque rider (-1 : tenue du jeu) */
+static char ini_ch_id[NRIDERS][12], ini_ch_file[NRIDERS][200]; static int nini_ch, ini_old_off;   /* costume_<rider>= ; tenue_coupee= (ancien) */
+int custom_tout;                                                  /* tests (--perso-dump) : toutes les tenues imposées, comme le site */
 static int ready;
 static char board_name_eu[] = "BESCES-00992BOARD1", board_name_us[] = "BASCUS-94358BOARD1";
 static const char *board_name; static u8 *board_header;          /* en-tête de sauvegarde (0x200 octets, de l'exe) */
 static u8 *chr0; static u32 chr_len, chr_lba; static MRider mrid[4]; static int menu_ok;
 static int *mmap_[4];
 static int loc_ok; static u32 loc_lba[4], loc_size[4];           /* gray snow eg es */
-/* écran WEAR (custom_tick) : wear_ok = MAIN_SEL.BIN du disque européen (jeu d'origine ou Remix), adresses ci-dessous */
-static int wear_ok, nwear;
-static int wsel = -1, wval = -1;                 /* tenue perso choisie sur l'écran / validée par le jeu (-1 : celle du jeu) */
+/* écran WEAR (custom_tick) : wear_ok = MAIN_SEL.BIN du disque européen (jeu d'origine ou Remix), adresses ci-dessous ;
+ * boss_wear : Remix, Boss y a sa ligne (bossout.py) */
+static int wear_ok, boss_wear, nwear;
+static int wsel = -1;                            /* costume perso de l'écran WEAR, ou du rider validé, servi (-1 : aucun) */
 static u8 wbad[MAXF];                            /* tenue de l'écran WEAR inutilisable (fichier du jeu illisible) */
-/* la tenue de la place (r, s) se choisit sur l'écran WEAR : veste + pantalon de Yaggi, Jin, Cindy, Irin */
-static int in_wear(int r, int s) { return wear_ok && r < 4 && RIDERS[r].slots[s].kind == COMBO; }
+/* le costume du rider r se choisit sur l'écran WEAR : Yaggi, Jin, Cindy, Irin ; Remix : Boss, Jicchi, Nick, Kelly */
+static int wear_rider(int r) { return !custom_tout && wear_ok && (r < 4 || (r == 4 && boss_wear) || (RIDERS[r].crew && crew_ok)); }
+/* la tenue de la place (r, s) se choisit sur l'écran WEAR (veste + pantalon des 4 premiers, pas les tenues cachées) */
+static int in_wear(int r, int s) { return wear_rider(r) && (r >= 4 || RIDERS[r].slots[s].kind == COMBO); }
 
 static int hexcol(const char *s, int *o) {
     if (!s || s[0] != '#' || strlen(s) < 7) return 0;
@@ -1100,7 +1112,8 @@ static void build(void) {
     SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab);
     SlotSt *order[NRIDERS * 12]; int no = 0;
     for (int i = 0; i < ncos; i++) {
-        Costume *c = &cos_[i]; if (in_wear(c->r, c->s) || !c->on) continue;   /* écran WEAR : ajoutée par wear_merge */
+        /* imposées : toutes en test (custom_tout, comme le site) ; sinon le costume choisi d'un rider sans écran WEAR */
+        Costume *c = &cos_[i]; if (custom_tout ? !c->on : choice[c->r] != i || in_wear(c->r, c->s)) continue;
         if (RIDERS[c->r].crew && !crew_ok) { say("tenue perso %s : %s n'existe que dans un Remix avec le mod « Jicchi, Nick et Kelly jouables » (crew) : ignorée", c->file, RIDERS[c->r].name); c->on = 0; continue; }
         SlotSt *st = slot_get(tab, c->r, c->s);
         if (!st) { say("tenue perso %s : fichier du jeu illisible (%s)", c->file, RIDERS[c->r].slots[c->s].file); c->on = 0; continue; }
@@ -1110,8 +1123,13 @@ static void build(void) {
     }
     for (int k = 0; k < no; k++) {
         SlotSt *st = order[k]; u8 *bytes = slot_bytes(st);
-        put_file(st->lba, bytes, st->size);
-        int e = RIDERS[st->r].slots[st->s].enemy;
+        u32 lba = st->lba; int e = RIDERS[st->r].slots[st->s].enemy;
+        if (!custom_tout && st->s == 1 && RIDERS[st->r].slots[1].kind == COLOR && !RIDERS[st->r].crew) {
+            /* Boss, Gray, Snowman : la tenue 2 n'est que celle du joueur 2 quand les deux prennent ce rider ; le costume
+             * choisi est servi à la place de la tenue 1, celle du joueur 1 (même taille) */
+            u32 l0, n0; if (cu_find(RIDERS[st->r].slots[0].file, &l0, &n0) && n0 == st->size) { lba = l0; e = RIDERS[st->r].slots[0].enemy; }
+        }
+        put_file(lba, bytes, st->size);
         if (e && loc_ok) {                               /* texture de Compétition de Gray / Snowman (Remix) */
             u32 el = loc_lba[1 + e], es = loc_size[1 + e];
             if (es >= 20 + 256 * 32 + 255 * 384 + 64 && es < 4u << 20) {
@@ -1162,32 +1180,44 @@ void custom_sector(u32 lba, u8 *raw) {
 }
 
 /* ------------------------------------------------------------------ écran WEAR : les tenues perso en plus de celles du jeu
- * Disque européen (jeu d'origine ou Remix) : une tenue perso de Yaggi, Jin, Cindy ou Irin (veste + pantalon) n'est plus
- * imposée à la place de sa tenue du jeu (l'interrupteur de l'onglet PERSO ne la concerne plus) : la ligne JACKET de
- * l'écran WEAR la propose après la dernière tenue du jeu. Gauche / droite font le tour : tenues du jeu 0..n-1, puis les
- * tenues perso du rider dans l'ordre des fichiers, puis la tenue 0. Le code du jeu n'est pas touché : à chaque VBlank, quand l'overlay
- * MAIN_SEL est en mémoire, custom_tick lit le choix de l'écran du joueur 1 (rider montré W_CHAR, veste W_JACKET,
- * pantalon W_PANTS, que le jeu recopie dans g_rider / 0x8005740C / 0x8005740E à la validation) et la manette :
- *   - gauche / droite fait passer le jeu de sa dernière tenue à la première (ou l'inverse) : la première (ou la
- *     dernière) tenue perso du rider est choisie, et le choix de l'écran est remis à la veste et au pantalon qu'elle
- *     habille ; sur une tenue perso, gauche / droite donne la suivante / la précédente, ou la tenue 0 / 2 du jeu
- *     (Cindy et Irin ont sur le Remix les tenues 3..5 du mod outfits, dont l'aperçu est fait par le code du Remix au
- *     changement de tenue : le portage ne peut pas le refaire, elles restent du côté de la tenue 2) ; un changement sans gauche / droite (autre pantalon, Rond, ouverture de l'écran) revient aux tenues du jeu
- *     (ou à la tenue perso validée, si le choix est le sien) ; autre rider : tenue 0 du jeu ;
- *   - aperçu : les images TIM de cette veste et de ce pantalon (TITLE/CHR.DAT en mémoire, tables
- *     W_TIM_UP / W_TIM_LO) prennent les couleurs de la tenue perso (calcul du site, menu.js, comme pour CHR.DAT
- *     avant) et sont remises d'origine dès qu'elle n'est plus choisie ; l'image montrée est rechargée en mémoire vidéo
- *     comme le fait le jeu (func_800640AC : LoadImage des deux images, puis les trois blocs 48 x 32 du bas de la veste
- *     tournés « veste » fois) ;
- *   - course : la tenue choisie est servie à la place du fichier de sa place (build).
- * Boss (le Remix lui donne une ligne sur l'écran WEAR, mais son modèle du menu vient du mod crew : bossout.py, aperçu
- * pas encore fait), Gray, Snowman (pas d'écran WEAR), Jicchi, Nick, Kelly et les tenues cachées : comme avant, imposées
- * par l'onglet PERSO (tenue_coupee=). Disque américain : comme avant pour toutes. Joueur 1 seulement. */
+ * Un costume perso ne s'impose plus : chaque rider a son costume choisi (choice[], costume_<rider>= dans cb2native.ini,
+ * gardé d'une session à l'autre ; -1 : la tenue du jeu).
+ * Disque européen (jeu d'origine ou Remix), riders qui ont un écran WEAR (Yaggi, Jin, Cindy, Irin ; sur le Remix aussi
+ * Boss, et Jicchi, Nick, Kelly avec le mod crew) : le costume se choisit sur l'écran WEAR, la ligne JACKET le propose
+ * après la dernière tenue du jeu (gauche / droite font le tour : tenues du jeu, costumes du rider dans l'ordre des
+ * fichiers, puis la 1re tenue du jeu). Le code du jeu n'est pas touché : à chaque VBlank, quand l'overlay MAIN_SEL est en
+ * mémoire, custom_tick lit l'écran du joueur 1 (rider montré W_CHAR, et pour un alias du Remix CREW_ACUR ; veste
+ * W_JACKET, pantalon W_PANTS ; écran WEAR ouvert : W_OPEN) et la manette :
+ *   - Yaggi, Jin, Cindy, Irin (veste + pantalon, tenues 0..2 du jeu, Cindy et Irin 3..5 sur le Remix) : un pas de
+ *     gauche / droite qui fait passer le jeu de sa dernière tenue à la première (ou l'inverse) donne le 1er (ou le
+ *     dernier) costume ; le choix de l'écran est mis à la veste et au pantalon qu'il habille. Depuis un costume : le
+ *     suivant / le précédent, ou la tenue 0 du jeu (posée ici), ou la dernière : on pose la tenue 0 et on rejoue
+ *     l'appui (custom_pad) pour que le jeu y aille lui-même et dessine son aperçu (Remix : tenues 3..5 de Cindy et Irin,
+ *     dont l'aperçu est fait par le code du Remix). Aperçu exact : les images TIM de cette veste et de ce pantalon
+ *     (TITLE/CHR.DAT en mémoire, W_TIM_UP / W_TIM_LO) prennent les couleurs du costume (calcul du site, menu.js) et sont
+ *     remises d'origine ensuite ; l'image montrée est rechargée en mémoire vidéo comme le fait le jeu (func_800640AC) ;
+ *   - Boss, Jicchi, Nick, Kelly (Remix : une ligne, 2 tenues que gauche / droite échangent ; bossout.py, crew.py) : ordre
+ *     tenue 1, tenue 2, costumes, tenue 1. Le jeu change de tenue à chaque appui : quand la tenue qu'habille le costume
+ *     (« slot » BOSS0 / BOSS1, JICCHI0 / JICCHI1…) n'est pas celle où le jeu est arrivé, l'appui est rejoué
+ *     (custom_pad) : le jeu charge lui-même le bon modèle (Boss en noir : modèle du Remix). Aperçu : la palette du
+ *     modèle du menu en mémoire vidéo (ligne PAL_ROW du rider, x 768, 256 couleurs) passe par la recette du costume
+ *     (même calcul que recolor, couleur par couleur), ou pour un costume peint par le transport des couleurs de sa
+ *     texture de course (pal_entry) ; approché (le modèle du menu n'a pas la texture de course), remis à la sortie ;
+ *   - validation (Croix ou START sur l'écran WEAR, puis l'écran se ferme) : le choix devient celui du rider (choice[],
+ *     enregistré dans le .ini) ; à la prochaine ouverture de l'écran WEAR de ce rider, il est déjà choisi ;
+ *   - course : le fichier de course du costume est servi à la place de celui de sa tenue (wear_merge) quand le choix
+ *     validé du jeu (rider, veste, pantalon ; alias du Remix) est la tenue qu'il habille.
+ * Gray, Snowman (pas d'écran WEAR), tenues cachées, Boss hors du Remix, disque américain : le costume choisi dans
+ * l'onglet PERSO du menu F1 est imposé (build : son fichier ; Gray / Snowman / Boss : celui de la tenue 1, que porte
+ * le joueur 1, s'il a la même taille) ; Gray et Snowman l'ont aussi en aperçu (palette) sur l'écran BOARDER.
+ * Joueur 1 seulement. */
 #define MS_OVL     0x8005AEA8u   /* adresse de chargement des overlays */
 #define WEAR_SIG1  0x800602A4u   /* addiu s5, s5, 0xB314 (MAIN_SEL : copie des choix à l'ouverture de l'écran BOARDER) */
 #define WEAR_SIG2  0x80061A00u   /* sh zero, 0xB314(at) (MAIN_SEL : veste remise à 0 pour un autre rider) */
+#define BOSS_LT    0x80060508u   /* Remix (bossout) : slti v0, v0, 5 (écran WEAR des riders 0..4) au lieu de 4 */
+#define W_OPEN     0x8007B2ECu   /* s16 : tour du modèle, -4100 écran WEAR ouvert (0 ou 4100 : écran BOARDER) */
 #define W_CHAR     0x8007B310u   /* s16 : rider montré, joueur 1 */
-#define W_JACKET   0x8007B314u   /* s16 : veste choisie sur l'écran, joueur 1 */
+#define W_JACKET   0x8007B314u   /* s16 : veste choisie sur l'écran, joueur 1 (Boss, alias : la tenue 0 / 1) */
 #define W_PANTS    0x8007B316u   /* s16 : pantalon */
 #define W_TIM_UP   0x8007C488u   /* u32[4][3] : image TIM de chaque veste (haut du modèle), CHR.DAT en mémoire */
 #define W_TIM_LO   0x8007C4B8u   /* u32[4][3] : image TIM de chaque pantalon (bas) */
@@ -1196,29 +1226,62 @@ void custom_sector(u32 lba, u8 *raw) {
 #define G_PANTS    0x8005740Eu
 #define G_MODE     0x80057420u
 #define G_HIDDEN   0x8005742Au   /* s16 : tenues cachées de Cindy et Irin débloquées */
+#define CREW_ALIAS 0x8001FBC4u   /* Remix, mod crew : alias validé du joueur 1 (crew.ALIASV, 1..3 ; 0 : aucun) */
 #define CREW_ACUR  0x8001FBC8u   /* Remix, mod crew : alias montré sur l'écran BOARDER (0 : aucun) */
-static int wact, wch, wj, wp, wlr, wlr_n, wagain;
-static s16 wg[3];
+#define PB_START   0x0008u       /* boutons de la manette (pad_buttons) */
+#define PB_RIGHT   0x0020u
+#define PB_LEFT    0x0080u
+#define PB_CROSS   0x4000u
+/* ligne de la palette (x 768) du modèle du menu de chaque rider (relevée : Boss 484, Gray 485, Snowman 474 ; alias dans
+ * la colonne de leur rider de base, crew.MENU_CLUT_Y) ; -1 : aperçu exact par les images TIM (Yaggi..Irin) */
+static const int PAL_ROW[NRIDERS] = { -1, -1, -1, -1, 484, 485, 474, 476, 478, 480 };
+static int wact, wR, wj, wp, wopen, wlr, wlr_n, wagain, wtick, wx = -2, wx_R, wx_t;
+static int wpend = -1, wpend_dir, wpend_t, wpend_k;   /* Boss, alias : tenue du jeu attendue (appui rejoué jusqu'à 3 fois) */
+static u16 wpad;
 static u8 *wprev[MAXF][2];                       /* aperçu : palette (512 octets) puis pixels de la veste / du pantalon */
 static u8 wpatch[4][2][3], wpv_bad[4];           /* image TIM en mémoire changée par nous ; rider sans aperçu */
 static u8 *wrace[MAXF]; static u32 wrace_lba[MAXF], wrace_n[MAXF];   /* fichier de course de chaque tenue, une fois */
 static u8 *wram(u32 a) { return P->ram + (a & 0x1fffff); }
 static int wr16s(u32 a) { return *(s16 *)wram(a); }
 static void ww16(u32 a, int v) { *(u16 *)wram(a) = (u16)v; }
+/* tenue habillée par le costume i : veste et pantalon (0..2) ; Boss, alias : la tenue 0 / 1 dans les deux */
 static void wear_target(int i, int *tj, int *tp) {
     const Slot *S = &RIDERS[cos_[i].r].slots[cos_[i].s];
-    *tj = S->a - 1; *tp = S->b - 1;
+    if (S->kind == COLOR) { *tj = *tp = S->a - 1; } else { *tj = S->a - 1; *tp = S->b - 1; }
 }
-static int wear_is(int i, int r, int j, int p) { int tj, tp; if (i < 0) return 0; wear_target(i, &tj, &tp); return cos_[i].r == r && tj == j && tp == p; }
-static int wear_list(int ch, int *L) {           /* tenues perso du rider ch sur l'écran WEAR, dans l'ordre des fichiers */
+static int ens(int r) { return r >= 4; }         /* une ligne de 2 tenues (Boss, Jicchi, Nick, Kelly) */
+static int wear_is(int i, int r, int j, int p) {
+    int tj, tp; if (i < 0 || cos_[i].r != r) return 0;
+    wear_target(i, &tj, &tp); return ens(r) ? tj == j : tj == j && tp == p;
+}
+static int wear_list(int R, int *L) {            /* costumes du rider R sur l'écran WEAR, dans l'ordre des fichiers */
     /* tenues cachées débloquées : le jeu met le pantalon de Cindy et d'Irin sur leur veste (main_sel_rider_panel) */
-    int same = wr16s(G_HIDDEN) && *(u32 *)wram(G_MODE) && (ch == 2 || ch == 3), n = 0;
+    int same = R < 4 && wr16s(G_HIDDEN) && *(u32 *)wram(G_MODE) && (R == 2 || R == 3), n = 0;
     for (int i = 0; i < ncos; i++) {
-        if (cos_[i].r != ch || !in_wear(ch, cos_[i].s) || wbad[i]) continue;
+        if (cos_[i].r != R || !in_wear(R, cos_[i].s) || wbad[i]) continue;
         int tj, tp; wear_target(i, &tj, &tp); if (same && tj != tp) continue;
         L[n++] = i;
     }
     return n;
+}
+/* rider validé du joueur 1 (alias du Remix : 7..9) */
+static int vrider(void) {
+    int g = wr16s(G_RIDER);
+    if (crew_ok) { u32 a = *(u32 *)wram(CREW_ALIAS); if (a >= 1 && a <= 3 && g == (int)a - 1) return 6 + (int)a; }
+    return g >= 0 && g < NRIDERS ? g : -1;
+}
+/* costume choisi du rider R s'il habille la tenue (j, p) */
+static int pick(int R, int j, int p) {
+    int c = R >= 0 && R < NRIDERS ? choice[R] : -1;
+    return c >= 0 && in_wear(R, cos_[c].s) && !wbad[c] && wear_is(c, R, j, p) ? c : -1;
+}
+static void build(void);
+static void choose(int R, int c, const char *why) {      /* nouveau choix du rider R, enregistré dans le .ini */
+    if (R < 0 || R >= NRIDERS || choice[R] == c) return;
+    int o = choice[R], reb = (o >= 0 && !in_wear(R, cos_[o].s)) || (c >= 0 && !in_wear(R, cos_[c].s));   /* imposé : à refaire */
+    choice[R] = c; say("%s : %s -> %s", why, RIDERS[R].name, c >= 0 ? cos_[c].name : "tenue du jeu");
+    if (reb && ready) build();
+    settings_save();
 }
 /* fichier de course de la tenue i (fromRGBA + writeFBD, comme build), calculé une fois */
 static int wear_race(int i) {
@@ -1232,7 +1295,7 @@ static int wear_race(int i) {
     free(st->raw); free(st);
     return 1;
 }
-/* secteurs servis : ceux de build(), puis le fichier de course de la tenue choisie sur l'écran WEAR ; tri par secteur,
+/* secteurs servis : ceux de build(), puis le fichier de course du costume de l'écran WEAR (wsel) ; tri par secteur,
  * puis échange (le jeu attend : appelé entre deux images) */
 static void wear_merge(void) {
     nb = 0;
@@ -1244,12 +1307,12 @@ static void wear_merge(void) {
     Sec *old = subs; Sec *nw = nb ? malloc((size_t)nb * sizeof *nw) : 0; if (nb) memcpy(nw, bsec, (size_t)nb * sizeof *nw);
     subs = nw; nsubs = nb; free(old);
 }
-/* aperçu de la tenue i : la veste et le pantalon de l'écran WEAR, comme build() faisait pour TITLE/CHR.DAT */
+/* aperçu de la tenue i (Yaggi..Irin) : la veste et le pantalon de l'écran WEAR, comme build() pour TITLE/CHR.DAT */
 static int wear_preview(int i) {
     if (wprev[i][0]) return 1;
     if (wbad[i]) return 0;
     const Costume *c = &cos_[i]; int r = c->r; const Slot *S = &RIDERS[r].slots[c->s];
-    if (!menu_ok || !mrid[r].ok) return 0;
+    if (r > 3 || !menu_ok || !mrid[r].ok) return 0;
     SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, r, c->s);
     if (!st) { wbad[i] = 1; return 0; }
     if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4);
@@ -1282,7 +1345,7 @@ static u8 *wear_tim(u32 tab, int r, int k, const Tim *T) {
 }
 /* écran WEAR du rider ch (0..3), veste j, pantalon p : rechargé en mémoire vidéo depuis les images en mémoire */
 static void wear_upload(int ch, int j, int p) {
-    if (ch > 3 || j < 0 || j > 2 || p < 0 || p > 2) return;   /* tenues cachées (Remix : outfits / wearprev) : pas les nôtres */
+    if (ch < 0 || ch > 3 || j < 0 || j > 2 || p < 0 || p > 2) return;   /* tenues cachées (Remix : outfits / wearprev) : pas les nôtres */
     u8 *u = wear_tim(W_TIM_UP, ch, j, &mrid[ch].up[j]), *l = wear_tim(W_TIM_LO, ch, p, &mrid[ch].lo[p]);
     if (!u || !l) return;
     const Tim *TU = &mrid[ch].up[j], *TL = &mrid[ch].lo[p];
@@ -1300,12 +1363,12 @@ static void wear_upload(int ch, int j, int p) {
         }
     gpu_charge(TL->img.x, TL->img.y, w, h, b); free(b);
 }
-/* images TIM de l'écran en mémoire : celles de la tenue perso choisie, les autres comme CHR.DAT ; rechargée en
- * mémoire vidéo si l'image montrée (ch, j, p) a changé ou si force */
+/* images TIM de l'écran en mémoire : celles du costume choisi (Yaggi..Irin), les autres comme CHR.DAT ; rechargée en
+ * mémoire vidéo si l'image montrée (ch, j, p) a changé ou si force (ch = -1 : rien n'est rechargé) */
 static void wear_sync(int ch, int j, int p, int force) {
     if (!menu_ok) return;
     int cr = -1, tj = -1, tp = -1;
-    if (wsel >= 0 && wear_preview(wsel)) { cr = cos_[wsel].r; wear_target(wsel, &tj, &tp); }
+    if (wsel >= 0 && cos_[wsel].r < 4 && wear_preview(wsel)) { cr = cos_[wsel].r; wear_target(wsel, &tj, &tp); }
     for (int r = 0; r < 4; r++) {
         if (!mrid[r].ok || wpv_bad[r]) continue;
         u8 *t[2][3]; int ok = 1, shown = 0;
@@ -1336,54 +1399,177 @@ static void wear_sync(int ch, int j, int p, int force) {
     }
 }
 static void wear_set_screen(int j, int p) { ww16(W_JACKET, j); ww16(W_PANTS, p); }   /* choix de l'écran (joueur 1) */
-void custom_tick(void) {
-    if (!nwear) return;
-    if (*(u32 *)wram(WEAR_SIG1) != 0x26B5B314u || *(u32 *)wram(WEAR_SIG2) != 0xA420B314u) { wact = 0; return; }
-    int lr = pad_buttons & 0x20 ? 1 : pad_buttons & 0x80 ? -1 : 0;     /* droite / gauche (gardé 6 VBlank) */
-    if (lr) { wlr = lr; wlr_n = 0; } else if (wlr && ++wlr_n > 6) wlr = 0;
-    int ch = wr16s(W_CHAR), j = wr16s(W_JACKET), p = wr16s(W_PANTS);
-    s16 g[3] = { (s16)wr16s(G_RIDER), (s16)wr16s(G_JACKET), (s16)wr16s(G_PANTS) };
-    if ((crew_ok && *(u32 *)wram(CREW_ACUR)) || ch < 0 || ch >= NRIDERS || j < 0 || j > 7 || p < 0 || p > 7) { wact = 0; return; }
-    int was = wsel, force = 0;
-    if (!wact) {                                      /* écran ouvert : la tenue perso validée, si le jeu l'a gardée */
-        wact = 1; memcpy(wg, g, sizeof g);
-        if (!wear_is(wval, g[0], g[1], g[2])) wval = -1;
-        wsel = wval; wch = ch; wj = j; wp = p;
-    } else {
-        if (memcmp(g, wg, sizeof g)) {                /* choix validé par le jeu */
-            memcpy(wg, g, sizeof g);
-            wval = wear_is(wsel, g[0], g[1], g[2]) ? wsel : -1;
-        }
-        if (ch != wch) { if (!wear_is(wsel, ch, j, p)) wsel = wear_is(wval, ch, j, p) ? wval : -1; }   /* autre rider (ou Rond) */
-        else if (j != wj || p != wp) {
-            int L[MAXF], n = wear_list(ch, L), k = -1, s = 0;
-            for (int x = 0; x < n; x++) if (L[x] == wsel) k = x;
-            /* sens du pas dans les tenues du jeu (+1 / -1, d'une tenue à la voisine ou de la dernière à la 1re), pour un
-             * pas fait avec gauche / droite et sans changer le pantalon */
-            if (wlr && j != wj && p == wp) { int d = j - wj; s = d == 1 || d == -1 ? d : d > 0 ? -1 : 1; }
-            if (!s) wsel = wear_is(wval, ch, j, p) ? wval : -1;       /* autre pantalon, Rond, copie des choix… */
-            else if (k >= 0) {                        /* depuis une tenue perso : la voisine, ou une tenue du jeu */
-                k += s;
-                if (k >= n) { wsel = -1; wear_set_screen(0, p); }
-                else if (k < 0) { wsel = -1; wear_set_screen(2, p); }   /* tenue 2 : voir plus haut (Remix : 3..5) */
-                else { int tj, tp; wsel = L[k]; wear_target(wsel, &tj, &tp); wear_set_screen(tj, tp); }
-                force = 1;
-            } else if (n && ((s > 0 && j < wj) || (s < 0 && j > wj))) {   /* le jeu repasse de sa dernière tenue à la 1re */
-                int tj, tp;
-                wsel = L[s > 0 ? 0 : n - 1]; wear_target(wsel, &tj, &tp); wear_set_screen(tj, tp); force = 1;
-            } else wsel = -1;
-        }
-        wch = ch; wj = wr16s(W_JACKET); wp = wr16s(W_PANTS);
+
+/* ---- aperçu par la palette (Boss, Gray, Snowman, Jicchi, Nick, Kelly) */
+typedef struct { int n; int (*k)[3]; double (*v)[3]; int *nc, *ns; } PalX;   /* couleurs de la texture de course : avant, après (moyenne), changés, gardés */
+static PalX *palx[MAXF];
+static PalX *pal_x(int i) {                     /* costume peint : les couleurs de sa texture de course, avant / après */
+    if (palx[i]) return palx[i]->n ? palx[i] : 0;
+    PalX *X = calloc(1, sizeof *X); palx[i] = X;
+    const Costume *c = &cos_[i]; if (!c->over) return 0;
+    SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, c->r, c->s);
+    if (!st) return 0;
+    memcpy(st->over, c->over, TW * TH * 4);
+    int *at = malloc(32768 * sizeof(int)); for (int k = 0; k < 32768; k++) at[k] = -1;
+    X->k = malloc(4096 * sizeof *X->k); X->v = calloc(4096, sizeof *X->v); X->nc = calloc(4096, sizeof(int)); X->ns = calloc(4096, sizeof(int));
+    for (int t = 0; t < TW * TH; t++) {
+        const u8 *o = st->orig + t * 4, *w = st->over + t * 4;
+        if (!o[3] || st->m->pm[t] < 0) continue;
+        int key = (o[0] >> 3) | (o[1] >> 3) << 5 | (o[2] >> 3) << 10, q = at[key];
+        if (q < 0) { if (X->n >= 4096) continue; q = at[key] = X->n++; X->k[q][0] = o[0]; X->k[q][1] = o[1]; X->k[q][2] = o[2]; }
+        if (w[3] && (w[0] != o[0] || w[1] != o[1] || w[2] != o[2])) { X->nc[q]++; for (int z = 0; z < 3; z++) X->v[q][z] += w[z]; }
+        else X->ns[q]++;
     }
+    free(at); free(st->raw); free(st);
+    return X->n ? X : 0;
+}
+static u16 pal_entry(int i, u16 e) {            /* une couleur de la palette du menu habillée par le costume i */
+    if (!(e & 0x7fff)) return e;                 /* transparente */
+    u8 o[3]; c2rgb(e & 0x7fff, o); double c[3];
+    const Costume *cs = &cos_[i];
+    if (cs->is_recipe) { if (!recolor_px(o[0], o[1], o[2], &cs->rc, c)) return e; }
+    else {
+        const PalX *X = pal_x(i); if (!X) return e;
+        int b = 0; double bd = 1e18;
+        for (int q = 0; q < X->n; q++) { double dr = X->k[q][0] - o[0], dg = X->k[q][1] - o[1], db = X->k[q][2] - o[2], d = dr * dr * 3 + dg * dg * 4 + db * db * 2; if (d < bd) { bd = d; b = q; } }
+        if (X->nc[b] <= X->ns[b]) return e;
+        double Lm = 0.3 * o[0] + 0.59 * o[1] + 0.11 * o[2] + 8, Lr = 0.3 * X->k[b][0] + 0.59 * X->k[b][1] + 0.11 * X->k[b][2] + 8;
+        double k = js_max(0.7, js_min(1.35, Lm / Lr));
+        for (int z = 0; z < 3; z++) c[z] = X->v[b][z] / X->nc[b] * k;
+    }
+    int v = (clamp8(c[0]) >> 3) | (clamp8(c[1]) >> 3) << 5 | (clamp8(c[2]) >> 3) << 10; if (!v) v = 0x0400;
+    return (u16)(v | (e & 0x8000));
+}
+static int prow_y = -1, prow_c = -1; static u16 prow_orig[256], prow_mine[256];
+/* Le Remix (crew : mshow) garde en mémoire une copie de la mémoire vidéo du modèle montré quand il passe à un autre
+ * (Boss en noir, alias : MENU_SAVE 0x801D2000) et la remet en revenant : si notre palette y était, elle reviendrait. Pendant
+ * 3 s après que notre palette a quitté la mémoire vidéo, ses copies dans la zone du Remix (0x801C2000..0x801E8000) sont
+ * remises d'origine. */
+static int pfix_n; static u16 pfix_mine[256], pfix_orig[256];
+static void pal_fix_saved(void) {
+    if (pfix_n <= 0) return;
+    pfix_n--;
+    for (u32 a = 0x801C2000u; a + 512 <= 0x801E8000u; a += 2) {
+        u16 *q = (u16 *)wram(a);
+        if (q[0] == pfix_mine[0] && q[1] == pfix_mine[1] && !memcmp(q, pfix_mine, 512)) memcpy(q, pfix_orig, 512);
+    }
+}
+static void pal_forget(void) { if (prow_y >= 0) { memcpy(pfix_mine, prow_mine, 512); memcpy(pfix_orig, prow_orig, 512); pfix_n = 150; } prow_y = -1; }
+/* palette du modèle du menu (ligne y, x 768) habillée par le costume c (y < 0 : aucun) ; refaite quand le jeu la recharge,
+ * remise d'origine quand le costume n'est plus montré */
+static void pal_tick(int y, int c) {
+    if (!gpu_vram) return;
+    pal_fix_saved();
+    if (prow_y >= 0 && (prow_y != y || prow_c != c)) {
+        const u16 *v = gpu_vram + prow_y * 1024 + 768;
+        if (memcmp(v, prow_mine, 512) || gpu_charge(768, prow_y, 256, 1, prow_orig)) pal_forget();
+        else return;                             /* commande du jeu en cours : à l'image suivante */
+    }
+    if (y < 0 || c < 0) return;
+    const u16 *v = gpu_vram + y * 1024 + 768;
+    if (prow_y == y && !memcmp(v, prow_mine, 512)) return;
+    if (prow_y >= 0) pal_forget();                /* rechargée par le jeu (autre modèle) */
+    u16 o[256], m[256]; memcpy(o, v, 512);
+    for (int k = 0; k < 256; k++) m[k] = pal_entry(c, o[k]);
+    if (gpu_charge(768, y, 256, 1, m)) { memcpy(prow_orig, o, 512); memcpy(prow_mine, m, 512); prow_y = y; prow_c = c; }
+}
+
+/* ---- appui rejoué : le jeu change lui-même de tenue (et charge son aperçu) ; gauche / droite de la manette du joueur
+ * cachés pendant ce temps, puis tant qu'ils restent tenus (pas de 2e appui) */
+static int inj_n; static u16 inj_dir, inj_mask;
+u16 custom_pad(u16 b) {
+    if (inj_n > 0) { b &= (u16)~(PB_LEFT | PB_RIGHT); if (inj_n > 4 && inj_n <= 8) b |= inj_dir; return b; }
+    return (u16)(b & ~inj_mask);
+}
+static void inject(int dir) { inj_dir = dir > 0 ? PB_RIGHT : PB_LEFT; inj_n = 12; }
+static void want_outfit(int j, int dir) { wpend = j; wpend_dir = dir; wpend_k = 0; wpend_t = -100; }   /* Boss, alias */
+
+void custom_tick(void) {
+    if (custom_tout || !ncos || !wear_ok) return;
+    wtick++;
+    if (inj_n > 0) { if (--inj_n == 0) { inj_mask = pad_buttons & (PB_LEFT | PB_RIGHT); wlr = 0; } }
+    else inj_mask &= pad_buttons;
+    if (*(u32 *)wram(WEAR_SIG1) != 0x26B5B314u || *(u32 *)wram(WEAR_SIG2) != 0xA420B314u) {
+        /* hors des écrans de choix : le costume du rider validé, s'il habille la tenue validée */
+        wact = 0; prow_y = -1; pfix_n = 0; wx = -2;
+        if (nwear) {
+            int R = vrider(), want = R >= 0 ? pick(R, wr16s(G_JACKET), wr16s(G_PANTS)) : -1;
+            if (want != wsel) { wsel = want; wear_merge(); if (want >= 0) say("course : costume perso « %s » (%s)", cos_[want].name, cos_[want].file); }
+        }
+        return;
+    }
+    int lr = pad_buttons & PB_RIGHT ? 1 : pad_buttons & PB_LEFT ? -1 : 0;   /* droite / gauche (gardé 6 VBlank) */
+    if (lr) { wlr = lr; wlr_n = 0; } else if (wlr && ++wlr_n > 6) wlr = 0;
+    u16 pad = pad_buttons, edge = (u16)(pad & ~wpad); wpad = pad;
+    int ch = wr16s(W_CHAR), j = wr16s(W_JACKET), p = wr16s(W_PANTS), acur = crew_ok ? (int)*(u32 *)wram(CREW_ACUR) : 0;
+    int R = acur >= 1 && acur <= 3 ? 6 + acur : ch, open = wr16s(W_OPEN) <= -4000;
+    if (R < 0 || R >= NRIDERS || j < 0 || j > 7 || p < 0 || p > 7) { wact = 0; return; }
+    int was = wsel, force = 0;
+    if (!wact) { wact = 1; wsel = pick(R, j, p); force = 1; wx = -2; wopen = open; }
+    else {
+        /* validation : Croix ou START sur l'écran WEAR ouvert, puis il se ferme (Rond : il se ferme sans) */
+        if (open && (edge & (PB_CROSS | PB_START))) { wx = wsel; wx_R = R; wx_t = wtick; }
+        /* (une tenue du jeu validée ne retire pas un costume imposé du rider : tenue cachée choisie dans le menu) */
+        if (wopen && !open && wx > -2 && wtick - wx_t < 60 && wear_rider(wx_R) && (wx >= 0 || (choice[wx_R] >= 0 && in_wear(wx_R, cos_[choice[wx_R]].s))))
+            choose(wx_R, wx, "écran WEAR");
+        if (!open) wx = -2;
+        /* écran WEAR fermé (validé ou Rond) : l'aperçu redevient le costume choisi du rider, s'il habille la tenue */
+        if (wopen && !open) { wsel = pick(R, j, p); force = 1; }
+        if (inj_n > 0) { }                        /* changement fait par l'appui rejoué */
+        else if (R != wR) wsel = pick(R, j, p);   /* autre rider (écran BOARDER) */
+        else if (open && !wopen) {                /* écran WEAR ouvert : le costume choisi du rider, d'emblée */
+            int c = choice[R], L[MAXF], n = wear_list(R, L), ok = 0;
+            for (int x = 0; x < n; x++) if (L[x] == c) ok = 1;
+            if (ok && wsel != c) {
+                int tj, tp; wear_target(c, &tj, &tp); wsel = c;
+                if (R < 4) { wear_set_screen(tj, tp); force = 1; } else if (j != tj) want_outfit(tj, 1);
+            }
+        } else if (j != wj || p != wp) {
+            int L[MAXF], n = wear_list(R, L), k = -1;
+            for (int x = 0; x < n; x++) if (L[x] == wsel) k = x;
+            if (!open || !wlr) wsel = pick(R, j, p);                /* autre pantalon, Rond, copie des choix… */
+            else if (ens(R)) {                    /* Boss, alias : tenue 1, tenue 2, costumes, tenue 1 */
+                int dir = wlr, want = -1, wj2;
+                if (k >= 0) { k += dir; if (k >= 0 && k < n) want = L[k]; wj2 = k >= n ? 0 : 1; }
+                else if (dir > 0) { if (wj == 1 && n) want = L[0]; wj2 = wj == 0 ? 1 : 0; }
+                else { if (wj == 0 && n) want = L[n - 1]; wj2 = wj == 1 ? 0 : 1; }
+                if (want >= 0) { int tp; wear_target(want, &wj2, &tp); }
+                wsel = want;
+                if (j != wj2) want_outfit(wj2, dir);
+            } else if (j != wj && p == wp) {      /* Yaggi..Irin, pas de la ligne JACKET */
+                /* sens du pas dans les tenues du jeu (+1 / -1, d'une tenue à la voisine ou de la dernière à la 1re) */
+                int d = j - wj, s = d == 1 || d == -1 ? d : d > 0 ? -1 : 1;
+                if (k >= 0) {                     /* depuis un costume : le voisin, ou une tenue du jeu */
+                    k += s;
+                    if (k >= n) { wsel = -1; wear_set_screen(0, p); }
+                    else if (k < 0) { wsel = -1; wear_set_screen(0, p); inject(wlr); }   /* la dernière : le jeu y va lui-même */
+                    else { int tj, tp; wsel = L[k]; wear_target(wsel, &tj, &tp); wear_set_screen(tj, tp); }
+                    force = 1;
+                } else if (n && ((s > 0 && j < wj) || (s < 0 && j > wj))) {   /* le jeu repasse de sa dernière tenue à la 1re */
+                    int tj, tp; wsel = L[s > 0 ? 0 : n - 1]; wear_target(wsel, &tj, &tp); wear_set_screen(tj, tp); force = 1;
+                } else wsel = -1;
+            } else wsel = pick(R, j, p);
+        }
+    }
+    /* Boss, alias : la tenue du jeu que porte le costume choisi ; l'appui est rejoué (le jeu ne le prend pas pendant
+     * l'ouverture de l'écran), jusqu'à 3 fois */
+    if (wpend >= 0) {
+        if (!open || R != wR || !ens(R) || wr16s(W_JACKET) == wpend || wpend_k >= 3) wpend = -1;
+        else if (!inj_n && wtick - wpend_t > 16) { inject(wpend_dir); wpend_t = wtick; wpend_k++; }
+    }
+    wR = R; wj = wr16s(W_JACKET); wp = wr16s(W_PANTS); wopen = open;
     if (wsel != was) {
         wear_merge();
-        if (wsel >= 0) say("écran WEAR : tenue perso « %s » (%s)", cos_[wsel].name, cos_[wsel].file);
+        if (wsel >= 0) say("écran WEAR : costume perso « %s » (%s)", cos_[wsel].name, cos_[wsel].file);
     }
     /* rechargée aussi aux 4 VBlank suivants : le VBlank peut tomber entre le changement de tenue par le jeu et son propre
      * chargement des images (alors fait après le nôtre) */
     if (force || wsel != was) wagain = 4;
-    wear_sync(ch, wj, wp, wagain > 0);
+    wear_sync(R < 4 ? ch : -1, wj, wp, wagain > 0);
     if (wagain > 0) wagain--;
+    int pc = -1;                                  /* aperçu par la palette */
+    if (PAL_ROW[R] >= 0) { if (wsel >= 0 && cos_[wsel].r == R) pc = wsel; else if (!wear_rider(R) && choice[R] >= 0) pc = choice[R]; }
+    pal_tick(pc >= 0 ? PAL_ROW[R] : -1, pc);
 }
 
 static void board_apply(void) {
@@ -1492,7 +1678,7 @@ void custom_init(const char *dir) {
             const char *e = load_costume(F[i].data, F[i].n, c);
             if (e) { say("tenue perso %s : %s", F[i].name, e); cos_err++; free(c->over); continue; }
             if (!c->name[0]) base_name(F[i].name, c->name, sizeof c->name);
-            c->on = 1; for (int k = 0; k < nini_off; k++) if (!strcmp(ini_off[k], c->file)) c->on = 0;
+            c->on = 1;
             char lab[96]; slot_label(c->r, c->s, lab, sizeof lab);
             say("tenue perso %s : « %s » -> %s", F[i].name, c->name, lab);
             ncos++;
@@ -1522,12 +1708,23 @@ void custom_init(const char *dir) {
         if (!strcmp(exe, "/SCES_009.92")) {           /* écran WEAR (custom_tick) : MAIN_SEL.BIN attendu */
             u32 mn; u8 *ms = disc_file("/MAIN_SEL.BIN", &mn, 0);
             wear_ok = ms && mn >= WEAR_SIG2 + 4 - MS_OVL && le32(ms + (WEAR_SIG1 - MS_OVL)) == 0x26B5B314u && le32(ms + (WEAR_SIG2 - MS_OVL)) == 0xA420B314u;
+            boss_wear = wear_ok && le32(ms + (BOSS_LT - MS_OVL)) == 0x28420005u;
             free(ms);
         }
-        int imp = 0, off = 0;
-        for (int i = 0; i < ncos; i++) { if (in_wear(cos_[i].r, cos_[i].s)) nwear++; else if (cos_[i].on) imp++; else off++; }
-        say("tenues perso : %d sur l'écran WEAR (gauche / droite après la dernière tenue du jeu), %d imposée%s, %d coupée%s (onglet PERSO)",
-            nwear, imp, imp > 1 ? "s" : "", off, off > 1 ? "s" : "");
+        for (int r = 0; r < NRIDERS; r++) choice[r] = -1;
+        for (int k = 0; k < nini_ch && !custom_tout; k++) {       /* costume_<rider>= du .ini */
+            int r = -1; for (int q = 0; q < NRIDERS; q++) if (!strcmp(RIDERS[q].id, ini_ch_id[k])) r = q;
+            int c = -1; for (int i = 0; i < ncos && r >= 0; i++) if (cos_[i].r == r && !strcmp(cos_[i].file, ini_ch_file[k])) c = i;
+            if (c >= 0) choice[r] = c;
+            else say("costume_%s=%s (cb2native.ini) : %s, tenue du jeu", ini_ch_id[k], ini_ch_file[k], r < 0 ? "rider inconnu" : "pas dans customcostumes");
+        }
+        if (ini_old_off) say("tenue_coupee= (cb2native.ini, %d ligne%s) : n'est plus utilisé, un costume ne s'impose plus (costume_<rider>=)", ini_old_off, ini_old_off > 1 ? "s" : "");
+        int nr = 0, nch = 0;
+        for (int i = 0; i < ncos; i++) if (in_wear(cos_[i].r, cos_[i].s)) nwear++;
+        for (int r = 0; r < NRIDERS; r++) { int f = 0; for (int i = 0; i < ncos; i++) if (cos_[i].r == r) f = 1; nr += f; if (choice[r] >= 0) { nch++; say("costume choisi : %s -> « %s » (%s)", RIDERS[r].name, cos_[choice[r]].name, in_wear(r, cos_[choice[r]].s) ? "écran WEAR" : "imposé"); } }
+        if (custom_tout) say("tenues perso : test, toutes imposées comme le site");
+        else say("tenues perso : %d rider%s, %d costume%s sur l'écran WEAR (gauche / droite après la dernière tenue du jeu)%s, %d choisi%s",
+                 nr, nr > 1 ? "s" : "", nwear, nwear > 1 ? "s" : "", boss_wear ? " (Remix : Boss aussi)" : "", nch, nch > 1 ? "s" : "");
     }
     memset(F, 0, MAXF * sizeof *F);
     int nbf = list_dir(d, "customboards", F, MAXF);
@@ -1563,27 +1760,34 @@ void custom_init(const char *dir) {
 }
 
 /* ------------------------------------------------------------------ menu, réglages
- * Onglet PERSO : les tenues seulement. Les lignes des planches perso (planche de la carte, compte des planches posées)
- * ont été retirées du menu le 6 décembre 2026 (demande du propriétaire) ; les planches de customboards/ sont toujours
- * chargées au lancement : posées (cb2slot) sur leur place, sinon la planche de la carte est celle de planche_perso= du
- * .ini, ou la première par ordre alphabétique (journal : ce qui est chargé, erreurs). */
-#define NCOSL 12
-#define L0 1                                       /* lignes avant celles des tenues */
+ * Onglet PERSO : une ligne par rider qui a des costumes, Gauche / Droite (ou Entrée) choisit son costume parmi « tenue du
+ * jeu » et les siens (dans l'ordre des fichiers) ; gardé dans cb2native.ini (costume_<rider>=). Riders avec un écran
+ * WEAR (disque européen) : le même choix, proposé d'emblée à la prochaine ouverture de l'écran WEAR (qui le change
+ * aussi) ; les autres : imposé à la scène suivante. Les planches perso n'ont plus de ligne depuis le 6 décembre 2026
+ * (demande du propriétaire) : chargées au lancement, posées (cb2slot) sur leur place, sinon la planche de la carte est
+ * celle de planche_perso= du .ini, ou la première par ordre alphabétique (journal : ce qui est chargé, erreurs). */
+static int mrow[MENU_NL];                          /* rider de chaque ligne de l'onglet (-1 : en-tête) */
+static const int MORDER[NRIDERS] = { 0, 1, 2, 3, 7, 8, 9, 4, 5, 6 };
 int custom_menu_lines(MenuLine *out) {
     int n = 0;
-    snprintf(out[n].label, 64, "Costumes perso (tenues)"); snprintf(out[n].value, 40, "%d chargé%s%s", ncos, ncos > 1 ? "s" : "", cos_err ? ", erreurs : voir le journal" : ""); n++;
-    for (int i = 0; i < ncos && n < L0 + NCOSL; i++) {
-        if (i == NCOSL - 1 && ncos > NCOSL) { snprintf(out[n].label, 64, "  … et %d autres", ncos - i); snprintf(out[n].value, 40, "-"); n++; break; }
-        char lab[64], nm[40]; slot_label(cos_[i].r, cos_[i].s, lab, sizeof lab); set_name(nm, 26, cos_[i].name);
-        char t[160]; snprintf(t, sizeof t, "  %s (%s)", nm, lab); set_name(out[n].label, 64, t);
-        snprintf(out[n].value, 40, "%s", in_wear(cos_[i].r, cos_[i].s) ? "écran WEAR" : cos_[i].on ? "ON" : "OFF"); n++;
+    snprintf(out[n].label, 64, "Costumes perso (Gauche / Droite : choisir)"); snprintf(out[n].value, 40, "%d chargé%s%s", ncos, ncos > 1 ? "s" : "", cos_err ? ", erreurs : journal" : ""); mrow[n++] = -1;
+    for (int q = 0; q < NRIDERS && n < MENU_NL; q++) {
+        int r = MORDER[q], cnt = 0; for (int i = 0; i < ncos; i++) if (cos_[i].r == r) cnt++;
+        if (!cnt) continue;
+        char t[160]; snprintf(t, sizeof t, "  %s (%d costume%s%s)", RIDERS[r].name, cnt, cnt > 1 ? "s" : "", wear_rider(r) ? ", aussi sur l'écran WEAR" : ""); set_name(out[n].label, 64, t);
+        if (choice[r] >= 0) set_name(out[n].value, 40, cos_[choice[r]].name); else snprintf(out[n].value, 40, "tenue du jeu");
+        mrow[n++] = r;
     }
     return n;
 }
 int custom_menu_input(int line, int d) {
-    (void)d;
-    int i = line - L0;
-    if (i >= 0 && i < ncos && !(i == NCOSL - 1 && ncos > NCOSL) && !in_wear(cos_[i].r, cos_[i].s)) { cos_[i].on ^= 1; if (ready) build(); }
+    if (line < 0 || line >= MENU_NL || !ready) return 0;
+    int r = mrow[line]; if (r < 0 || r >= NRIDERS) return 0;
+    int L[MAXF + 1], n = 0, k = 0; L[n++] = -1;
+    for (int i = 0; i < ncos; i++) if (cos_[i].r == r) { if (choice[r] == i) k = n; L[n++] = i; }
+    if (n < 2) return 0;
+    k = (k + (d < 0 ? n - 1 : 1)) % n;
+    choose(r, L[k], "onglet PERSO");
     return 0;
 }
 int custom_ini(const char *l) {
@@ -1597,15 +1801,25 @@ int custom_ini(const char *l) {
         if (ini_cplace == CP_AUTO && strcmp(v, "auto")) say("planche_carte_place=%s : inconnu (auto, special, 0 à 20 ou non), auto", v);
         ini_cplace_set = 1; return 1;
     }
-    if (!strncmp(l, "tenue_coupee=", 13)) { if (nini_off < MAXF) { set_name(ini_off[nini_off], 200, l + 13); ini_off[nini_off][strcspn(ini_off[nini_off], "\r\n")] = 0; nini_off++; } return 1; }
+    if (!strncmp(l, "costume_", 8)) {             /* costume_<rider>=<fichier> : le costume choisi du rider */
+        const char *eq = strchr(l, '='); if (!eq) return 0;
+        size_t il = (size_t)(eq - l - 8); if (!il || il >= sizeof ini_ch_id[0]) return 1;
+        int k = 0; while (k < nini_ch && (strlen(ini_ch_id[k]) != il || strncmp(ini_ch_id[k], l + 8, il))) k++;
+        if (k == NRIDERS) return 1;
+        memcpy(ini_ch_id[k], l + 8, il); ini_ch_id[k][il] = 0;
+        set_name(ini_ch_file[k], sizeof ini_ch_file[k], eq + 1); ini_ch_file[k][strcspn(ini_ch_file[k], "\r\n")] = 0;
+        if (k == nini_ch) nini_ch++;
+        return 1;
+    }
+    if (!strncmp(l, "tenue_coupee=", 13)) { ini_old_off++; return 1; }   /* avant le 6 décembre 2026 : tenue imposée coupée ; ignorée */
     return 0;
 }
 void custom_ini_save(FILE *f) {
     if (ready && nbrd) fprintf(f, "planche_perso=%s\n", brd_sel >= 0 ? brd[brd_sel].file : "");
     else if (ini_board_set) fprintf(f, "planche_perso=%s\n", ini_board);
     if (ini_cplace_set) { if (ini_cplace >= 0) fprintf(f, "planche_carte_place=%d\n", ini_cplace); else fprintf(f, "planche_carte_place=%s\n", ini_cplace == CP_NON ? "non" : ini_cplace == CP_SPECIAL ? "special" : "auto"); }
-    if (ready) { for (int i = 0; i < ncos; i++) if (!cos_[i].on) fprintf(f, "tenue_coupee=%s\n", cos_[i].file); }
-    else for (int i = 0; i < nini_off; i++) fprintf(f, "tenue_coupee=%s\n", ini_off[i]);
+    if (ready && ncos) { for (int r = 0; r < NRIDERS; r++) if (choice[r] >= 0) fprintf(f, "costume_%s=%s\n", RIDERS[r].id, cos_[choice[r]].file); }
+    else for (int k = 0; k < nini_ch; k++) if (ini_ch_file[k][0]) fprintf(f, "costume_%s=%s\n", ini_ch_id[k], ini_ch_file[k]);
 }
 int custom_dump(const char *path) {
     FILE *f = fopen(path, "wb"); if (!f) return 0;
@@ -1637,8 +1851,9 @@ void custom_dessine(HDC dc, int x0, int y0, int x1, int y1, int line) {
     int W = x1 - x0, H = y1 - y0; if (W < 40 || H < 40) return;
     SetTextColor(dc, RGB(200, 205, 220));
     TEXTMETRICW tm; GetTextMetricsW(dc, &tm); int th = tm.tmHeight + 4;
-    int ci = line - L0;
-    if (ci >= 0 && ci < ncos && !(ci == NCOSL - 1 && ncos > NCOSL)) {         /* tenue : sa texture de course (128 x 256) */
+    int r = line >= 0 && line < MENU_NL ? mrow[line] : -1, ci = r >= 0 ? choice[r] : -1;
+    if (r >= 0 && ci < 0) caption(dc, x0, y0, "Tenue du jeu");
+    if (ci >= 0) {                                                             /* costume choisi : sa texture de course (128 x 256) */
         const Costume *c = &cos_[ci];
         int s = (H - th) / TH; if (s * TW > W) s = W / TW; if (s < 1) s = 1;
         static u8 img[TW * TH * 4]; static int img_ci = -1, img_ok;            /* calculée une fois par ligne choisie */
@@ -1648,7 +1863,7 @@ void custom_dessine(HDC dc, int x0, int y0, int x1, int y1, int line) {
             if (st) { if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4); composite(st, img); img_ok = 1; free(st->raw); free(st); }
         }
         if (img_ok) blit(dc, img, TW, TH, x0 + (W - TW * s) / 2, y0 + th, TW * s, TH * s);
-        caption(dc, x0, y0, "Texture de course (à la scène suivante)");
+        caption(dc, x0, y0, in_wear(c->r, c->s) ? "Proposé d'emblée sur l'écran WEAR" : "Imposé dès la scène suivante");
     }
 }
 #endif
