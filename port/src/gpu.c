@@ -350,7 +350,7 @@ static u16 *hd_tile(const RState *s, int tu, int tv) {
 
 /* ---- éléments redessinés : reconnus à l'empreinte de leurs couleurs (cache par endroit de la mémoire vidéo) */
 int gpu_hd2d = 1;
-typedef struct { u32 key[3]; u32 used; u64 raw; int n, rec[4]; u16 *bg[4]; } RepE;
+typedef struct { u32 key[3]; u32 used; u64 raw; int n, rec[REP_MAX]; u16 *bg[REP_MAX]; } RepE;
 #define REP_N 2048
 static RepE rep_c[REP_N];
 static inline int rep_near(u16 a, u16 b) {
@@ -451,7 +451,7 @@ static RepE *rep_find(const RState *s, int u0, int v0, int w, int h) {
         if (r >= 0) { e->rec[0] = r; e->n = 1; }
         else {                                    /* recettes partielles : zones de cet élément (même taille) */
             const int *part; int np = hd2d_partiels(&part);
-            for (int q = 0; q < np && e->n < 4; q++) {
+            for (int q = 0; q < np && e->n < REP_MAX; q++) {
                 const Hd2dRecette *R = &hd2d_recettes[part[q]];
                 if (R->ew != w || R->eh != h) continue;
                 int x0 = R->ox < 0 ? 0 : R->ox, y0 = R->oy < 0 ? 0 : R->oy, x1 = R->ox + R->w > w ? w : R->ox + R->w, y1 = R->oy + R->h > h ? h : R->oy + R->h;
@@ -589,7 +589,10 @@ static void hd_prepass(Prim *list, int n) {
         }
         if (gpu_hd2d && hd2d_nrecettes) {
             RepE *e = rep_find(s, u0, v0, u1 - u0 + 1, v1 - v0 + 1);
-            for (int k = 0; e && k < e->n && p->nrep < 4; k++) {
+            /* quadrilatère (deux triangles) : ses coordonnées de texture vont jusqu'au bord de l'élément, un texel de plus
+             * que lui (BOO!, UNCOOL!, GOOD!... qui grossissent en apparaissant : 49 x 17 pour une case de 48 x 16) */
+            if (p->kind == 0 && (!e || !e->n) && u1 > u0 && v1 > v0) e = rep_find(s, u0, v0, u1 - u0, v1 - v0);
+            for (int k = 0; e && k < e->n && p->nrep < REP_MAX; k++) {
                 const Hd2dRecette *R = &hd2d_recettes[e->rec[k]]; const u16 *im = hd2d_image(e->rec[k], HF);
                 if (!im) continue;
                 int q = p->nrep++; p->rep[q] = im; p->rbg[q] = e->bg[k]; p->ru0[q] = (short)(u0 + R->ox); p->rv0[q] = (short)(v0 + R->oy); p->rw[q] = R->w; p->rh[q] = R->h; p->rf = HF;
