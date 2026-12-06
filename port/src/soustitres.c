@@ -258,9 +258,10 @@ static u32 cle_son(const u8 *ram, u32 addr) {
 
 /* spu.c, key_on : départ d'une voix */
 void soustitres_key_on(int voix, const u8 *ram, u32 addr) {
+    static int log = -1; if (log < 0) { const char *e = getenv("CB2_SOUSTITRES_LOG"); log = e ? atoi(e) : 0; }   /* test : clés des sons (2 : toutes les voix) */
+    if (log >= 2 && voix != 17) fprintf(stderr, "voix %d : image %u, clé %08X\n", voix, P->frames, cle_son(ram, addr));
     if (voix != 17 || !cfg.soustitres) return;
     u32 k = cle_son(ram, addr);
-    static int log = -1; if (log < 0) log = getenv("CB2_SOUSTITRES_LOG") != 0;   /* test : clés des sons de la voix 17 */
     if (log) fprintf(stderr, "voix 17 : image %u, clé %08X\n", P->frames, k);
     for (const Phrase *p = PHRASES; p->texte; p++)
         if (p->cle == k) { if (p->texte[0]) { st_txt = p->texte; st_f0 = P->frames; } return; }

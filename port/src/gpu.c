@@ -369,7 +369,7 @@ static u16 *hd_tile(const RState *s, int tu, int tv) {
 
 /* ---- éléments redessinés : reconnus à l'empreinte de leurs couleurs (cache par endroit de la mémoire vidéo) */
 int gpu_hd2d = 1;
-typedef struct { u32 key[3]; u32 used; u64 raw; int n, rec[REP_MAX]; u16 *bg[REP_MAX]; } RepE;
+typedef struct { u32 key[3]; u32 used; u64 raw; int n, rec[REP_MAX]; u16 *bg[REP_MAX]; short dv; } RepE;   /* dv : bande d'un élément (texels au-dessus d'elle) */
 #define REP_N 2048
 static RepE rep_c[REP_N];
 static inline int rep_near(u16 a, u16 b) {
@@ -468,8 +468,8 @@ static RepE *rep_find(const RState *s, int u0, int v0, int w, int h) {
         for (int k = 0; k < e->n; k++) { free(e->bg[k]); e->bg[k] = 0; }
         u32 f = 2166136261u;
         for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) f = (f ^ hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (u0 + i) & 255, (v0 + j) & 255)) * 16777619u;
-        e->key[0] = k0; e->key[1] = k1; e->key[2] = k2; e->raw = raw; e->n = 0;
-        int r = hd2d_find(f, w, h);
+        e->key[0] = k0; e->key[1] = k1; e->key[2] = k2; e->raw = raw; e->n = 0; e->dv = 0;
+        int r = hd2d_find(f, w, h); u32 fw = f;
         if (r >= 0) { e->rec[0] = r; e->n = 1; }
         else {                                    /* recettes partielles : zones de cet élément (même taille) */
             const int *part; int np = hd2d_partiels(&part);
@@ -491,6 +491,25 @@ static RepE *rep_find(const RState *s, int u0, int v0, int w, int h) {
                 e->rec[e->n] = part[q]; e->bg[e->n] = rep_fond(s, cx, cy, u0, v0, R); e->n++;
             }
         }
+        /* bande d'un élément entier (TIME EXTEND ondule : le jeu le dessine en bandes de 8 lignes décalées) : même
+         * largeur, recette entière plus haute dont la zone, remontée de dv texels, a la bonne empreinte ; la recette est
+         * posée à sa place dans la page (ses texels sont lus là où la bande les prend) */
+        if (!e->n && w >= 32 && h >= 4) {
+            for (int q = 0; q < hd2d_nrecettes && !e->n; q++) {
+                const Hd2dRecette *R = &hd2d_recettes[q];
+                if (R->ox || R->oy || R->ew != R->w || R->eh != R->h || R->w != w || R->h <= h || R->h > 64) continue;
+                for (int dv = 0; dv <= R->h - h && dv <= v0 && !e->n; dv++) {
+                    u32 g = 2166136261u;
+                    for (int j = 0; j < R->h; j++) for (int i = 0; i < w; i++) g = (g ^ hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (u0 + i) & 255, (v0 - dv + j) & 255)) * 16777619u;
+                    if (g == R->sum) { e->rec[0] = q; e->n = 1; e->dv = (short)dv; }
+                }
+            }
+        }
+        /* test : CB2_HD2D_LOG=1, éléments 2D sans recette (page, profondeur, palette, case, empreinte), une fois chacun */
+        static int lg = -1; if (lg < 0) lg = getenv("CB2_HD2D_LOG") != 0;
+        if (lg && !e->n && w >= 8 && h >= 8)
+            fprintf(stderr, "hd2d inconnu : image %u page %d,%d prof %d palette %d,%d case %d,%d %dx%d empreinte %08x\n", P->frames,
+                    s->pg_x, s->pg_y, s->pg_depth, cx, cy, u0, v0, w, h, fw);
     }
     e->used = hd_pass;
     return e;
@@ -824,7 +843,7 @@ static void hd_prepass(Prim *list, int n) {
             for (int k = 0; e && k < e->n && p->nrep < REP_MAX; k++) {
                 const Hd2dRecette *R = &hd2d_recettes[e->rec[k]]; const u16 *im = hd2d_image(e->rec[k], HF);
                 if (!im) continue;
-                int q = p->nrep++; p->rep[q] = im; p->rbg[q] = e->bg[k]; p->ru0[q] = (short)(u0 + R->ox); p->rv0[q] = (short)(v0 + R->oy); p->rw[q] = R->w; p->rh[q] = R->h; p->rf = HF;
+                int q = p->nrep++; p->rep[q] = im; p->rbg[q] = e->bg[k]; p->ru0[q] = (short)(u0 + R->ox); p->rv0[q] = (short)(v0 + R->oy - e->dv); p->rw[q] = R->w; p->rh[q] = R->h; p->rf = HF;
                 if (e->bg[k]) p->rpart = 1;
                 if (k == 0 && e->n == 1 && ngl < GL_MAX && hd2d_chasse_encre(e->rec[0], 0, 0)) {
                     if (p->kind == 1 && !p->flipx) { gl[ngl].i = i; gl[ngl].i2 = -1; gl[ngl].rec = e->rec[0]; gl[ngl].x = p->v[0].x; gl[ngl].y = p->v[0].y; ngl++; }
