@@ -592,13 +592,18 @@ static const u16 *arb_image(const RState *s, int rec, int ru0, int rv0, int F) {
  * t, 1) laissaient des trous. Affichage seul (le jeu ne change pas) : chaque suite de glyphes d'une même ligne (pas de 8,
  * un ou deux blancs de 8 permis ; rectangles ou quadrilatères de deux triangles) est recomposée d'après l'encre de chaque
  * recette, contours qui se touchent, un blanc de 4 texels par espace. Le début de la ligne reste en place ; sa fin si un
- * élément la suit (« 181 » contre « Pts ») ; son milieu pour une ligne seule centrée sur la zone de dessin. Une ligne
+ * élément la suit (« 181 Pts ») ; son milieu pour une ligne seule centrée sur la zone de dessin. Une ligne
  * chevauchée par un autre élément de même hauteur, ou entourée des deux côtés, n'est pas touchée (bouton START du Remix
- * au milieu de « Press X Button or START Button ») ; les cases vides (blancs dessinés) ne comptent pas. */
+ * au milieu de « Press X Button or START Button ») ; les cases vides (blancs dessinés) ne comptent pas.
+ * Colonnes : un mot qui suit un blanc et part exactement là où part une ligne voisine (une ou deux lignes au-dessus ou
+ * au-dessous) est un début de colonne posé par le jeu : la ligne y est coupée et ce mot ne bouge pas (PROGRESS du Remix :
+ * « 10/10 COMPETITION PODIUM » sous « OK   L1+R1+X »).
+ * Un écran fixe peut laisser plusieurs images dans le même lot (aucun transfert ne le vide : écran titre en 4:3 ou sans
+ * écrans 2D en 16:9) : les glyphes posés au même endroit forment une seule case et bougent ensemble. */
 typedef struct { int i, i2, rec, x, y; } Glyphe;
 static int gl_cmp2(const void *a, const void *b) {
     const Glyphe *p = a, *q = b;
-    return p->y != q->y ? p->y - q->y : p->x - q->x;
+    return p->y != q->y ? p->y - q->y : p->x != q->x ? p->x - q->x : p->i - q->i;
 }
 static void gl_bouge(Prim *p, int d) {
     if (p->kind == 1) { p->v[0].x += d; return; }
@@ -613,53 +618,71 @@ static int gl_vide(const Prim *q) {                  /* case de police entièrem
     return 1;
 }
 static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
-    struct { int a, b, x0, x1, y, mode; } run[256]; int nr = 0;   /* mode : 0 intacte, 1 début gardé, 2 fin gardée */
+    struct { int a, b, x0, x1, y, mode; } run[256]; int nr = 0;   /* cases a à b - 1 ; mode : 0 intacte, 1 début gardé, 2 fin gardée */
+    static int cg[1025]; int nc = 0;                  /* premier glyphe de chaque case (glyphes au même endroit) */
     qsort(gl, ngl, sizeof *gl, gl_cmp2);
-    for (int a = 0; a < ngl && nr < 256;) {
+    for (int k = 0; k < ngl; k++) if (!k || gl[k].x != gl[k - 1].x || gl[k].y != gl[k - 1].y) cg[nc++] = k;
+    cg[nc] = ngl;
+#define CX(c) gl[cg[c]].x
+#define CY(c) gl[cg[c]].y
+    for (int a = 0; a < nc && nr < 256;) {
         int b = a + 1;
-        while (b < ngl && gl[b].y == gl[a].y) {
-            int dx = gl[b].x - gl[b - 1].x;
-            if (dx < 8 || dx > 16 || dx % 8) break;   /* un blanc au plus : deux blancs séparent deux choix d'un menu */
+        while (b < nc && CY(b) == CY(a)) {
+            int dx = CX(b) - CX(b - 1);
+            if (dx > 16 || dx % 8) break;             /* un blanc au plus : deux blancs séparent deux choix d'un menu */
             b++;
         }
-        int x0 = gl[a].x, x1 = gl[b - 1].x + 8, y = gl[a].y, gauche = 0, droite = 0, dessus = b - a < 2;
+        run[nr].a = a; run[nr].b = b; run[nr].x0 = CX(a); run[nr].x1 = CX(b - 1) + 8; run[nr].y = CY(a); nr++;
+        a = b;
+    }
+    /* débuts de colonne : coupure devant un mot aligné sur le début d'une ligne voisine (lignes coupées comprises) */
+    for (int r = 0; r < nr; r++)
+        for (int c = run[r].a + 1; c < run[r].b; c++) {
+            if (CX(c) - CX(c - 1) != 16) continue;
+            int q = 0; while (q < nr && !(q != r && run[q].y != run[r].y && abs(run[q].y - run[r].y) <= 26 && run[q].x0 == CX(c))) q++;
+            if (q == nr || nr == 256) continue;
+            run[nr] = run[r]; run[nr].a = c; run[nr].x0 = CX(c); nr++;
+            run[r].b = c; run[r].x1 = CX(c - 1) + 8;
+            break;                                    /* la suite (run[nr - 1]) est examinée à son tour */
+        }
+    for (int r = 0; r < nr; r++) {
+        int a = run[r].a, b = run[r].b, x0 = run[r].x0, x1 = run[r].x1, y = run[r].y, gauche = 0, droite = 0, dessus = b - a < 2;
         for (int j = 0; j < n && !dessus; j++) {
             const Prim *q = &list[j];
             if (!q->textured || q->kind > 1) continue;
             int qx = q->kind ? q->v[0].x : q->minx, qy = q->kind ? q->v[0].y : q->miny, qw = q->kind ? q->w : q->maxx - q->minx, qh = q->kind ? q->h : q->maxy - q->miny;
             if (qy != y || qw < 4 || qh > 16 || qx + qw <= x0 - 8 || qx >= x1 + 8) continue;
-            int k = a; while (k < b && gl[k].i != j && gl[k].i2 != j) k++;
-            if (k < b || gl_vide(q)) continue;
+            int k = cg[a]; while (k < cg[b] && gl[k].i != j && gl[k].i2 != j) k++;
+            if (k < cg[b] || gl_vide(q)) continue;
             if (qx >= x1) droite = 1; else if (qx + qw <= x0) gauche = 1; else dessus = 1;
         }
-        run[nr].a = a; run[nr].b = b; run[nr].x0 = x0; run[nr].x1 = x1; run[nr].y = y;
-        run[nr].mode = dessus || (gauche && droite) ? 0 : droite ? 2 : 1; nr++;
-        a = b;
+        run[r].mode = dessus || (gauche && droite) ? 0 : droite ? 2 : 1;
     }
     for (int r = 0; r < nr; r++) {
         if (!run[r].mode) continue;
         int a = run[r].a, b = run[r].b, x0 = run[r].x0, x1 = run[r].x1;
-        int nx[64], m = b - a < 64 ? b - a : 64; float pos = 0, prev_r = 0, last_r = 0;
+        int nx[64], m = b - a < 64 ? b - a : 64; float pos = 0, prev_r = 0;
         for (int k = 0; k < m; k++) {
-            float l, rr; hd2d_chasse_encre(gl[a + k].rec, &l, &rr);
-            int blancs = k ? (gl[a + k].x - gl[a + k - 1].x) / 8 - 1 : 0;
+            float l, rr; hd2d_chasse_encre(gl[cg[a + k]].rec, &l, &rr);
+            int blancs = k ? (CX(a + k) - CX(a + k - 1)) / 8 - 1 : 0;
             pos = k ? prev_r + 4.0f * blancs - l : 0;
-            nx[k] = (int)floorf(pos + 0.5f); prev_r = nx[k] + rr; last_r = rr;
+            nx[k] = (int)floorf(pos + 0.5f); prev_r = nx[k] + rr;
         }
         int dec = 0;
         if (run[r].mode == 2) dec = (x1 - 2) - x0 - (int)ceilf(prev_r);        /* fin gardée : encre du dernier à 2 texels du suivant */
         else {
-            const RState *s = &list[gl[a].i].st;
+            const RState *s = &list[gl[cg[a]].i].st;
             int larg = (int)ceilf(prev_r), milieu = (s->cx1 + s->cx2 + 1) / 2, seule = 1;
             for (int q = 0; q < nr; q++) if (q != r && run[q].x0 == x0 && abs(run[q].y - run[r].y) <= 24) seule = 0;   /* colonne de lignes alignées à gauche */
             if (seule && abs((x0 + x1) / 2 - milieu) <= 4) dec = (x1 - x0 - larg) / 2;   /* ligne centrée : reste centrée */
         }
-        (void)last_r;
         for (int k = 0; k < m; k++) {
-            int d = x0 + dec + nx[k] - gl[a + k].x;
-            gl_bouge(&list[gl[a + k].i], d); if (gl[a + k].i2 >= 0) gl_bouge(&list[gl[a + k].i2], d);
+            int d = x0 + dec + nx[k] - CX(a + k);
+            for (int g = cg[a + k]; g < cg[a + k + 1]; g++) { gl_bouge(&list[gl[g].i], d); if (gl[g].i2 >= 0) gl_bouge(&list[gl[g].i2], d); }
         }
     }
+#undef CX
+#undef CY
 }
 
 /* avant chaque lot : tuiles de chaque primitive texturée (calculées ou refaites si besoin) */
