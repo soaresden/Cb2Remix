@@ -524,8 +524,9 @@ def index_ajouter(chemin, entree):
     anciens = [e for e in idx['items'] if e.get('issue') == entree['issue']]
     idx['items'] = [e for e in idx['items'] if e.get('issue') != entree['issue']] + [entree]
     idx['items'].sort(key=lambda e: (e.get('date', ''), e.get('id', '')))
-    with open(chemin, 'w', encoding='utf-8', newline='\n') as f:   # une création par ligne : diffs lisibles
-        f.write('{"version": 1, "items": [\n' + ',\n'.join(json.dumps(e, ensure_ascii=False, sort_keys=True) for e in idx['items']) + '\n]}\n')
+    with open(chemin, 'w', encoding='utf-8', newline='\n') as f:   # toujours indenté (pretty print) : lisible, diffs propres
+        json.dump(idx, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write('\n')
     return anciens
 
 
@@ -553,7 +554,7 @@ def publier(repo, rep, num, meta, calque, vign, avert, auteur_gh):
     m = dict(meta, id=ident, issue=num, date=date, sha256=hashlib.sha256(calque).hexdigest(),
              fichiers={'calque': 'calque.png', 'vignette': 'vignette.png'})
     with open(os.path.join(rep, dossier, 'meta.json'), 'w', encoding='utf-8', newline='\n') as f:
-        json.dump(m, f, ensure_ascii=False, indent=1, sort_keys=True)
+        json.dump(m, f, ensure_ascii=False, indent=2, sort_keys=True)
         f.write('\n')
     git(rep, 'add', '-A', '--', 'site/remix/galerie')
     quoi = 'tenue' if meta['type'] == 'tenue' else 'planche'
@@ -657,7 +658,8 @@ def main():
                 with open(os.path.join(a.sortie, n), 'wb') as f:
                     f.write(b)
             with open(os.path.join(a.sortie, 'meta.json'), 'w', encoding='utf-8') as f:
-                json.dump(meta, f, ensure_ascii=False, indent=1)
+                json.dump(meta, f, ensure_ascii=False, indent=2)
+                f.write('\n')
         print('OK', json.dumps(meta, ensure_ascii=False), *avert, sep='\n'); return 0
     if a.event:
         with open(a.event, encoding='utf-8') as f:
