@@ -452,6 +452,16 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 .tgrid button.on{border-color:var(--acc);color:var(--acc);background:rgba(255,122,26,.12)}
 .colorrow{flex:none;display:flex;gap:8px;align-items:center}
 .colorrow input[type=color]{width:46px;height:46px;flex:none;border-radius:10px;cursor:pointer}
+.cgrad{flex:none;display:flex;flex-direction:column;gap:5px}
+.cgsv{width:100%;height:64px;border-radius:8px;cursor:crosshair;touch-action:none;box-shadow:0 0 0 1px #0008}
+.cghue{width:100%;height:12px;border-radius:6px;cursor:ew-resize;touch-action:none;box-shadow:0 0 0 1px #0008}
+.cmine{flex:none;display:flex;align-items:center;gap:6px}
+.cmlab{flex:none;font:700 .68rem var(--body);color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.cmlist{min-height:17px}.cmlist i{position:relative}
+.cmlist i b{display:none;position:absolute;top:-6px;right:-6px;width:12px;height:12px;border-radius:50%;background:#0a1626;color:var(--snow);font:700 10px/12px var(--body);text-align:center}
+.cmlist i:hover b{display:block}
+.cmnone{font:.7rem var(--body);color:var(--mut);white-space:nowrap}
+.cmadd{flex:none;width:26px;height:22px;padding:0;border-radius:6px;font:700 .9rem var(--body)}
 .swatches{flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(17px,1fr));gap:3px}
 .swatches i{display:block;aspect-ratio:1;border-radius:4px;border:1px solid #0006;cursor:pointer}.swatches i:hover{outline:2px solid var(--snow)}
 .swatches.pal{flex:none;grid-template-columns:repeat(16,minmax(0,1fr));min-height:15px}
@@ -919,6 +929,7 @@ details.adv summary::-webkit-details-marker{display:none}details.adv[open] summa
 <script src="board.js"></script>
 <script src="menu.js"></script>
 <script src="app.js"></script>
+<script src="colors.js"></script>
 <script src="wizard.js"></script>
 <script src="studio.js"></script>
 <script src="galerie.js"></script>
