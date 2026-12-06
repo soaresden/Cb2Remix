@@ -29,6 +29,7 @@
  * SPU inchangé) : même --hash avec ou sans cette option. Écran titre et panneaux changent les octets que le jeu lit
  * (donc --hash) seulement quand ils sont choisis ; tout coupé, rien n'est préparé ni servi. */
 #include "psx.h"
+#include "game.h"
 #include "menu.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -211,8 +212,53 @@ static void prepare_loadmus(void) {
     }
 }
 
+/* ------------------------------------------------------------------ musique pendant les chargements (disque US)
+ * Option « Musique pendant les chargements » (reg_usmus, activée par défaut, clé musique_pendant_chargements) : le jeu
+ * européen joue le son 8 de la banque chargée (voix 23, hauteur 0x1000, volume 0xC0) à chaque départ des écrans des
+ * modes (MODE_SEL) et du rider (MAIN_SEL) ; le jeu américain ne le fait qu'au départ d'une course quand le mode
+ * (0x800570E0) vaut 0 (Compétition, banque SBC_SEL) : rien avant l'écran du rider (« Now Loading »), rien au départ
+ * des courses des autres modes ni au retour à l'écran des modes. Ici, sur le disque américain seulement, quand le
+ * code de ces écrans appelle la fonction qui prépare le chargement suivant à l'un de ces endroits (adresse de retour,
+ * appel et 16 mots qui le précèdent vérifiés : le code est bien celui du disque américain), on fait d'abord jouer ce son
+ * par la fonction des bruitages du jeu (0x80015C8C), comme le fait le jeu européen à ces endroits ; registres rendus
+ * tels quels. Le son est celui du disque américain (SEL_SE : 4,5 s d'intro puis 6 s en boucle ; avec « Musique de
+ * chargement de la version PAL », celui du disque européen). Disque européen et Remix : rien ne change. */
+int reg_usmus = 1;
+int regions_us_watch;                             /* lu par game_try (game.c) au début de chaque bloc */
+#define US_MODE 0x800570E0u                       /* mode de jeu (Europe : 0x80057420) */
+#define US_SFX  0x80015C8Cu                       /* bruitage n sur les voix données (Europe : 0x80015D18) */
+/* adresse de retour (overlays du disque américain chargés à 0x8005AB68), fonction appelée, CRC32 des 64 octets avant le
+ * retour, son joué seulement si le mode n'est pas 0 */
+static const struct { u32 ra, fn, crc; int if_mode; } US_SITES[] = {
+    /* MODE_SEL (Europe : 0x8005B5F0, 0x8005B628, 0x8005B6A8) */
+    { 0x8005B298, 0x8001C208, 0xF5BF64B7, 0 }, { 0x8005B2BC, 0x8001C67C, 0x8079F43F, 0 },
+    { 0x8005B344, 0x8001C67C, 0xA0B9BEBF, 0 }, { 0x8005B354, 0x8001C208, 0x2E0A8955, 0 },
+    /* MAIN_SEL : mode 2 (Europe 0x8005B56C) ; retour aux modes si mode != 0 (0x8005B984) ; course, mode != 0 (0x8005B9C0) */
+    { 0x8005B210, 0x8001C67C, 0x1DE148DF, 0 }, { 0x8005B60C, 0x8001C130, 0x024AAFB6, 1 },
+    { 0x8005B678, 0x8001C67C, 0xFC7C9CC4, 0 }, { 0x8005B688, 0x8001C67C, 0x510FDEC7, 0 },
+};
+static u32 crc_ram(u32 a, u32 n) {
+    u32 c = ~0u;
+    for (u32 i = 0; i < n; i++) { c ^= LB(a + i); for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1; }
+    return ~c;
+}
+void regions_us_call(u32 pc) {                    /* début d'un bloc en pc, dans 0x8001C000..0x8001CFFF */
+    Cpu *c = &P->cpu; u32 ra = c->r[31];
+    for (unsigned i = 0; i < sizeof US_SITES / sizeof *US_SITES; i++) {
+        if (US_SITES[i].fn != pc || US_SITES[i].ra != ra) continue;
+        if (LW(ra - 8) != (0x0C000000u | ((pc >> 2) & 0x03FFFFFFu)) || crc_ram(ra - 64, 64) != US_SITES[i].crc) return;
+        if (US_SITES[i].if_mode && !LW(US_MODE)) return;
+        u32 r[32], hi = c->hi, lo = c->lo, npc = c->next_pc; memcpy(r, c->r, sizeof r);
+        if (P->trace) fprintf(stderr, "[versions %u] musique pendant le chargement (appel %08X depuis %08X)\n", P->frames, pc, ra - 8);
+        game_call(US_SFX, 4, 0x1000, 0x800000, 8, 0xC0);
+        memcpy(c->r, r, sizeof r); c->hi = hi; c->lo = lo; c->pc = pc; c->next_pc = npc;
+        return;
+    }
+}
+
 /* ------------------------------------------------------------------ préparation (au lancement, à chaque changement) */
 void regions_apply(void) {
+    regions_us_watch = reg_usmus && cb2_version == CB2_USA;
     for (int i = 0; i < nsubs; i++) free(subs[i].data);
     nsubs = 0; regions_spu_alt = 0; other_ver = -1;
     for (int k = 0; k < 2; k++) { free(T[k].own); free(T[k].mus); T[k].own = T[k].mus = 0; }
@@ -244,19 +290,24 @@ int regions_menu_lines(MenuLine *out) {
     snprintf(out[0].label, sizeof out[0].label, "Écran titre"); snprintf(out[0].value, sizeof out[0].value, "%s", label(reg_title));
     snprintf(out[1].label, sizeof out[1].label, "Panneaux publicitaires"); snprintf(out[1].value, sizeof out[1].value, "%s", label(reg_panels));
     snprintf(out[2].label, sizeof out[2].label, "Musique de chargement"); snprintf(out[2].value, sizeof out[2].value, "%s", label(reg_loadmus));
-    return 3;
+    if (cb2_version != CB2_USA) return 3;           /* le jeu européen la joue déjà à chaque chargement */
+    snprintf(out[3].label, sizeof out[3].label, "Musique pendant les chargements");
+    snprintf(out[3].value, sizeof out[3].value, "%s", reg_usmus ? "oui (comme le jeu PAL)" : "non (jeu US d'origine)");
+    return 4;
 }
 void regions_menu_toggle(int line) {
-    if (line == 0) reg_title ^= 1; else if (line == 1) reg_panels ^= 1; else if (line == 2) reg_loadmus ^= 1; else return;
+    if (line == 0) reg_title ^= 1; else if (line == 1) reg_panels ^= 1; else if (line == 2) reg_loadmus ^= 1;
+    else if (line == 3 && cb2_version == CB2_USA) reg_usmus ^= 1; else return;
     regions_apply();
 }
 int regions_ini(const char *k, int v) {           /* 1 si la clé est d'ici */
     if (!strcmp(k, "ecran_titre_autre_version")) reg_title = !!v;
     else if (!strcmp(k, "panneaux_autre_version")) reg_panels = !!v;
     else if (!strcmp(k, "musique_chargement_autre_version")) reg_loadmus = !!v;
+    else if (!strcmp(k, "musique_pendant_chargements")) reg_usmus = !!v;
     else return 0;
     return 1;
 }
 void regions_ini_save(FILE *f) {
-    fprintf(f, "ecran_titre_autre_version=%d\npanneaux_autre_version=%d\nmusique_chargement_autre_version=%d\n", reg_title, reg_panels, reg_loadmus);
+    fprintf(f, "ecran_titre_autre_version=%d\npanneaux_autre_version=%d\nmusique_chargement_autre_version=%d\nmusique_pendant_chargements=%d\n", reg_title, reg_panels, reg_loadmus, reg_usmus);
 }
