@@ -204,7 +204,9 @@ static unsigned short *render(const Hd2dRecette *r, int F) {
 
 /* Les recettes qui suivent avec la même empreinte sont des calques de la même image (morceaux de couleurs différentes :
  * « /8 », « km/h »), posés dans l'ordre par-dessus. */
+static const unsigned short *vg_image(int F);
 const unsigned short *hd2d_image(int i, int F) {
+    if (i == hd2d_nrecettes) return vg_image(F);   /* numéro de version (recette virtuelle) */
     if (i < 0 || i >= hd2d_nrecettes) return 0;
     if (!imgs) { imgs = calloc(hd2d_nrecettes, sizeof *imgs); img_f = calloc(hd2d_nrecettes, sizeof *img_f); if (!imgs || !img_f) return 0; }
     if (imgs[i] && img_f[i] == F) return imgs[i];
@@ -253,3 +255,132 @@ static int chasse_encre(int i, int liste, float *l, float *r) {
 }
 int hd2d_chasse_encre(int i, float *l, float *r) { return chasse_encre(i, 1, l, r); }
 int hd2d_chasse8_encre(int i, float *l, float *r) { return chasse_encre(i, 2, l, r); }
+
+/* ---- numéro de version du Remix (écran titre) : « v » + chiffres lus dans les texels, redessinés en vectoriel.
+ * title.py rend le texte avec Pillow (Liberation Sans, 8 points : chasse de 4 texels pour « v » et les chiffres), garde
+ * les texels d'alpha >= 40 et les ramène au gris de la palette le plus proche (fond noir, transparent). La lecture
+ * refait ce rendu avec les modèles des glyphes (hd2d_vg_alpha) : pour chaque nombre de chiffres et chaque calage (à un
+ * texel près), chaque case prend le chiffre dont l'encre colle le mieux, puis le rendu entier est comparé aux texels.
+ * Quelques texels d'écart sont admis (Pillow / FreeType d'une autre machine). */
+static int vg_gris(unsigned short t, int *l) {
+    int r = t & 31, g = (t >> 5) & 31, b = (t >> 10) & 31, mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    *l = r + g + b; return mx - mn <= 3;
+}
+/* rendu attendu (alpha 0..255) des glyphes gl[0..n) posés à la plume px, ligne du haut ty, dans a (w x h) */
+static void vg_rendu(const int *gl, int n, int px, int ty, int w, int h, int *a) {
+    memset(a, 0, sizeof(int) * w * h);
+    for (int k = 0; k < n; k++) for (int j = 0; j < HD2D_VG_MH; j++) for (int i = 0; i < HD2D_VG_MW; i++) {
+        int x = px + k * hd2d_vg_pas + i, y = ty + j, v = hd2d_vg_alpha[gl[k]][j][i];
+        if (v && x >= 0 && y >= 0 && x < w && y < h) { int s = a[y * w + x] + v; a[y * w + x] = s > 255 ? 255 : s; }
+    }
+}
+/* écart du rendu aux texels sur les colonnes [c0, c1) : texels d'encre différents (x 64) + écart des intensités */
+static int vg_ecart(const int *a, const int *ob, int w, int h, int c0, int c1) {
+    int e = 0;
+    if (c0 < 0) c0 = 0; if (c1 > w) c1 = w;
+    for (int y = 0; y < h; y++) for (int x = c0; x < c1; x++) {
+        int k = y * w + x, ia = a[k] >= 40, io = ob[k] > 0;
+        e += (ia != io) * 64 + abs((ia ? a[k] : 0) - ob[k]) / 16;
+    }
+    return e;
+}
+int hd2d_version_lit(const unsigned short *t, int w, int h, Hd2dVersion *v) {
+    enum { NMAX = 4 };
+    int x0 = w, y0 = h, x1 = -1, y1 = -1, lmax = 0, nink = 0;
+    if (w <= 0 || h <= 0 || w * h > 4096) return 0;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        unsigned short c = t[y * w + x]; int l;
+        if (!c) continue;
+        if (!vg_gris(c, &l)) return 0;                    /* autre chose que du gris sur noir : pas le numéro */
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (l > lmax) lmax = l; nink++;
+    }
+    if (x1 < 0 || y1 - y0 > HD2D_VG_MH - 1 || y1 - y0 < 4 || x1 - x0 + 1 > (NMAX + 1) * hd2d_vg_pas + 2 || x1 - x0 + 1 < 2 * hd2d_vg_pas) return 0;
+    /* intensité observée ramenée à l'alpha : le texel le plus clair vaut l'alpha le plus fort des modèles (225) */
+    static int ob[4096], a[4096];
+    for (int k = 0; k < w * h; k++) { int l; vg_gris(t[k], &l); ob[k] = t[k] ? l * 225 / (lmax ? lmax : 1) : 0; }
+    int best = 1 << 30, bgl[NMAX + 1] = { 0 }, bn = 0, bpx = 0, bty = 0;
+    for (int n = 1; n <= NMAX; n++) for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) {
+        int px = x0 + dx, ty = y0 - 2 + dy, gl[NMAX + 1];
+        if (abs(x1 + 1 - (px + n * hd2d_vg_pas + 4)) > 2) continue;   /* le dernier chiffre finit à la plume + 4 */
+        gl[0] = 0;                                        /* « v » */
+        for (int k = 1; k <= n; k++) {
+            int bd = 1 << 30, bc = 1;
+            int c0 = px + k * hd2d_vg_pas, c1 = k == n ? w : c0 + hd2d_vg_pas;   /* la colonne commune avec la case suivante est jugée avec elle */
+            for (int d = 1; d < HD2D_VG_N; d++) {
+                gl[k] = d; vg_rendu(gl, k + 1, px, ty, w, h, a);
+                int e = vg_ecart(a, ob, w, h, c0, c1);
+                if (e < bd) { bd = e; bc = d; }
+            }
+            gl[k] = bc;
+        }
+        vg_rendu(gl, n + 1, px, ty, w, h, a);
+        int e = vg_ecart(a, ob, w, h, 0, w);
+        if (e < best) { best = e; bn = n; bpx = px; bty = ty; memcpy(bgl, gl, sizeof gl); }
+    }
+    if (!bn) return 0;
+    vg_rendu(bgl, bn + 1, bpx, bty, w, h, a);
+    int diff = 0;
+    for (int k = 0; k < w * h; k++) diff += (a[k] >= 40) != (ob[k] > 0);
+    if (diff > 2 + nink / 10) return 0;                  /* trop loin du rendu de la police : pas le numéro */
+    /* gris plein (alpha 255) : moindres carrés canal par canal sur les texels d'encre (texel = gris x alpha / 255) */
+    double sr = 0, sg = 0, sb = 0, saa = 0;
+    for (int k = 0; k < w * h; k++) if (t[k] && a[k] >= 40) {
+        double al = a[k] / 255.0; sr += (t[k] & 31) * al; sg += ((t[k] >> 5) & 31) * al; sb += ((t[k] >> 10) & 31) * al; saa += al * al;
+    }
+    if (saa <= 0) return 0;
+    int r = (int)(sr / saa + 0.5), g = (int)(sg / saa + 0.5), bl = (int)(sb / saa + 0.5);
+    if (r > 31) r = 31; if (g > 31) g = 31; if (bl > 31) bl = 31;
+    memset(v, 0, sizeof *v);
+    for (int k = 0; k <= bn; k++) v->txt[k] = hd2d_vg[bgl[k]].ch;
+    v->px = bpx; v->ty = bty; v->x0 = x0; v->y0 = y0; v->x1 = x1; v->y1 = y1; v->err = diff;
+    v->fill = (unsigned short)(r | g << 5 | bl << 10); if (!v->fill) v->fill = 0x8000;
+    return 1;
+}
+
+/* recette virtuelle du numéro (une seule : un écran titre à la fois) ; ses points sont refaits à chaque nouveau numéro */
+static Hd2dRecette vg_rec; static short vg_pts[2 * 2048]; static unsigned short vg_cnt[64], vg_rows[16];
+static int vg_gen;                                        /* change à chaque nouvelle recette : image à refaire */
+int hd2d_version_recette(const Hd2dVersion *v, int zx, int zy, int ew, int eh) {
+    /* contours de la police à 8 texels le cadratin (8 points de Pillow), avances de la police (sans arrondi), plume du
+     * « v » et ligne de base du rendu reconnu : même taille et même place que le texte d'origine, à 1/32 de texel près */
+    float s = 8.0f / hd2d_vg_upem, pen = 0;
+    int bx = zx + v->px - 2, by = zy + v->ty, np = 0, nc = 0;
+    int W = (v->x1 - v->px) + 6, H = HD2D_VG_MH + 2;
+    if (bx < 0) bx = 0; if (by < 0) by = 0; if (bx + W > ew) W = ew - bx; if (by + H > eh) H = eh - by;
+    if (W <= 0 || H <= 0 || H > 16) return -1;
+    float ox = zx + v->px - bx, base = zy + v->ty + hd2d_vg_asc - by;   /* plume et ligne de base dans la zone */
+    for (const char *c = v->txt; *c; c++) {
+        const Hd2dVGlyphe *g = 0;
+        for (int k = 0; k < HD2D_VG_N; k++) if (hd2d_vg[k].ch == *c) g = &hd2d_vg[k];
+        if (!g) return -1;
+        const short *p = &hd2d_vg_pts[2 * g->pt0];
+        for (int q = 0; q < g->nc; q++) {
+            int m = hd2d_vg_cnt[g->c0 + q];
+            if (nc >= 64 || np + m > 2048) return -1;
+            vg_cnt[nc++] = (unsigned short)m;
+            for (int i = 0; i < m; i++, p += 2) {
+                float x = ox + pen + (p[0] >> 1) * s, y = base - p[1] * s;
+                vg_pts[2 * np] = (short)((int)lroundf(x * 32) * 2 + (p[0] & 1)); vg_pts[2 * np + 1] = (short)lroundf(y * 32); np++;
+            }
+        }
+        pen += g->adv * s;
+    }
+    /* même numéro au même endroit (élément relu) : la recette et son image restent */
+    static char txt[8]; static int key[6];
+    int k2[6] = { bx, by, W, H, ew, eh };
+    if (vg_rec.w && !strcmp(txt, v->txt) && !memcmp(key, k2, sizeof k2) && vg_rows[0] == v->fill) return hd2d_nrecettes;
+    memcpy(txt, v->txt, sizeof txt); memcpy(key, k2, sizeof k2);
+    for (int j = 0; j < H; j++) vg_rows[j] = v->fill;
+    vg_rec = (Hd2dRecette){ 0, (short)W, (short)H, vg_pts, vg_cnt, (short)nc, vg_rows, 0x8000, 0, 0, 0, 0, (short)ew, (short)eh, (short)bx, (short)by };
+    vg_gen++;
+    return hd2d_nrecettes;
+}
+const Hd2dRecette *hd2d_recette(int i) { return i == hd2d_nrecettes ? &vg_rec : &hd2d_recettes[i]; }
+static const unsigned short *vg_image(int F) {
+    static unsigned short *im; static int f, gen;
+    if (im && f == F && gen == vg_gen) return im;
+    if (!vg_rec.w) return 0;
+    free(im); im = render(&vg_rec, F); f = F; gen = vg_gen;
+    return im;
+}

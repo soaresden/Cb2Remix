@@ -491,6 +491,15 @@ static RepE *rep_find(const RState *s, int u0, int v0, int w, int h) {
                 if (R->sum != f) continue;
                 e->rec[e->n] = part[q]; e->bg[e->n] = rep_fond(s, cx, cy, u0, v0, R); e->n++;
             }
+            /* numéro de version du Remix (« v109 » en bas à droite de l'écran titre, moitié droite 160 x 256 en 8 bits) :
+             * lu dans les texels et redessiné (hd2d.c), quelle que soit la version ; zone x 96..159, y 232..255 */
+            if (w == 160 && h == 256 && s->pg_depth == 1 && e->n < REP_MAX) {
+                enum { ZX = 96, ZY = 232, ZW = 64, ZH = 24 };
+                static u16 z[ZW * ZH]; Hd2dVersion vv;
+                for (int j = 0; j < ZH; j++) for (int i = 0; i < ZW; i++) z[j * ZW + i] = hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (u0 + ZX + i) & 255, (v0 + ZY + j) & 255);
+                int r2 = hd2d_version_lit(z, ZW, ZH, &vv) ? hd2d_version_recette(&vv, ZX, ZY, w, h) : -1;
+                if (r2 >= 0) { e->rec[e->n] = r2; e->bg[e->n] = rep_fond(s, cx, cy, u0, v0, hd2d_recette(r2)); e->n++; }
+            }
         }
         /* bande d'un élément entier (TIME EXTEND ondule : le jeu le dessine en bandes de 8 lignes décalées) : même
          * largeur, recette entière plus haute dont la zone, remontée de dv texels, a la bonne empreinte ; la recette est
@@ -1127,7 +1136,7 @@ static void hd_prepass(Prim *list, int n) {
              * que lui (BOO!, UNCOOL!, GOOD!... qui grossissent en apparaissant : 49 x 17 pour une case de 48 x 16) */
             if (p->kind == 0 && (!e || !e->n) && u1 > u0 && v1 > v0) e = rep_find(s, u0, v0, u1 - u0, v1 - v0);
             for (int k = 0; e && k < e->n && p->nrep < REP_MAX; k++) {
-                const Hd2dRecette *R = &hd2d_recettes[e->rec[k]]; const u16 *im = hd2d_image(e->rec[k], HF);
+                const Hd2dRecette *R = hd2d_recette(e->rec[k]); const u16 *im = hd2d_image(e->rec[k], HF);
                 if (!im) continue;
                 int q = p->nrep++; p->rep[q] = im; p->rbg[q] = e->bg[k]; p->ru0[q] = (short)(u0 + R->ox); p->rv0[q] = (short)(v0 + R->oy - e->dv); p->rw[q] = R->w; p->rh[q] = R->h; p->rf = HF;
                 if (e->bg[k]) p->rpart = 1;
@@ -2168,7 +2177,13 @@ static void vtx_poly(Vtx *v, u32 w) {
 static void poly_pick(Vtx *v, const u32 *words, int n) {
     if (!(gpu_subpixel || gpu_perspective || REC_ON)) return;
     GteCand c[4][8]; int nc[4], best[4], any = 0;
-    for (int i = 0; i < n; i++) { nc[i] = gte_precise_all(words[i], c[i]); best[i] = 0; if (nc[i] > 1) any = 1; }
+    int avec = 0;
+    for (int i = 0; i < n; i++) { nc[i] = gte_precise_all(words[i], c[i]); best[i] = 0; if (nc[i] > 1) any = 1; avec += nc[i] > 0; }
+    /* moins de la moitié des sommets projetés par le GTE : polygone fait par le processeur (lettre d'un texte, case d'un
+     * menu) dont un coin tombe par hasard sur le pixel d'un sommet 3D récent (le parcours qui tourne sur l'écran COURSE
+     * passe sur son nom) ; ce coin seul déplacé d'une fraction de pixel déformait la case (9 x 13 au lieu de 8 x 12) et
+     * la lettre n'était plus reconnue (nom recomposé en désordre) : positions d'origine */
+    if (avec * 2 <= n) return;
     if (any) for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n; i++) if (nc[i] > 1) {
         double ref = 0; int m = 0;                     /* profondeur moyenne (log) des autres sommets */
         for (int j = 0; j < n; j++) if (j != i && nc[j] && c[j][best[j]].z >= 1) { ref += log(c[j][best[j]].z); m++; }
