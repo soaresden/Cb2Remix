@@ -28,6 +28,8 @@ typedef struct {
     int tissu;                        /* rep : tissu HD d'un costume (costumes.c), pour l'aperçu du menu */
     int ciel;                         /* panorama du ciel redessiné (ciel.c) */
     int mat;                          /* matière pour les effets (fx.c) : 1 neige */
+    int neige;                        /* texture de neige reconnue (fx_classify) : sa teinte moyenne (15 bits, bit 15 mis) ; pas
+                                       * de lissage HD dessus, et ses taches grises sont atténuées quand la neige est active */
     int spray;                        /* poudre soulevée par la planche (sprite du jeu) : bords adoucis en x2..x4, ou
                                        * cachée quand la sensation de vitesse la remplace (vitesse.c) */
 } Prim;
