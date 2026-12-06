@@ -29,7 +29,7 @@ import struct
 from asm import asm
 
 OVL = 0x8005AEA8
-BASE = 0x801F3100
+BASE = 0x801F30B0                          # v105: was 0x801F3100; right after snowtod's helper (0x801F3000..0x801F30B0)
 MAGIC = 0x424F5354                         # 'TSOB'
 VARS = 0x801F3F40                          # work words (< 0x801F3FF0: snowtod's B_PTR)
 BASE_END = VARS
@@ -51,6 +51,14 @@ RIDERS, G_RIDER, PAD = 0x8009B9A8, 0x80057408, 0x8004FBF0
 WS, PRIMS = 0x80058E20, 0x80058E0C
 VEL, CAP = 0x48F0, 340                     # the racer's velocity (about 400 x its move per frame); boost cap (move per frame)
 MAX, COST, BONUS, LAND, TRAILF = 480, 4, 25, 10, 10
+# v105 (the owner: « placer un shuffle c'est plus compliqué, ça devrait donner plus. faut que ce soit comme tony
+# hawks ! et pas abuser de tjs la même figure ») : at the landing, the meter gets the jump's own notation from the game
+# (the jump card, racer + CARD, filled by the game's jump score at the contact): the trick's points (+4: 50..150 by
+# trick, the harder the more; +5: the linked second trick, 1.5 x its points) and a quarter of the rotations' points
+# (+10 flips, +12 spins), halved for each time the same trick (+28: its place k in the rider's trick table) is among the
+# last 4 tricks landed (HISTW: 4 bytes, k + 1, newest in the low byte); nothing from the card after a fall.
+HISTW = 0x801F3FF4                          # free word (0x801F2000..0x801F3FFC: free in every scene), shared in VS
+CMDQ_ADD, SND_BOOST = 0x800168EC, 3         # v105: the game's sound queue; 3 = the board's pop of a jump (« un petit son de boost »)
 DRAIN = 3                                  # v104: meter lost per frame on the ground after a fall (~ 1/4 of the bar)
 NH, ZMIN = 8, 60
 TRAIL_ENT, BAR_ENT = 12, 4
@@ -99,7 +107,7 @@ def xy(x, y): return ((y & 0xffff) << 16) | (x & 0xffff)
 # v66: the boost in the Free Style too (FREE.BIN: the same race loop, the racer's fields from about 0x4800 on 8 bytes
 # lower). Per race overlay: where the player's racer pointer is, the velocity, the function the hook replaced, the
 # jacket tables, the switch (REMIX screen: COMP bit 19, FREE bit 21)
-SBC2_P = dict(riders=RIDERS, vel=VEL, tail=SBC2_TAIL, jtab=JTAB, jpal=JPAL, bit=BOOST_BIT, phase=0x8009144C, dirs=SBC2_DIRS)   # v71: the race loop's state (6: replay)
+SBC2_P = dict(riders=RIDERS, vel=VEL, tail=SBC2_TAIL, jtab=JTAB, jpal=JPAL, bit=BOOST_BIT, phase=0x8009144C, dirs=SBC2_DIRS, card=2140, human=18727)   # v71: the race loop's state (6: replay)
 FREE_SITE, FREE_TAIL = 0x8005EFAC, 0x8006D274    # jal func_8006D274 in FREE's race loop (func_8005EEB0, s0 = the racer)
 FREE_ENTRY, FREE_ENTRY_TAIL = 0x8005AED0, 0x8001BFD4   # free_entry's call of func_8001BFD4
 FREE_SLOT = 0x801F3FF8                     # the racer pointer, stored by the FREE hook (`bft`) (v70: was 0x801F3FFC = toggles.NEXTA:
@@ -115,10 +123,52 @@ assert FREE_DIRS + 40 <= FREE_BFT[1]
 FREE_P = dict(riders=FREE_SLOT, vel=VEL - 8, tail=FREE_TAIL, jtab=FREE_JTAB, jpal=FREE_JPAL, bit=FREE_BIT, bx=-140, by=-28, phase=0x8009E230, dirs=FREE_DIRS)   # v70: bar under TOTAL TRICK's points
 
 
+BRANCHES = {'beq', 'bne', 'beqz', 'bnez', 'blez', 'bgez', 'bltz', 'bgtz', 'b', 'j', 'jal', 'jr', 'jalr'}
+LOADS = {'lw', 'lh', 'lhu', 'lb', 'lbu', 'lwl', 'lwr'}
+NOMOVE = LOADS | BRANCHES | {'mult', 'multu', 'div', 'divu', 'mflo', 'mfhi', 'mtlo', 'mthi', 'nop', 'syscall', 'break'}
+STORES = {'sw', 'sh', 'sb', 'swl', 'swr'}
+
+
+def _ops(x):
+    op, _, rest = x.partition(' ')
+    return op, [a.strip() for a in rest.split(',')] if rest else []
+
+
+def _regs(a):
+    """registers named in an operand ('t0', '12(s1)' -> s1)"""
+    if '(' in a: a = a[a.index('(') + 1:a.index(')')]
+    return {a} if a and (a[0].isalpha() and not a.startswith('0x')) else set()
+
+
+def fill_slots(S):
+    """v105: fills the `nop` after a branch with the instruction just before it (the classic delay-slot fill), when
+    that is plainly the same: the instruction is not a load, a branch, a mult/div or an HI/LO access, nothing
+    (label) lies between it and the branch, it does not write a register the branch reads, it is not itself in a delay
+    slot, and the instruction before it is not a load the branch would then read too early. Room for v105's code."""
+    out = list(S)
+    i = 0
+    while i + 2 < len(out):
+        I, B, N = out[i], out[i + 1], out[i + 2]
+        if N == 'nop' and not I.endswith(':') and not B.endswith(':'):
+            op, args = _ops(I); bop, bargs = _ops(B)
+            prev = out[i - 1] if i > 0 else 'nop'
+            pop, pargs = _ops(prev)
+            if bop in BRANCHES and op not in NOMOVE and not prev.endswith(':') and pop not in BRANCHES:
+                dest = set() if op in STORES else (_regs(args[0]) if args else set())
+                reads = set().union(*[_regs(a) for a in (bargs[:-1] if bop not in ('jr', 'jalr') else bargs)]) if bargs else set()
+                pdest = _regs(pargs[0]) if pop in LOADS and pargs else set()
+                if not (dest & reads) and not (pdest & reads) and 'ra' not in dest:
+                    out[i:i + 3] = [B, I]
+                    continue
+        i += 1
+    return out
+
+
 def main_code(tables, P=None):
     P = P or SBC2_P
     RIDERS, VEL, SBC2_TAIL, JTAB, JPAL, BOOST_BIT = P['riders'], P['vel'], P['tail'], P['jtab'] or tables['jtab'], P['jpal'] or tables['jpal'], P['bit']
     BX, BY = P.get('bx', globals()['BX']), P.get('by', globals()['BY'])
+    C, HUMAN = P.get('card', 2132), P.get('human', 18719)     # v105: the jump card, the sound parameter (FREE / VS; SBC2 below)
     V = lambda o: f'{o}(s1)'
     S = ['bsnap:', f'lui t0, {H(SNAPR)}', f'lw t1, {L(SNAPR)}(t0)', 'lui t2, 0x8005', 'bnez t1, bsn9', 'lw t3, 0x7420(t2)',
          'addiu t4, zero, 1', 'bne t3, t4, bsn9', 'lw t3, 0x745c(t2)', 'nop', 'bne t3, t4, bsn9', 'lw t3, 0x7458(t2)', 'nop',
@@ -163,8 +213,7 @@ def main_code(tables, P=None):
             [f'lui t2, {H(VS_CUR)}', f'lw t2, {L(VS_CUR) + 8}(t2)', 'nop', 'lhu t2, 0(t2)', 'nop']),
           'beqz t0, bground', 'nop',
           # in the air
-          f'lw t3, {V(PEND)}', 'lh t4, 0x6c4(s0)', 'addiu t3, t3, 1', 'addiu t5, zero, 47', 'beq t4, t5, ba1', 'nop', 'addiu t3, t3, 2',
-          'ba1:', 'andi t5, t2, 0xbd', 'beqz t5, ba2', 'nop', 'addiu t3, t3, 1',
+          f'lw t3, {V(PEND)}', 'nop', 'addiu t3, t3, 1',
           'ba2:', 'beqz t1, ba3', 'nop', 'move t3, zero',
           'ba3:', f'sw t3, {V(PEND)}', 'addiu t4, zero, 1', f'sw t4, {V(WAIR)}', f'sw zero, {V(LTIM)}',
           f'lw t4, {V(AIRF)}', 'nop', 'addiu t4, t4, 1', f'sw t4, {V(AIRF)}', 'j bhist', 'nop',
@@ -174,6 +223,16 @@ def main_code(tables, P=None):
           f'sw zero, {V(PEND)}', f'sw zero, {V(LTIM)}', f'sw zero, {V(AIRF)}', 'j bg3', 'nop',
           'bg2:', 'addiu t3, t3, -1', f'sw t3, {V(LTIM)}', 'bnez t3, bg3', 'nop',
           f'lw t4, {V(METER)}', f'lw t5, {V(PEND)}', f'lw t6, {V(AIRF)}', 'addu t4, t4, t5',
+          # v105: the jump card (see HISTW)
+          'lw v0, 0x738(s0)', f'lui t7, {H(HISTW)}', 'bnez v0, btk9', f'lw t8, {L(HISTW)}(t7)',
+          f'lh a0, {C + 28}(s0)', f'lbu a2, {C + 4}(s0)', f'lbu a3, {C + 5}(s0)', 'bltz a0, btk5', 'addiu a0, a0, 1',
+          'move v0, t8', 'addiu v1, zero, 4',
+          'btk1:', 'andi at, v0, 0xff', 'bne at, a0, btk2', 'srl v0, v0, 8', 'srl a2, a2, 1', 'srl a3, a3, 1',
+          'btk2:', 'addiu v1, v1, -1', 'bnez v1, btk1', 'nop',
+          'sll t8, t8, 8', 'or t8, t8, a0', f'sw t8, {L(HISTW)}(t7)',
+          'btk5:', 'addu t4, t4, a2', 'addu t4, t4, a3', f'lh a0, {C + 10}(s0)', f'lh a1, {C + 12}(s0)', 'nop',
+          'addu a0, a0, a1', 'sra a0, a0, 2', 'addu t4, t4, a0',
+          'btk9:',
           'slti at, t6, 15', 'bnez at, bg2b', 'nop', f'addiu t4, t4, {BONUS}',
           'bg2b:', f'slti at, t4, {MAX + 1}', 'bnez at, bg2c', 'nop', f'addiu t4, zero, {MAX}',
           'bg2c:', f'sw t4, {V(METER)}', f'sw zero, {V(PEND)}', f'sw zero, {V(AIRF)}', 'beqz t5, bg3', 'nop',
@@ -181,7 +240,9 @@ def main_code(tables, P=None):
           # boost
           'bg3:', 'andi t5, t2, 2', 'beqz t5, bhist', 'nop', 'bnez t1, bhist', 'nop',
           f'lw t4, {V(METER)}', 'nop', 'blez t4, bhist', 'nop', f'addiu t4, t4, -{COST}', 'bgez t4, bb1', 'nop', 'move t4, zero',
-          'bb1:', f'sw t4, {V(METER)}', f'addiu t5, zero, {TRAILF + 1}', f'sw t5, {V(BFR)}',
+          'bb1:', f'sw t4, {V(METER)}', f'lw t5, {V(BFR)}', 'nop', 'bnez t5, bb2', f'addiu a0, zero, {SND_BOOST}',
+          f'lbu a1, {HUMAN}(s0)', f'jal {CMDQ_ADD:#x}', 'nop',      # v105: a boost that starts (none in the last TRAILF frames)
+          'bb2:', f'addiu t5, zero, {TRAILF + 1}', f'sw t5, {V(BFR)}',
           # speed of this frame ~ max(|d|) + (the two others) / 4; below CAP, the velocity (racer + VEL) grows by 1/8 (v70)
           'sra t5, s5, 31', 'xor t6, s5, t5', 'subu t6, t6, t5', 'sra t5, s6, 31', 'xor t7, s6, t5', 'subu t7, t7, t5',
           'sra t5, s7, 31', 'xor t8, s7, t5', 'subu t8, t8, t5', 'addu t9, t6, t7', 'addu t9, t9, t8', 'move t5, t6',
@@ -201,6 +262,7 @@ def main_code(tables, P=None):
         S += [f'lw t2, {V(o)}', 'nop', f'blez t2, bd{o}', 'nop', 'addiu t2, t2, -1', f'sw t2, {V(o)}', f'bd{o}:']
     S += ['j bdraw', 'nop',
           'breset:', *[f'sw zero, {V(o)}' for o in (METER, PEND, WAIR, LTIM, BFR, HN, FLASH, AIRF)],
+          f'lui at, {H(HISTW)}', f'sw zero, {L(HISTW)}(at)',
           'bdraw:', f'lui t0, {H(PRIMS)}', f'lw s2, {L(PRIMS)}(t0)', 'lw t0, 0x14(sp)', 'nop', 'lw s3, 4(t0)',
           f'lw t0, {V(BFR)}', 'nop', 'blez t0, bbar', 'nop', 'jal btrail', 'nop',
           'bbar:', 'jal bbarf', 'nop', f'lui t0, {H(PRIMS)}', f'sw s2, {L(PRIMS)}(t0)',
@@ -309,7 +371,7 @@ def main_code(tables, P=None):
           'beqz t3, bco1', 'nop', 'addiu v0, t3, 9', 'bco1:',
           'sll t1, v0, 1', 'addu t1, t1, v0', 'sll t1, t1, 1', 'addu t1, t1, t2', *la('t2', JTAB), 'addu t1, t1, t2',
           'lbu t1, 0(t1)', *la('t2', JPAL), 'sll t1, t1, 2', 'addu t1, t1, t2', 'lw v0, 0(t1)', 'jr ra', 'nop']
-    return S
+    return fill_slots(S)
 
 
 def image(P=None):
@@ -327,6 +389,8 @@ def image(P=None):
     if P is not None and P['jtab'] is None:
         words += JPAL_WORDS + list(struct.unpack('<%dI' % (len(tb) // 4), tb))
     assert BASE + 4 * len(words) <= BASE_END and VARS + VARS_LEN <= 0x801F3FF0
+    import snowtod
+    assert snowtod.HELPER + 4 * len(snowtod.helper_code(bytes(8), bytes(8))) <= BASE   # v105: the image starts at its end
     return words, l
 
 
@@ -340,7 +404,7 @@ def sbc1_code(img, CAVES=CAVES, SBC1_TAIL=SBC1_TAIL, snap=True, clear2=False):
         if snap: out += [f'lui t1, {H(SNAPR)}', f'lw t5, {L(SNAPR)}(t1)', 'lui t2, 0x8005', f'sw zero, {L(SNAPR)}(t1)', 'addiu t6, zero, 2',
                 'beq t5, t6, bit1', 'lw t3, 0x7458(t2)', 'lw t4, 0x745c(t2)',     # SNAPR 2: a retry, not a new cup
                 'nop', 'or t3, t3, t4', 'bnez t3, bit1', 'nop', f'sw zero, {L(TRIES)}(t1)', 'bit1:'] if snap else []
-        out += [*la('t1', VARS2 if clear2 else VARS), *la('t2', VARS + VARS_LEN), 'biz:', 'sw zero, 0(t1)', 'addiu t1, t1, 4', 'bne t1, t2, biz', 'nop',
+        out += [*la('t1', VARS2 if clear2 else VARS), *la('t2', VARS + VARS_LEN), 'biz:', 'addiu t1, t1, 4', 'bne t1, t2, biz', 'sw zero, -4(t1)',
                 f'jal {FLUSH}', 'nop', 'lw ra, 0x10(sp)', 'lw a0, 0x14(sp)', 'lw a1, 0x18(sp)', 'lw a2, 0x1c(sp)',
                 f'j {SBC1_TAIL}', 'addiu sp, sp, 0x20']
         return out
