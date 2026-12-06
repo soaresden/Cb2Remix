@@ -797,6 +797,46 @@ static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
 #undef CY
 }
 
+/* Plaque ROUND n des résultats de la Compétition (affichage seul, demande du propriétaire) : le jeu la pose au milieu
+ * de l'écran, à côté de « 2nd STAGE RESULT » ; elle est poussée à droite, son bord droit sur celui du tableau qui suit
+ * (fin de la colonne POINT ou TIMELAG). Plaque = l'aplat sans texture qui contient le mot ROUND (page 384,256, case
+ * 192,36, palette 784,465) ; tout ce qui tient dans son cadre (bords d'un point, mot, chiffre) bouge avec elle. Tableau =
+ * le bord droit du plus large des aplats de plus de 100 points posés au-dessous. */
+static void hd_boite(const Prim *q, int *x0, int *y0, int *x1, int *y1) {
+    if (q->kind == 1) { *x0 = q->v[0].x; *y0 = q->v[0].y; *x1 = *x0 + q->w; *y1 = *y0 + q->h; }
+    else { *x0 = q->minx; *y0 = q->miny; *x1 = q->maxx; *y1 = q->maxy; }
+}
+static void hd_round(Prim *list, int n) {
+    for (int i = 0; i < n; i++) {
+        const Prim *p = &list[i];
+        if (p->kind != 1 || !p->textured || p->w != 48 || p->h != 16 || p->st.pg_x != 384 || p->st.pg_y != 256 || p->st.pg_depth != 0 ||
+            p->st.clut_x != 784 || p->st.clut_y != 465 || p->v[0].u != 192 || p->v[0].v != 36) continue;
+        int rx0, ry0, rx1, ry1; hd_boite(p, &rx0, &ry0, &rx1, &ry1);
+        int fx0 = 0, fy0 = 0, fx1 = 0, fy1 = 0, fw = 1 << 30;
+        for (int j = 0; j < n; j++) {              /* l'aplat de la plaque : le plus petit qui contient le mot */
+            const Prim *q = &list[j]; if (q->kind != 0 || q->textured) continue;
+            int a, b, c, d; hd_boite(q, &a, &b, &c, &d);
+            if (a <= rx0 && b <= ry0 && c >= rx1 && d >= ry1 && c - a < fw) { fx0 = a; fy0 = b; fx1 = c; fy1 = d; fw = c - a; }
+        }
+        if (fw > 160) continue;
+        int tab = -1, droite = fx1;
+        for (int j = 0; j < n; j++) {
+            const Prim *q = &list[j]; if (q->kind > 1 || q->textured) continue;
+            int a, b, c, d; hd_boite(q, &a, &b, &c, &d);
+            if (c - a > 100 && b >= fy1 && b < fy1 + 200 && c > tab) tab = c;
+            if (a >= fx0 - 2 && b >= fy0 - 2 && c <= fx1 + 2 && d <= fy1 + 2 && c > droite) droite = c;
+        }
+        int dx = tab - droite;
+        if (tab < 0 || dx <= 0 || dx > 200) continue;
+        for (int j = 0; j < n; j++) {
+            Prim *q = &list[j]; if (q->kind > 1) continue;
+            int a, b, c, d; hd_boite(q, &a, &b, &c, &d);
+            if (a >= fx0 - 2 && b >= fy0 - 2 && c <= fx1 + 2 && d <= fy1 + 2) gl_bouge(q, dx);
+        }
+        return;
+    }
+}
+
 /* avant chaque lot : tuiles de chaque primitive texturée (calculées ou refaites si besoin) */
 static void hd_prepass(Prim *list, int n) {
     if (!hd_g[0][1]) for (int a = 0; a < HF; a++) {
@@ -888,6 +928,7 @@ static void hd_prepass(Prim *list, int n) {
         for (int tv = tv0; tv <= tv1; tv++) for (int tu = tu0; tu <= tu1; tu++) hd_ptr[hd_np++] = hd_tile(s, tu, tv);
     }
     if (ngl) hd_chasse(list, n, gl, ngl);
+    hd_round(list, n);
     /* colonnes du HUD (affichage seul) : les cases de la ligne d'une étiquette ancre sont décalées (valeurs SECT1-3 au x de TIME) */
     for (int a = 0; a < nanc; a++) {
         const Hd2dColonne *c = &hd2d_colonnes[anc[a].c];
