@@ -202,6 +202,25 @@
     $('#work').prepend(col);
     return { R, T, B: Bo, acts };
   })();
+  // the rider's stats, as on the game's BOARDER screen: MAIN_SEL.BIN's table (7 riders x 6 s16, copied at run time to
+  // D_8007B328; 84 bytes at a place of each version, checked by their CRC); Jicchi, Nick, Kelly: the Remix's own
+  // (remix/crew.py STAT_BARS, shown by the mod crew)
+  const RST_AT = [128024, 127928], RST_CRC = 0x55d73f59, RST_LAB = ['JUMP', 'TECHNIQUE', 'POWER', 'BALANCE', 'QUICKNESS', 'MAXSPEED'];
+  const RST_CREW = [[3, 4, 4, 6, 6, 8], [2, 4, 6, 4, 8, 6], [6, 8, 6, 6, 4, 4]], RST_BAR = [['#80feff', '#0000fe'], ['#c0fec0', '#00fe00'], ['#ff8080', '#fe0000']];
+  let rstP = null, rstG = -1;
+  const rstTable = () => { if (!S.disc) return Promise.resolve(null);
+    if (rstG !== S.discGen) { rstG = S.discGen; rstP = S.disc.readFile('/MAIN_SEL.BIN').then((m) => { for (const o of RST_AT) { const t6 = m.subarray(o, o + 84);
+      if (t6.length === 84 && S.disc.crc32(t6) === RST_CRC) { const v = new DataView(t6.buffer, t6.byteOffset, 84); return (r, n) => v.getInt16(r * 12 + n * 2, true); } } return null; }).catch(() => null); }
+    return rstP; };
+  const RS = mk('div', 'rstats'); $('#view').append(RS);
+  async function riderStats(r) {
+    RS.innerHTML = ''; RS.hidden = true; if (!r) return;
+    const k = RIDERS.indexOf(r), f = r.crew != null ? (rr, n) => RST_CREW[r.crew][n] : await rstTable(); if (C.r !== r || !f) return;
+    RST_LAB.forEach((lab, n) => { const v = Math.max(0, Math.min(10, f(k, n))), row = mk('div', 'bsr'), bar = mk('div', 'bsb');
+      bar.style.setProperty('--a', RST_BAR[n % 3][0]); bar.style.setProperty('--b', RST_BAR[n % 3][1]);
+      for (let i = 0; i < 10; i++) bar.append(mk('i', i < v ? 'f' : null)); row.append(mk('span', null, lab), bar); RS.append(row); });
+    RS.hidden = false;
+  }
   const sameTop = (a, b) => !!(a && b && (a.j ? a.j === b.j : a.s === b.s));
   const topDot = (r, tp) => (tp.j ? r.slots.some((x) => isCombo(x) && x.lab[1] === tp.j && painted(x)) : painted(tp.s));
   const narrow = matchMedia('(max-width:900px)');
@@ -224,7 +243,7 @@
     x.drawImage(im, cx - sz / 2, part === 'all' ? tp + H / 2 - sz / 2 : y0 + (H * (f1 - f0) - sz) / 2, sz, sz, 0, 0, 60, 60); ok(c); };
     im.onerror = () => ok(null); im.src = u; });
   function fillPick() {
-    const r = C.r; if (!r) return;
+    const r = C.r; if (!r) return; riderStats(r);
     PK.R.h.textContent = t('crRider') + ' · ' + r.name; PK.R.icons.innerHTML = '';
     RIDERS.forEach((x) => { const b = mk('button', 'ricon' + (x === r ? ' on' : '')); b.type = 'button'; b.title = x.name; b.setAttribute('aria-label', x.name); b.setAttribute('aria-pressed', x === r);
       b.style.setProperty('--rc', RCOL[x.id] || '#8fd3ff'); b.append(mk('span', 'rlet', x.name[0]));
