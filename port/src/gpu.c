@@ -1411,7 +1411,7 @@ static int rr_apply(Prim *q) {
         FxPoly f = { q->textured, q->raw, q->semi, q->gouraud, s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y, s->twmx | s->twmy };
         f.has3d = 1;
         for (int i = 0; i < 3; i++) { const Vtx *v = &q->v[i]; f.u[i] = v->u; f.v[i] = v->v; f.r[i] = v->r; f.g[i] = v->g; f.b[i] = v->b; if (!(v->z > 0 && v->fe.ok)) f.has3d = 0; }
-        q->mat = fx_classify(&f);
+        q->mat = fx_classify(&f) && !ciel_reconnait(s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y);
         q->neige = q->mat ? fx_snow_moy : 0;
         if (q->mat) fx_fix(&q->v[0].fe, &q->v[1].fe, &q->v[2].fe, rr_tag);
     }
@@ -1486,8 +1486,8 @@ static void submit(Prim *p) {
     }
     if (!gpu_hvram) return;
     if (gpu_sans_hud) {                       /* aperçu des parcours : l'interface (2D posée après la 3D) n'est pas agrandie */
-        static u32 fl = ~0u; static int vu3d;
-        if (fl != gpu_flips) { fl = gpu_flips; vu3d = 0; }
+        static u32 fl = ~0u; static int vu3d, zone = -1;   /* image suivante : changement d'image affichée ou de zone de dessin */
+        if (fl != gpu_flips || zone != da_y1) { fl = gpu_flips; zone = da_y1; vu3d = 0; }
         if (p->kind == 0 && (p->v[0].z > 0 || p->v[1].z > 0 || p->v[2].z > 0)) vu3d = 1;
         else if (vu3d && p->kind != 2) return;
     }
@@ -1559,7 +1559,8 @@ static void tri(Vtx v0, Vtx v1, Vtx v2, int gouraud, int textured, int raw, int 
         FxPoly f = { textured, raw, semi, gouraud, pg_x, pg_y, pg_depth, clut_x, clut_y, (int)(tw_mask_x | tw_mask_y) };
         f.has3d = 1;
         for (int i = 0; i < 3; i++) { const Vtx *q = &p.v[i]; f.u[i] = q->u; f.v[i] = q->v; f.r[i] = q->r; f.g[i] = q->g; f.b[i] = q->b; if (!(q->z > 0 && q->fe.ok)) f.has3d = 0; }
-        int sn = fx_classify(&f);
+        int sn = fx_classify(&f) && !ciel_reconnait(pg_x, pg_y, pg_depth, clut_x, clut_y);   /* dôme du ciel : jamais de la neige (texels pâles :
+                                                * ramenés à leur teinte moyenne, ses quadrilatères faisaient des pavés) */
         p.neige = sn ? fx_snow_moy : 0;
         p.mat = fx_snow ? sn : 0;
         if (p.mat) fx_fix(&p.v[0].fe, &p.v[1].fe, &p.v[2].fe, gpu_flips);
