@@ -116,7 +116,7 @@ static const signed char ONGLET[4][12] = {
 
 int menu_ntabs(void) { return T_N; }
 int menu_tab_manettes(void) { return T_MANETTES; }   /* manettes branchées, touches (manettes.c) */
-int menu_tab_perso(void) { return T_PERSO; }         /* tenues et planches perso (custom.c) */
+int menu_tab_perso(void) { return T_PERSO; }         /* tenues perso (custom.c) ; plus de lignes des planches perso */
 int menu_tab_jeu(void) { return T_JEU; }
 int menu_tab_apercu(void) { return menu_tab == T_ECRAN || menu_tab == T_GRAPH; }   /* aperçu « sans / avec » (apercu.c) */
 const char *menu_tab_name(int t) {
@@ -128,7 +128,8 @@ static int tab_ok(int t) { return t >= NREMIX || remix; }
 
 static const char *ASPECT[3] = { "auto (16:9 si l'option du Remix)", "4:3", "16:9" };
 static const char *RES[4] = { "x1 (d'origine)", "x2", "x3", "x4" };
-static const char *APERCU[3] = { "image du parcours", "survol animé", "photo d'origine" };
+/* aperçu des parcours : cfg.apercu 0 = image du parcours, 2 = photo d'origine (1, l'ancien « survol animé », abandonné
+ * le 6 décembre 2026 à la demande du propriétaire, est relu comme 0 ; 2 garde son sens dans les anciens .ini) */
 static const char *SCALE[4] = { "640 x 480", "960 x 720", "1280 x 960", "1600 x 1200" };
 
 /* la ligne existe-t-elle ici (disque, Remix) ? */
@@ -177,7 +178,7 @@ static void opt_line(int o, MenuLine *l) {
     case O_SOUSTITRES: a = "Sous-titres du commentateur"; v = cfg.soustitres ? "oui (en anglais)" : "non"; break;
     case O_SKIP: a = "Passer l'intro (au prochain lancement)"; v = cfg.skip_intro ? "oui" : "non"; break;
     case O_JAUGE: a = "Jauge de charge des figures"; v = cfg.jauge ? "oui" : "non"; break;
-    case O_APERCU: a = "Aperçu des parcours (écrans COURSE, ROUND)"; v = APERCU[cfg.apercu]; break;
+    case O_APERCU: a = "Aperçu des parcours (écrans COURSE, ROUND)"; v = cfg.apercu == 2 ? "photo d'origine" : "image du parcours"; break;
     case O_REMIXMENU: a = "Entrée REMIX du menu du jeu"; v = cfg.remix_menu ? "visible" : "cachée (ce menu la remplace)"; break;
     case O_SAVE: a = "Sauvegarde rapide (Entrée : maintenant)"; v = "F5"; break;
     case O_LOAD: a = "La recharger (Entrée : maintenant)"; v = "Maj+F5, F9"; break;
@@ -197,7 +198,7 @@ int menu_lines(MenuLine *out) {
             snprintf(out[n].value, sizeof out[n].value, "%s", remix_bit_on(b) ? "ON" : "OFF");
             n++;
         }
-    } else if (menu_tab == T_PERSO) n = custom_menu_lines(out);          /* tenues et planches perso (custom.c) */
+    } else if (menu_tab == T_PERSO) n = custom_menu_lines(out);          /* tenues perso (custom.c) */
     else if (menu_tab == T_MANETTES) n = manettes_menu_lines(out);       /* manettes branchées, touches (manettes.c) */
     else { int o[16], no = tab_opts(o); for (int i = 0; i < no; i++) opt_line(o[i], &out[n++]); }
     return n;
@@ -225,7 +226,7 @@ static int opt_change(int o, int d, int k) {
     case O_TISSUS: cfg.tissus ^= 1; break;
     case O_SOUSTITRES: cfg.soustitres ^= 1; break;
     case O_FPS: cfg.fps ^= 1; break;
-    case O_APERCU: cfg.apercu = (cfg.apercu + 3 + d) % 3; break;
+    case O_APERCU: cfg.apercu = cfg.apercu == 2 ? 0 : 2; break;
     case O_VOLUME: cfg.volume += d; if (cfg.volume < 0) cfg.volume = 0; if (cfg.volume > 10) cfg.volume = 10; return 0;
     case O_MUSIC: cfg.music ^= 1; version_music_apply(); return 0;
     case O_SKIP: cfg.skip_intro ^= 1; return 0;
@@ -301,7 +302,7 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "tissus_hd")) cfg.tissus = !!v;
         else if (!strcmp(k, "sous_titres_commentateur")) cfg.soustitres = !!v;
         else if (!strcmp(k, "compteur_fps")) cfg.fps = !!v;
-        else if (!strcmp(k, "apercu_parcours")) cfg.apercu = v >= 0 && v < 3 ? v : 0;
+        else if (!strcmp(k, "apercu_parcours")) cfg.apercu = v == 2 ? 2 : 0;   /* 1 (survol animé, abandonné) : image */
         else if (!strcmp(k, "journal")) journal_off = !v;
     }
     fclose(f);
@@ -320,7 +321,7 @@ void settings_save(void) {
     fprintf(f, "tissus_hd=%d\n", cfg.tissus);
     fprintf(f, "sous_titres_commentateur=%d\n", cfg.soustitres);
     fprintf(f, "compteur_fps=%d\njournal=%d\n", cfg.fps, !journal_off);
-    fprintf(f, "apercu_parcours=%d%c", cfg.apercu, 10);   /* 0 image du parcours, 1 survol animé, 2 photo d'origine */
+    fprintf(f, "apercu_parcours=%d%c", cfg.apercu, 10);   /* 0 image du parcours, 2 photo d'origine */
     regions_ini_save(f);
     custom_ini_save(f);
     manettes_ini_save(f);

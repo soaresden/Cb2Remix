@@ -696,7 +696,7 @@ static void draw_menu(HDC dc, int cw, int ch) {
     MenuLine L[MENU_NL]; int n = menu_lines(L);
     int fh = lh * 3 / 5;                                /* police du pied */
     /* onglets ÉCRAN et GRAPHISMES : aperçu « sans / avec » de la ligne choisie (apercu.c), dans la place laissée à droite des lignes */
-    int perso = menu_tab == menu_tab_perso();      /* onglet PERSO : aperçu de la planche ou de la tenue (custom.c) */
+    int perso = menu_tab == menu_tab_perso();      /* onglet PERSO : aperçu de la tenue (custom.c) */
     int vx = px + pw - lh, apercu = menu_tab_apercu() || perso, ax0 = 0, ax1 = 0;
     if (apercu) {
         int maxw = 0; for (int i = 0; i < n; i++) { int w = txt_w(dc, L[i].label) + txt_w(dc, L[i].value); if (w > maxw) maxw = w; }
@@ -739,7 +739,7 @@ static void draw_menu(HDC dc, int cw, int ch) {
     }
     SelectObject(dc, font_small); SetTextColor(dc, RGB(130, 140, 170));
     const char *h1 = menu_tab < 6 ? "Effet à la scène suivante (16:9 et chocs : tout de suite). Sauvé avec la carte mémoire."
-                   : perso ? "Tenues : effet à la scène suivante. Planche : carte vue par le jeu (le fichier .mcd n'est pas modifié)."
+                   : perso ? "Tenues : effet à la scène suivante (fichiers de customcostumes)."
                    : menu_tab == menu_tab_manettes() ? (manettes_capture() ? "Appuyez, sur la manette, sur la touche voulue pour le bouton indiqué    Échap : arrêter"
                                                     : "Entrée (Croix, A) sur un bouton : le changer seul    Touches gardées par type de manette (cb2native.ini)")
                    : menu_tab == menu_tab_jeu() ? "F5 (R3 + LB) : sauvegarde rapide    Maj+F5, F9 (R3 + RB) : la recharger    (carte mémoire non comprise)"
@@ -908,8 +908,8 @@ static void win_poll(void) {                  /* messages, manette, réglages du
     { extern int gpu_arbres; SET(gpu_arbres, cfg.arbres && !classic); }
     SET(fx_speed, cfg.speed && !classic); SET(vit_gte_on, fx_speed && gpu_scale > 1);
     SET(costumes_on, cfg.tissus && !classic);   /* tissus HD des costumes (costumes.c) */
-    {   /* aperçu des parcours : image, survol, photo d'origine ; les images de la vue sont lues par le fil de rendu */
-        int m = classic || cfg.apercu == 2 ? 0 : cfg.apercu + 1;
+    {   /* aperçu des parcours : image du parcours ou photo d'origine ; les images de la vue sont lues par le fil de rendu */
+        int m = classic || cfg.apercu == 2 ? 0 : 1;
         if (m != apc_mode) { pipe_join(); apercu_parcours_mode(m); }
     }
 #undef SET
@@ -1042,7 +1042,7 @@ static void quit_now(void) {
     ExitProcess(0);
 }
 static void win_vblank(void) {
-    remix_hide_tick(); remix_wide_tick();
+    remix_hide_tick(); remix_wide_tick(); custom_tick();
     apercu_parcours_tick(race_now());
     LARGE_INTEGER now;
     if (perf_on) { double t = now_ms(); if (!pf_t0) pf_t0 = t; if (pf_out) pf[0] += t - pf_out; pf_n++; if (pf_n >= 250) perf_report(); }
@@ -1262,7 +1262,7 @@ static void hl_pad(int f) {                                   /* boutons de l'im
 static jmp_buf hl_jb; static int hl_jb_on;
 static int cmp_dbl(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 static void hl_vblank(void) {
-    remix_hide_tick(); remix_wide_tick();
+    remix_hide_tick(); remix_wide_tick(); custom_tick();
     int f = hl_f;
     if (f > headless) return;
     for (int i = 0; i < nishots; i++) if (ishots[i].t == 3 && ishots[i].f + 1 == f) { pipe_join(); save_png(ishots[i].path); }   /* --pshot */
@@ -1292,6 +1292,7 @@ static void hl_vblank(void) {
             if (f == apc_f0 && getenv("APC_PNG")) save_png(getenv("APC_PNG"));   /* essais : la vue entière */
         }
         if (apc_f1 > 0 && f == apc_f1) fab_ok = apercu_parcours_ferme();
+        if (apc_auto) apercu_parcours_tick(race_now());     /* --apercu-auto : fabrication en fond comme en fenêtre */
     }
     etat_pending_tick(st_save_f >= 0 && !st_saved && f >= st_save_f);
     etat_now = st_save_f >= 0 && !st_saved && f >= st_save_f;   /* --savestate : prise au prochain tour de run_frame */
