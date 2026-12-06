@@ -17,5 +17,8 @@ void vit_gte_vertex(double x, double y, double z, int sx, int sy);   /* un somme
 /* image affichée (couleurs 0xRRGGBB, W x H, tirée de buf à l'échelle S depuis le pixel agrandi (X, Y)) : effet peint
  * par-dessus */
 void vit_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H);   /* comme fx_post */
+/* gpu.c : la poudre du jeu est posée à l'écran (boîte en pixels d'origine, teinte vue à l'écran) ; elle pilote et teinte
+ * la poudre des particules */
+void vit_spray(int x0, int y0, int x1, int y1, float r, float g, float b);
 extern float vit_alpha;                /* instant affiché entre les deux dernières images du jeu (1 : la dernière) */
 #endif

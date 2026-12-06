@@ -36,7 +36,9 @@
 #     l'écran (0x800627F8 `jal func_80064BC4` de sel_drawBoarderInfo) passe par `rdraw`, qui ne le dessine pas tant
 #     qu'un modèle de crew est en cours de lecture (crew.PENDING) ; portrait, nom et barres sont déjà ceux du rider
 #     choisi ; et rpad ignore X pendant ce temps (pas de validation sur un modèle absent : WEAR montrerait le modèle de
-#     base). Gauche / Droite / Haut / Bas restent libres (crew ne garde que la dernière demande).
+#     base). Gauche / Droite / Haut / Bas restent libres (crew ne garde que la dernière demande). v97 : Rond et Triangle
+#     aussi ignorés pendant ce temps (sortir de l'écran pendant la lecture laissait le hub sans musique : la reprise
+#     de crew n'a lieu que sur cet écran) ; crew.PENDING est non nul dès la demande (attente de crew.WAIT pas de mpoll).
 #   En 2 joueurs, l'écran du joueur 2 recopie déjà les mots de sa manette sur ceux du joueur 1 avant 0x80061628 ;
 #   le rider lu est 0x8007B310 + 2 x joueur (sp + 0x48).
 import struct
@@ -84,7 +86,7 @@ def code():
     S = ['rpad:', 'lhu v1, -11898(v1)', f'sw zero, {STATE}(sp)',
          *crew_here('t1', 'rpz'), f'lui t1, {H(crew.PENDING):#x}',
          f'lw t1, {L(crew.PENDING)}(t1)', 'nop', 'beqz t1, rp0', 'andi t1, v1, 0x5000',
-         'andi v1, v1, 0xffbf',                                  # modèle de crew en lecture : pas de X (validation)
+         'andi v1, v1, 0xff8f',                                  # modèle de crew demandé ou en lecture : ni X (validation) ni Rond / Triangle (sortie, v97)
          'rp0:', 'beqz t1, rpz', 'andi t3, v1, 0x4000',          # ni Haut ni Bas
          'lhu t1, 0x48(sp)', 'lui t2, 0x8008', 'sll t1, t1, 1', 'addu t2, t2, t1', 'lh a0, -19696(t2)',   # rider (0x8007B310)
          'move t8, ra', 'jal rcase', 'nop', 'move ra, t8',

@@ -18,6 +18,7 @@
  *   --verifier-seulement a,b   même chose pour ces fonctions seulement (les autres : version lisible)
  *   --sans-lisible       code d'origine traduit partout (pas de fonctions lisibles)
  *   --hash fichier       empreinte de la RAM et des registres à chaque image (comparaison des modes)
+ *   --journal fichier    journal (comme cb2native.log de la fenêtre, journal.c) dans ce fichier ; en test, seulement avec cette option
  *   --vbench F           test de vitesse : VBlank par seconde (jeu, dessin et image affichée) à partir de l'image F
  *   --ibench F           test de vitesse : 2 images interpolées par VBlank, temps moyen à partir de l'image F
  *   --interp             enregistre les images pour l'interpolation ; --ishot F:alpha:img.png capture l'image
@@ -79,6 +80,7 @@
 #include "vitesse.h"
 #include "custom.h"
 #include "manettes.h"
+#include "journal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -362,8 +364,15 @@ static void apply_window(void) {
     }
 }
 
-static void aq_reset(void);
-static void menu_key(int k) { if (menu_input(k)) { apply_window(); aq_reset(); } }
+static void aq_reset(void), j_opts_maj(void);
+static void menu_key(int k) {                 /* changements de réglage notés au journal (ancienne -> nouvelle valeur) */
+    static MenuLine a[MENU_NL], b[MENU_NL]; int t = menu_tab, na = menu_lines(a);
+    static const char *const MKN[] = { "haut", "bas", "gauche", "droite", "choisir", "fermer", "onglet précédent", "onglet suivant" };
+    journal_evenement("menu F1 : %s (onglet %s, ligne %d : %s)", k >= 0 && k < 8 ? MKN[k] : "?", menu_tab_name(t), menu_cursor, menu_cursor < na ? a[menu_cursor].label : "-");
+    if (menu_input(k)) { apply_window(); aq_reset(); }
+    j_opts_maj();
+    if (menu_tab == t) { int nb = menu_lines(b); for (int i = 0; i < na && i < nb; i++) if (strcmp(a[i].value, b[i].value)) journal("menu F1 : %s : %s -> %s", a[i].label, a[i].value, b[i].value); }
+}
 
 static void classic_toggle(void);
 static int etat_req;                          /* sauvegarde rapide demandée : 1 sauver, 2 recharger (faite par etat_do) */
@@ -371,14 +380,19 @@ static char etat_path[700];                   /* cb2native_rapide.etat à côté
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CLOSE: running = 0; return 0;
+    case WM_SIZE: journal_evenement("fenêtre : taille %dx%d%s", (int)LOWORD(l), (int)HIWORD(l), w == SIZE_MINIMIZED ? " (réduite)" : ""); break;
+    case WM_ACTIVATE: journal_evenement("fenêtre : %s", LOWORD(w) == WA_INACTIVE ? "quittée (autre programme)" : "reprise"); break;
     case WM_SYSKEYDOWN:
+        { char kn[48] = "?"; GetKeyNameTextA((LONG)l, kn, sizeof kn); journal_evenement("touche Alt+%s", kn); }
         if (w == VK_RETURN) { cfg.fullscreen ^= 1; apply_window(); settings_save(); return 0; }   /* Alt+Entrée */
         break;
     case WM_KEYDOWN: case WM_KEYUP: {
         int down = m == WM_KEYDOWN, vk = (int)w;
+        if (down && !(l & (1 << 30))) { char kn[48] = "?"; GetKeyNameTextA((LONG)l, kn, sizeof kn); journal_evenement("touche %s%s", kn, menu_open ? " (menu F1 ouvert)" : ""); }
         if (vk == VK_SHIFT) vk = MapVirtualKey((l >> 16) & 0xff, MAPVK_VSC_TO_VK_EX);
         if (vk == VK_TAB) { turbo = down; return 0; }
         if (vk == VK_F2 && down) { classic_toggle(); return 0; }
+        if (vk == VK_F3 && down) { cfg.fps ^= 1; settings_save(); journal("F3 : compteur d'images %s", cfg.fps ? "affiché" : "caché"); return 0; }
         if ((vk == VK_F5 || vk == VK_F9) && down) {          /* sauvegarde rapide : F5 ; la recharger : Maj+F5 ou F9 */
             if (!(l & (1 << 30))) etat_req = vk == VK_F9 || GetKeyState(VK_SHIFT) < 0 ? 2 : 1;
             return 0;
@@ -469,6 +483,7 @@ static void draw_notice(HDC dc, int cw, int ch) {
     SetTextColor(dc, RGB(240, 200, 40)); txt(dc, x, y, t);
 }
 static void manette_note(const char *t) {     /* bandeau 4 s ; ajouté au bandeau en cours s'il y en a un */
+    journal("manette : %s", t);
     if (notice_t && GetTickCount() - notice_t < notice_ms && notice_ms > 2000) {
         size_t l = strlen(notice_txt); snprintf(notice_txt + l, sizeof notice_txt - l, "    %s", t); return;
     }
@@ -547,6 +562,7 @@ static void draw_jauge(HDC dc, int dx, int dy, int dw, int dh) {
     fill_rgb(dc, cx - h, cy - h, cx + h + 1, cy + h + 1, jg_live ? on : edge);
 }
 
+static int main_tid;                          /* fil principal (GetCurrentThreadId) : seul à calculer l'aperçu du menu */
 static void draw_menu(HDC dc, int cw, int ch) {
     int pw = cw * 86 / 100, ph = ch * 82 / 100, px = (cw - pw) / 2, py = (ch - ph) / 2;
     HBRUSH bg = CreateSolidBrush(RGB(16, 18, 30)); RECT pr = { px, py, px + pw, py + ph }; FillRect(dc, &pr, bg); DeleteObject(bg);
@@ -580,8 +596,21 @@ static void draw_menu(HDC dc, int cw, int ch) {
     y = py + lh * 3 + lh / 3;
     int ytop = y;
     int ybas = py + ph - lh / 3 - fh * 2 - fh / 2 - lh / 3 - (menu_auto_status[0] ? fh * 2 : 0);   /* haut du pied du menu */
-    int ls = n > 0 && (ybas - ytop) / n < lh ? (ybas - ytop) / n : lh;    /* interligne : les lignes tiennent toujours au-dessus du pied */
-    for (int i = 0; i < n; i++, y += ls) {
+    /* interligne : lh si tout tient au-dessus du pied ; sinon resserré, mais jamais moins que la hauteur du texte (les
+     * lignes se recouvraient en plein écran 1920 x 1080 avec la ligne de la qualité automatique : 19 lignes dans
+     * 560 pixels) ; au-delà, la liste défile autour de la ligne choisie, flèches en marge */
+    TEXTMETRICW tm; GetTextMetricsW(dc, &tm);
+    int ls_min = tm.tmHeight + tm.tmHeight / 8 + 4, haut = ybas - ytop;
+    int ls = n > 0 && haut / n < lh ? haut / n : lh; if (ls < ls_min) ls = ls_min;
+    int rows = ls > 0 ? haut / ls : n; if (rows < 1) rows = 1; if (rows > n) rows = n;
+    int first = 0;
+    if (rows < n) { first = menu_cursor - rows / 2; if (first > n - rows) first = n - rows; if (first < 0) first = 0; }
+    if (first > 0 || first + rows < n) {          /* lignes cachées au-dessus / en dessous */
+        SetTextColor(dc, RGB(240, 200, 40)); int ax = px + lh / 4;
+        if (first > 0) txt(dc, ax, y, "▲");
+        if (first + rows < n) txt(dc, ax, y + (rows - 1) * ls, "▼");
+    }
+    for (int i = first; i < first + rows; i++, y += ls) {
         int sel = i == menu_cursor;
         if (sel) { RECT r = { px + lh / 2, y - 2, vx + lh / 2, y + ls - 4 }; HBRUSH b = CreateSolidBrush(RGB(50, 56, 90)); FillRect(dc, &r, b); DeleteObject(b); }
         SetTextColor(dc, sel ? RGB(255, 255, 255) : RGB(200, 205, 220));
@@ -592,7 +621,10 @@ static void draw_menu(HDC dc, int cw, int ch) {
     }
     if (apercu && perso) custom_dessine(dc, ax0, ytop, ax1, ybas, menu_cursor);
     else if (apercu) {
-        apercu_maj(menu_cursor, want_wide(), race_now());
+        /* calcul de l'aperçu (deux rendus sur tous les cœurs) : sur le fil principal seulement (present). Fait ici par
+         * le présentateur, il croisait les rendus du fil principal (grab) sur la même équipe de cœurs (gpu.c, run_job)
+         * et les deux fils s'attendaient pour toujours : gel au premier changement de ligne de l'onglet AFFICHAGE. */
+        if ((int)GetCurrentThreadId() == main_tid) apercu_maj(menu_cursor, want_wide(), race_now());
         apercu_dessine(dc, ax0, ytop, ax1, py + ph - lh / 3 - fh * 2 - fh / 2 - lh / 2 - (menu_auto_status[0] ? fh * 2 : 0), font_txt, font_small, cfg.smooth);   /* au-dessus de la ligne de la qualité automatique */
     }
     SelectObject(dc, font_small); SetTextColor(dc, RGB(130, 140, 170));
@@ -611,6 +643,19 @@ static void draw_menu(HDC dc, int cw, int ch) {
     txt(dc, px + lh, py + ph - lh / 3 - fh, h2);
 }
 
+/* compteur d'images (F3, menu AFFICHAGE) : en haut à droite de l'image, au-dessus de tout, en texte de la fenêtre (net à
+ * toutes les tailles) : images affichées par seconde (sur 0,5 s), pire image de la dernière seconde, images du jeu par
+ * seconde (25 ou 50 en PAL : lenteur du jeu ou du rendu). Vert à 59 et plus, jaune, orange sous 55, rouge sous 40. */
+static void draw_fps(HDC dc, int dx, int dy, int dw, int dh) {
+    if (!cfg.fps) return;
+    JournalFps f = journal_fps(); if (!f.ok) return;
+    char t[96]; snprintf(t, sizeof t, "%.0f i/s   pire %.0f ms   jeu %.0f", f.fps, f.pire_ms, f.jeu_fps);
+    SelectObject(dc, font_small); SetBkMode(dc, TRANSPARENT);
+    int fh = dh / 40 < 9 ? 9 : dh / 40, w = txt_w(dc, t), x = dx + dw - w - fh, y = dy + fh / 2;
+    RECT r = { x - fh / 2, y - fh / 4, x + w + fh / 2, y + fh + fh / 2 }; HBRUSH b = CreateSolidBrush(RGB(12, 14, 22)); FillRect(dc, &r, b); DeleteObject(b);
+    SetTextColor(dc, f.fps >= 59 ? RGB(90, 230, 110) : f.fps < 40 ? RGB(255, 70, 60) : f.fps < 55 ? RGB(255, 150, 40) : RGB(230, 220, 90));
+    txt(dc, x, y, t);
+}
 void soustitres_dessine(HDC dc, int dx, int dy, int dw, int dh);   /* soustitres.c */
 static void render(HDC dc, int cw, int ch, const u32 *img, int iw, int ih) {
     if (!bdc || bw != cw || bh != ch) {
@@ -636,7 +681,7 @@ static void render(HDC dc, int cw, int ch, const u32 *img, int iw, int ih) {
     SetStretchBltMode(bdc, cfg.smooth ? HALFTONE : COLORONCOLOR); SetBrushOrgEx(bdc, 0, 0, 0);
     StretchDIBits(bdc, dx, dy, dw, dh, 0, 0, iw, ih, src, &bi, DIB_RGB_COLORS, SRCCOPY);
     if (menu_open) draw_menu(bdc, cw, ch);
-    else { draw_jauge(bdc, dx, dy, dw, dh); draw_notice(bdc, cw, ch); soustitres_dessine(bdc, dx, dy, dw, dh); }
+    else { draw_jauge(bdc, dx, dy, dw, dh); draw_notice(bdc, cw, ch); soustitres_dessine(bdc, dx, dy, dw, dh); draw_fps(bdc, dx, dy, dw, dh); }
 }
 
 /* ------------------------------------------------------------------ présentation sur un fil à part
@@ -662,15 +707,21 @@ static void present_now(const u32 *img, int w, int h) {
     if (w_dwm_flush && FAILED(w_dwm_flush())) Sleep(4);   /* pas plus vite que l'écran */
     if (perf_on) pf[9] += now_ms() - t0;
 }
+static volatile double pr_busy;               /* présentateur : instant où il a commencé l'image en cours (0 : libre) */
 static DWORD WINAPI presenter(LPVOID a) {
     (void)a;
-    for (;;) { WaitForSingleObject(pr_ready, INFINITE); present_now(pr_job.img, pr_job.w, pr_job.h); SetEvent(pr_idle); }
+    for (;;) { WaitForSingleObject(pr_ready, INFINITE); pr_busy = now_ms(); present_now(pr_job.img, pr_job.w, pr_job.h); pr_busy = 0; SetEvent(pr_idle); }
     return 0;
 }
 static void present(void) {
-    if (!pr_on) { present_now(fb, fb_w, fb_h); return; }
+    if (!pr_on) { journal_etape("affichage (fil principal)"); present_now(fb, fb_w, fb_h); return; }
     double t0 = now_ms();
+    journal_etape("attente du présentateur (image précédente)");
     WaitForSingleObject(pr_idle, INFINITE);   /* l'image précédente est montrée (une image d'avance au plus) */
+    if (menu_open && menu_tab == 6) {         /* aperçu « sans / avec » du menu, calculé ici, présentateur à l'arrêt */
+        journal_etape("menu F1 : aperçu sans / avec (apercu.c)");
+        apercu_maj(menu_cursor, want_wide(), race_now());
+    }
     double t1 = now_ms(); aq_wait += t1 - t0; if (perf_on) pf[6] += t1 - t0;
     pr_job.img = fb; pr_job.w = fb_w; pr_job.h = fb_h;
     fb = fb == fb_bufs[0] ? fb_bufs[1] : fb_bufs[0];   /* le fil principal remplit l'autre image */
@@ -678,17 +729,21 @@ static void present(void) {
 }
 /* ------------------------------------------------------------------ qualité automatique (CONFORT, qualite_auto=1)
  * Budget du fil principal : 16,7 ms par image affichée (émulation comprise) en mode fluide, 90 % d'un VBlank (18 ms en
- * PAL) sinon. Au-dessus pendant 2 s : un cran de moins, dans l'ordre images intermédiaires, éclairage, neige, rendu
- * x4 -> x3 (seuls les réglages activés comptent). Nettement en dessous (moitié du budget) pendant 5 s : un cran de
+ * PAL) sinon. Au-dessus pendant 2 s : un cran de moins, dans l'ordre éclairage, rendu x4 -> x3, images
+ * intermédiaires, neige (seuls les réglages activés comptent). Nettement en dessous (moitié du budget) pendant 5 s : un cran de
  * plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min) et revient à 10 s quand un cran rétabli
- * tient 30 s. Chaque changement est noté dans le journal et montré en bas du menu F1. Les réglages du joueur (menu,
+ * tient 30 s ; jamais pendant une course : un cran coupé l'était parce que la course est trop lourde, et le rétablir
+ * au milieu (moins de travail une fois coupé) faisait un va-et-vient visible (neige qui disparaît et revient, cadence
+ * qui passe de 60 à 25 images par seconde et retour). Chaque changement est noté dans le journal et montré en bas du menu F1. Les réglages du joueur (menu,
  * .ini) ne sont pas modifiés. */
 enum { AQ_INTERP = 1, AQ_LIGHT = 2, AQ_SNOW = 4, AQ_RES = 8 };
 static int aq_mask;                           /* crans appliqués */
 static double aq_t0, aq_bad, aq_good, aq_up_t, aq_cool = 10000, aq_cool_until; static int aq_units;
 static const char *aq_name(int b) { return b == AQ_INTERP ? "images intermédiaires coupées" : b == AQ_LIGHT ? "éclairage coupé" : b == AQ_SNOW ? "neige coupée" : "rendu x3"; }
 static int aq_next(int down) {                /* cran suivant à appliquer (down) ou le dernier appliqué, 0 si aucun */
-    static const int order[4] = { AQ_INTERP, AQ_LIGHT, AQ_SNOW, AQ_RES };
+    /* ordre des coupes : éclairage, x4 -> x3 (peu visible, et allège tout le reste), images intermédiaires, neige en
+     * dernier (l'effet le plus visible) */
+    static const int order[4] = { AQ_LIGHT, AQ_RES, AQ_INTERP, AQ_SNOW };
     int avail = (cfg.interp ? AQ_INTERP : 0) | (cfg.light ? AQ_LIGHT : 0) | (cfg.snow ? AQ_SNOW : 0) | (cfg.res == 3 ? AQ_RES : 0);
     if (down) { for (int i = 0; i < 4; i++) if ((avail & order[i]) && !(aq_mask & order[i])) return order[i]; }
     else for (int i = 3; i >= 0; i--) if (aq_mask & order[i]) return order[i];
@@ -702,7 +757,7 @@ static void aq_reset(void) { aq_mask = 0; aq_wait = 0; aq_units = 0; aq_t0 = 0; 
 static void aq_change(int b, int down, double busy, double budget) {
     if (down) aq_mask |= b; else aq_mask &= ~b;
     aq_status();
-    if (wlog) { fprintf(wlog, "image %u : réglage automatique : %s%s (%.1f ms de travail par image, budget %.1f ms)\n", P->frames, aq_name(b), down ? "" : " -> rétabli", busy, budget); fflush(wlog); }
+    j_opts_maj(); journal("réglage automatique : %s%s (%.1f ms de travail par image, budget %.1f ms)", aq_name(b), down ? "" : " -> rétabli", busy, budget);
     if (perf_on) fprintf(stderr, "perf image %u : réglage automatique : %s%s (%.1f ms, budget %.1f)\n", P->frames, aq_name(b), down ? "" : " -> rétabli", busy, budget);
 }
 static void aq_tick(void) {                   /* une fois par image affichée (fluide) ou par VBlank (sinon) */
@@ -723,7 +778,7 @@ static void aq_tick(void) {                   /* une fois par image affichée (f
         }
     } else {
         aq_bad = 0;
-        if (busy < budget * 0.5 && aq_mask) {
+        if (busy < budget * 0.5 && aq_mask && !race_now()) {
             if (!aq_good) aq_good = now;
             if (now - aq_good >= 5000 && now >= aq_cool_until) { aq_change(aq_next(0), 0, busy, budget); aq_up_t = now; aq_good = 0; }
         } else aq_good = 0;
@@ -776,9 +831,14 @@ static u64 w_frame;                           /* VBlank émulés depuis w_t0 */
 static int wt_n, wt_step = 25, wt_f, wt_saved; static char wt_dir[260]; static u16 wt_pad;
 static u16 script_pad(int f);
 static void save_png(const char *path);
+static void wm_tick(void);
 static void win_poll(void) {                  /* messages, manette, réglages du menu */
+    journal_etape("messages de Windows (fenêtre déplacée ou redimensionnée ?)");
     MSG m; while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
+    journal_etape("manettes");
     PadFrame pf; manettes_lit(&pf, menu_open);
+    { static u16 p1; if (pf.p1 != p1) { p1 = pf.p1; journal_evenement("manette : boutons %04x", p1); } }
+    if (pf.menu) journal_evenement("manette : L3+R3 (menu F1 %s)", menu_open ? "fermé" : "ouvert");
     if (pf.menu) { if (menu_open) menu_key(MK_BACK); else menu_open = 1; }   /* L3 + R3 */
     for (int k = 0; k < pf.nkeys; k++) menu_key(pf.keys[k]);
     if (pf.classic && !menu_open) classic_toggle();                         /* R3 seul */
@@ -803,18 +863,35 @@ static void win_poll(void) {                  /* messages, manette, réglages du
     int smooth = interp && !turbo && !intro_ff && !menu_open && w_dwm_flush;
     if (smooth != w_smooth) { QueryPerformanceCounter(&w_t0); w_frame = 0; w_smooth = smooth; }
     if (!smooth) gpu_interp_display = 0;
+    wm_tick();                                    /* test : --fenetre-menu */
+    {   /* ouverture / fermeture du menu F1 (clavier, manette, menu lui-même) : au journal */
+        static int prev; static double t_open;
+        if (menu_open != prev) {
+            prev = menu_open;
+            if (menu_open) { MenuLine L[MENU_NL]; int n = menu_lines(L); t_open = now_ms();
+                             journal("menu F1 : ouvert (onglet %s, ligne %d : %s ; écran %s)", menu_tab_name(menu_tab), menu_cursor, menu_cursor < n ? L[menu_cursor].label : "-", journal_ecran()); }
+            else journal("menu F1 : fermé après %.1f s", (now_ms() - t_open) / 1000);
+        }
+    }
+    journal_etape("boucle de la fenêtre");
 }
 static void wt_dump(void) {
     if (!wt_dir[0] || wt_f % wt_step || wt_saved == wt_f) return;
     char path[400]; snprintf(path, sizeof path, "%s/f_%d.png", wt_dir, wt_f); save_png(path); wt_saved = wt_f;
+    if (cfg.fps) {                                /* fenêtre entière (compteur d'images), présentateur à l'arrêt */
+        if (pr_on) WaitForSingleObject(pr_idle, INFINITE);
+        snprintf(path, sizeof path, "%s/w_%d.png", wt_dir, wt_f); menu_shot(path, -1);
+        if (pr_on) SetEvent(pr_idle);
+    }
     snprintf(path, sizeof path, "%s/info.txt", wt_dir); FILE *f = fopen(path, "a");
     if (f) { int x, y, w, h, is24; u32 sh = 0, dt = 0; gpu_display_rect(&x, &y, &w, &h, &is24); int st = gpu_interp_info(&sh, &dt);
              fprintf(f, "%d emu=%u aff=%d,%d %dx%d 24=%d interp=%d vue=%u dt=%u fluide=%d large=%d\n", wt_f, P->frames, x, y, w, h, is24, st, sh, dt, w_smooth, scene_wide()); fclose(f); }
 }
-/* Journal de la fenêtre (cb2native.log à côté de l'exe, refait à chaque lancement) : cadence toutes les 5 s, saccades
+/* Journal de la fenêtre (cb2native.log à côté de l'exe, journal.c : 3 sessions gardées) : cadence toutes les 5 s, saccades
  * (plus de 100 ms entre deux images du jeu), et blocages vus par une surveillance à part (plus de 2 s sans image :
  * adresse du processeur émulé, fonction lisible en cours). */
 static volatile LONG64 wl_last;               /* instant de la dernière image (compteur de performance) */
+static int wl_menu;                           /* le menu F1 a été ouvert depuis la dernière image (pas une saccade) */
 static double wl_show; static int wl_n, wl_shown; static double wl_worst; static u32 wl_worst_f; static LONG64 wl_t5;
 extern const char *volatile game_cur;
 static double wl_ms(LONG64 a, LONG64 b) { return (double)(b - a) * 1000.0 / w_freq.QuadPart; }
@@ -825,20 +902,20 @@ static void wl_note(void) {                           /* une image du jeu vient 
     double d = wl_ms(last, now.QuadPart);
     wl_n++; if (d > wl_worst) { wl_worst = d; wl_worst_f = P->frames; }
     extern unsigned chd_hunks; static unsigned hk0; static u64 mi0; static double sh0;
-    if (d > 100 && !menu_open)
-        fprintf(wlog, "saccade : image %u, %.0f ms depuis la précédente (fonction lisible : %s, pc %08x ; pendant ce temps : "
-                "%llu blocs interprétés, %u blocs du disque décodés, %.0f ms d'affichage)\n", P->frames, d, game_cur ? game_cur : "aucune",
+    int menu_vu = wl_menu; wl_menu = 0;
+    if (d > 100 && !menu_open && !menu_vu)
+        journal("saccade : %.0f ms depuis l'image du jeu précédente (écran %s, fonction lisible : %s, pc %08x ; pendant ce temps : "
+                "%llu blocs interprétés, %u blocs du disque décodés, %.0f ms d'affichage)", d, journal_ecran(), game_cur ? game_cur : "aucune",
                 P->cpu.pc, (unsigned long long)(rc_misses - mi0), chd_hunks - hk0, wl_show - sh0);
     hk0 = chd_hunks; mi0 = rc_misses; sh0 = wl_show;
     double el = wl_ms(wl_t5, now.QuadPart);
     if (el >= 5000) {
         int x, y, w, h, is24; gpu_display_rect(&x, &y, &w, &h, &is24);
         RECT cr; GetClientRect(wnd, &cr);
-        fprintf(wlog, "image %u : %.1f images du jeu/s (%d voulues), %.1f affichées/s, pire écart %.0f ms (image %u), "
-                "affichage %.1f ms/image, écran %dx%d%s, %s, fenêtre %ldx%ld%s\n", P->frames, wl_n * 1000.0 / el, hw_hz, wl_shown * 1000.0 / el,
+        journal("%.1f images du jeu/s (%d voulues), %.1f affichées/s, pire écart %.0f ms (image %u), "
+                "affichage %.1f ms/image, écran %dx%d%s, %s, fenêtre %ldx%ld%s", wl_n * 1000.0 / el, hw_hz, wl_shown * 1000.0 / el,
                 wl_worst, wl_worst_f, wl_shown ? wl_show / wl_shown : 0.0, w, h, is24 ? " 24 bits" : "", w_smooth ? "fluide" : "normal",
                 cr.right, cr.bottom, win_wide ? " (16:9)" : "");
-        fflush(wlog);
         wl_t5 = now.QuadPart; wl_n = wl_shown = 0; wl_worst = 0; wl_show = 0; sh0 = 0;
     }
 }
@@ -849,29 +926,52 @@ static DWORD WINAPI wl_watch(LPVOID arg) {            /* surveillance : le jeu n
         LARGE_INTEGER now; QueryPerformanceCounter(&now);
         LONG64 last = wl_last; if (!last || menu_open) { said = 0; continue; }
         double d = wl_ms(last, now.QuadPart);
-        if (d < 2000) { if (said) { fprintf(wlog, "reprise après %.1f s\n", said / 1000); fflush(wlog); } said = 0; continue; }
+        if (d < 2000) { if (said) journal("reprise après %.1f s", said / 1000); said = 0; continue; }
         if (d - said >= 5000 || !said) {
-            fprintf(wlog, "BLOQUÉ depuis %.1f s : image %u, pc %08x, ra %08x, fonction lisible : %s\n", d / 1000, P->frames,
+            journal("BLOQUÉ depuis %.1f s : image %u, pc %08x, ra %08x, fonction lisible : %s", d / 1000, P->frames,
                     P->cpu.pc, P->cpu.r[31], game_cur ? game_cur : "aucune");
-            fflush(wlog); said = d;
+            journal_vide(); said = d;
         }
     }
     return 0;
 }
-static void wl_open(const char *dir, const char *disc) {
+static char j_bios[800], j_card[700];
+static void j_opts(void);
+static void j_opts_maj(void) { j_opts(); }           /* BIOS et carte mémoire utilisés (journal) */
+static void j_opts(void) {                     /* réglages actifs, rappelés à chaque lag du journal */
+    char o[400];
+    snprintf(o, sizeof o, "x%d%s%s%s%s%s%s%s%s%s%s", gpu_scale, w_smooth ? ", fluide" : "", fb_wide || win_wide ? ", 16:9" : "",
+             classic ? ", graphismes d'origine (F2)" : "", fx_snow ? ", neige" : "", fx_light ? ", éclairage" : "", fx_speed ? ", vitesse" : "",
+             cfg.hdtex ? ", textures lissées" : "", cfg.arbres ? ", arbres" : "", cfg.tissus ? ", tissus" : "", menu_auto_status[0] ? ", réglage auto" : "");
+    if (menu_auto_status[0]) { size_t l = strlen(o); snprintf(o + l, sizeof o - l, " (%s)", menu_auto_status); }
+    journal_options(o);
+}
+static void wl_open(const char *dir, const char *disc, const char *path) {   /* path : --journal (tests), sinon à côté de l'exe */
     char p[700]; snprintf(p, sizeof p, "%scb2native.log", dir);
-    wlog = fopen(p, "w"); if (!wlog) return;
-    time_t t = time(0); char ts[64]; strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", localtime(&t));
+    journal_ouvre(path ? path : p); wlog = journal_fichier(); if (!wlog) return;
     SYSTEM_INFO si; GetSystemInfo(&si);
-    fprintf(wlog, "cb2native (compilé le %s %s), lancé le %s, %u cœurs\ndisque : %s\nréglages : résolution x%d, fluide %d, "
-            "sous-pixel %d, perspective %d, format %d, plein écran %d, neige %d, éclairage %d\n", __DATE__, __TIME__, ts, (unsigned)si.dwNumberOfProcessors,
-            disc, cfg.res + 1, cfg.interp, cfg.subpix, cfg.persp, cfg.aspect, cfg.fullscreen, cfg.snow, cfg.light);
-    fprintf(wlog, "format du disque : %s\n", cd_disc_kind());
+#ifndef CB2_COMMIT
+#define CB2_COMMIT "?"
+#endif
+    journal("cb2native : commit %s, compilé le %s %s, %u cœurs", CB2_COMMIT, __DATE__, __TIME__, (unsigned)si.dwNumberOfProcessors);
+    {   /* disque : version, Remix et son code de configuration (secteur 16, octets 900..999 : « CB2REMIX <code> ») */
+        u8 s16[2048]; char code[101] = "";
+        if (cd_read_sector_user(16, s16) && !memcmp(s16 + 900, "CB2REMIX ", 9)) { memcpy(code, s16 + 909, 91); code[91] = 0; }
+        journal("disque : %s (version %s%s%s%s), format : %s", disc, version_name(cb2_version), remix_present || code[0] ? ", Remix" : "", code[0] ? " " : "", code, cd_disc_kind());
+    }
+    journal("BIOS : %s ; carte mémoire : %s", j_bios[0] ? j_bios : "?", j_card[0] ? j_card : "aucune");
+    journal("réglages : résolution x%d, taille de fenêtre %d, format %d, plein écran %d, lissage %d, fluide %d, sous-pixel %d, perspective %d, "
+            "textures lissées %d, textes redessinés %d, fonds %d, arbres %d, neige %d, éclairage %d, vitesse %d, tissus %d, sous-titres %d, "
+            "écrans 2D 16:9 %d, qualité auto %d, compteur %d, volume %d, musiques de l'autre version %d", cfg.res + 1, cfg.scale, cfg.aspect,
+            cfg.fullscreen, cfg.smooth, cfg.interp, cfg.subpix, cfg.persp, cfg.hdtex, cfg.hd2d, ciel_cfg, cfg.arbres, cfg.snow, cfg.light,
+            cfg.speed, cfg.tissus, cfg.soustitres, large_on, cfg.autoq, cfg.fps, cfg.volume, cfg.music);
+    { char ini[720]; snprintf(ini, sizeof ini, "%scb2native.ini", dir); journal_fichier_texte("fichier de réglages", ini); }
     custom_journal(wlog);                              /* tenues et planches perso : fichiers lus, erreurs */
-    if (cd_disc_info()[0]) fprintf(wlog, "attention : %s%s\n", cd_disc_info(), cd_music_ready() ? " ; musiques de l'autre version jouées"
+    if (cd_disc_info()[0]) journal("attention : %s%s", cd_disc_info(), cd_music_ready() ? " ; musiques de l'autre version jouées"
                                    : " ; pour avoir de la musique, mettre l'autre version du jeu (.chd ou .bin/.cue) à côté (onglet SON)");
-    fflush(wlog);
-    CreateThread(0, 0, wl_watch, 0, 0, 0);
+    j_opts();
+    journal_vide();
+    if (!path) CreateThread(0, 0, wl_watch, 0, 0, 0);
 }
 
 /* quitter (croix de la fenêtre, Alt+F4) : tout de suite, d'où qu'on soit. La boucle de main() ne reprend pas la main
@@ -879,6 +979,7 @@ static void wl_open(const char *dir, const char *disc) {
  * pouvait durer toujours (écran titre, menus) et la fenêtre ne se fermait pas. */
 static void quit_now(void) {
     settings_save();
+    journal_ferme();
     if (wo) { waveOutReset(wo); waveOutClose(wo); }
     timeEndPeriod(1);
     ExitProcess(0);
@@ -887,20 +988,23 @@ static void win_vblank(void) {
     remix_hide_tick();
     LARGE_INTEGER now;
     if (perf_on) { double t = now_ms(); if (!pf_t0) pf_t0 = t; if (pf_out) pf[0] += t - pf_out; pf_n++; if (pf_n >= 250) perf_report(); }
-    wl_note(); scene_tick(); jauge_tick(); etat_pending_tick(etat_req || menu_action);
+    wl_note(); scene_tick(); jauge_tick(); etat_pending_tick(etat_req || menu_action); journal_vblank();
     audio_feed();
     w_frame++;
     if (wt_n) {
-        wt_f++; wt_pad = script_pad(wt_f); if (wt_f > wt_n) { perf_report(); ExitProcess(0); }
+        wt_f++; wt_pad = script_pad(wt_f); if (wt_f > wt_n) { perf_report(); journal_ferme(); ExitProcess(0); }
         /* test en fenêtre : --savestate F:fichier comme F5 à l'image F, --loadstate fichier comme F9 à l'image 2 */
         if (wt_f == st_save_f) { snprintf(etat_path, sizeof etat_path, "%s", st_save_path); etat_req = 1; }
         if (wt_f == 2 && st_load_path) { snprintf(etat_path, sizeof etat_path, "%s", st_load_path); etat_req = 2; }
     }
     for (;;) {
+        journal_progres();                        /* chien de garde (journal.c) : la boucle avance */
         win_poll();
         if (!running) quit_now();
         if (menu_open) {                          /* menu ouvert : le jeu attend ; l'image réelle (réglages changés) sous le menu */
-            grab(); present();
+            journal_etape("menu F1 : image du jeu (grab)"); wl_menu = 1;
+            grab(); present(); journal_image(0, 1);
+            journal_etape("menu F1 : attente");
             Sleep(20);
             QueryPerformanceCounter(&w_t0); w_frame = 0; aq_t0 = 0;
             continue;
@@ -909,9 +1013,10 @@ static void win_vblank(void) {
             QueryPerformanceCounter(&now);
             double want = (double)(now.QuadPart - w_t0.QuadPart) / w_freq.QuadPart * hw_hz;   /* VBlank voulus depuis t0 */
             if (want - w_frame > 12) { w_t0 = now; w_frame = 0; want = 0; }                 /* trop de retard : on repart */
-            if ((double)w_frame < want) { if (perf_on) pf_out = now_ms(); return; }           /* en retard : émuler encore */
+            if ((double)w_frame < want) { if (perf_on) pf_out = now_ms(); journal_etape("émulation"); return; }   /* en retard : émuler encore */
             grab_at(P->frames - ((double)w_frame - want), -1);
             wt_dump(); present();                 /* le présentateur montre l'image au prochain rafraîchissement */
+            journal_image(now_ms(), 0);
             { LARGE_INTEGER t2; QueryPerformanceCounter(&t2); wl_show += wl_ms(now.QuadPart, t2.QuadPart); wl_shown++; }
             if (perf_on) pf_shown++;
             gpu_interp_display = 1;
@@ -919,8 +1024,8 @@ static void win_vblank(void) {
             continue;
         }
         { LARGE_INTEGER t1, t2; QueryPerformanceCounter(&t1); double tg = perf_on ? now_ms() : 0; grab(); if (perf_on) { pf[7] += now_ms() - tg; pf_shown++; } wt_dump(); present(); QueryPerformanceCounter(&t2);
-          wl_show += wl_ms(t1.QuadPart, t2.QuadPart); wl_shown++; }
-        if (turbo || intro_ff) { QueryPerformanceCounter(&w_t0); w_frame = 0; aq_t0 = 0; if (perf_on) pf_out = now_ms(); return; }
+          wl_show += wl_ms(t1.QuadPart, t2.QuadPart); wl_shown++; journal_image(now_ms(), turbo || intro_ff); }
+        if (turbo || intro_ff) { QueryPerformanceCounter(&w_t0); w_frame = 0; aq_t0 = 0; if (perf_on) pf_out = now_ms(); journal_etape("émulation"); return; }
         /* cadence : 50 images par seconde (PAL), 60 (NTSC) */
         double tw = now_ms();
         for (;;) {
@@ -931,6 +1036,7 @@ static void win_vblank(void) {
         }
         { double t = now_ms(); aq_wait += t - tw; if (perf_on) { pf[6] += t - tw; pf_out = t; } }
         aq_tick();
+        journal_etape("émulation");
         return;
     }
 }
@@ -955,7 +1061,37 @@ static void etat_do(void) {
         } else snprintf(msg, sizeof msg, "Pas de chargement : %s", etat_erreur);
     }
     notice(msg);
-    if (wlog) { fprintf(wlog, "image %u : %s\n", P->frames, msg); fflush(wlog); }
+    journal("%s", msg); journal_image(0, 1);
+}
+
+/* chien de garde (journal.c) : état noté avec chaque ligne « GEL » (lu depuis son fil : valeurs du moment) */
+static void w_etat(char *b, size_t n) {
+    MenuLine L[MENU_NL]; int nl = menu_open ? menu_lines(L) : 0; double pb = pr_busy;
+    RECT cr = { 0, 0, 0, 0 }; if (wnd) GetClientRect(wnd, &cr);
+    snprintf(b, n, "écran %s, image %u, pc %08x, ra %08x, fonction lisible : %s ; menu F1 : %s%s%s%s%s ; présentateur : %s ; "
+             "fenêtre %ldx%ld%s, rendu x%d%s%s", journal_ecran(), P->frames, P->cpu.pc, P->cpu.r[31], game_cur ? game_cur : "aucune",
+             menu_open ? "ouvert, onglet " : "fermé", menu_open ? menu_tab_name(menu_tab) : "", menu_open ? ", ligne " : "",
+             menu_open && menu_cursor < nl ? L[menu_cursor].label : "", menu_open && menu_tab == 6 ? " (aperçu sans / avec)" : "",
+             !pr_on ? "aucun" : pb ? "occupé" : "libre", cr.right, cr.bottom, is_full ? " plein écran" : "", gpu_scale,
+             menu_auto_status[0] ? ", réglage auto : " : "", menu_auto_status);
+    if (pb) { size_t l = strlen(b); snprintf(b + l, n - l, " (présentateur sur la même image depuis %.1f s)", (now_ms() - pb) / 1000); }
+}
+
+/* test en fenêtre (--fenetre-menu F:ms:touches, avec --fenetre-test) : à partir de l'image F du test, une touche du
+ * menu toutes les ms millisecondes : F ouvre le menu (onglet AFFICHAGE, 1re ligne), U D L R haut bas gauche droite,
+ * O choisir, B fermer (le jeu reprend), Q E onglet précédent / suivant, P plein écran, . attendre */
+static const char *wm_seq; static int wm_f, wm_i; static double wm_ms = 150, wm_next;
+static void wm_tick(void) {
+    if (!wm_seq || !wm_seq[wm_i] || wt_f < wm_f) return;
+    double t = now_ms(); if (t < wm_next) return;
+    wm_next = t + wm_ms;
+    char c = wm_seq[wm_i++];
+    journal_evenement("test : touche %c", c);
+    static const char K[] = "UDLROBQE"; const char *k = strchr(K, c);
+    if (c == 'F') { if (!menu_open) { menu_open = 1; menu_tab = 6; menu_cursor = 0; } }
+    else if (c == 'P') { cfg.fullscreen ^= 1; apply_window(); }
+    else if (k && c && menu_open) menu_key((int)(k - K));
+    if (!wm_seq[wm_i]) fprintf(stderr, "--fenetre-menu : %d touches jouées\n", wm_i);
 }
 
 static int run_window(void) {
@@ -982,6 +1118,7 @@ static int run_window(void) {
     pr_ready = CreateEvent(0, FALSE, FALSE, 0); pr_idle = CreateEvent(0, FALSE, TRUE, 0);
     pr_on = pr_ready && pr_idle && CreateThread(0, 0, presenter, 0, 0, 0) != 0;
     aq_status();
+    journal_chien(w_etat);                       /* chien de garde : gel de la boucle principale noté au journal */
     win_poll();
     game_vblank_hook = win_vblank;
     while (running) { run_frame(); win_vblank(); etat_do(); }
@@ -995,7 +1132,7 @@ typedef struct { int from, to; u16 b; } Press;
 typedef struct { int frame; char path[260]; } Shot;
 
 /* options du mode test (--headless) */
-static const char *hashf, *wav, *music_cli, *perso_dir, *perso_dump; static int headless = -1, ibench, toc, vbench;
+static const char *journalf, *hashf, *wav, *music_cli, *perso_dir, *perso_dump; static int headless = -1, ibench, toc, vbench;
 static struct { int f, t; double a; char path[260]; } ishots[256]; static int nishots;   /* test : --ishot F:alpha:img.png, --tshot F:retard:img.png */
 static Press press[256]; static int npress, hz_from, hz_to = -1; static u32 hz_seed = 1; static Shot shots[256]; static int nshots; static Shot d2f[64]; static int nd2;
 static int mk_f[96], mk_t[96], mk_c[96], nmk;           /* test : --menu-key F:onglet:ligne (comme Entrée dans le menu) */
@@ -1044,6 +1181,7 @@ static void hl_vblank(void) {
     remix_hide_tick();
     int f = hl_f;
     if (f > headless) return;
+    journal_vblank();
     { s16 tmp[4096 * 2]; int n = spu_out_pull(tmp, 4096); if (hl_wf && n) { fwrite(tmp, 4, (size_t)n, hl_wf); hl_wav_n += (u32)n; }
 #ifdef _WIN32
       if (record_wants(f)) { scene_tick(); record_vblank(f, scene_wide(), rec_grab, tmp, n); }   /* --record : image + son, 16:9 comme la fenêtre */
@@ -1106,6 +1244,9 @@ static void hl_vblank(void) {
 
 int main(int argc, char **argv) {
     P = &machine;
+#ifdef _WIN32
+    main_tid = (int)GetCurrentThreadId();
+#endif
     const char *collectf = 0, *gendir = 0, *proff = 0, *coverf = 0;
     const char *bios = 0, *cue = 0, *cardf = 0, *mshot = 0; int mtab = 0, scale_opt = 0, fx_on = 0, nosub = 0, nopersp = 0, interp_opt = 0, nohd = 0, nohd2d = 0, arbres_opt = 0, tissus_opt = 0;
     int skip_opt = 0, jauge_opt = 0, format_opt = -1, wide_opt = 0; (void)jauge_opt;
@@ -1121,6 +1262,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--menu-shot") && i + 2 < argc) { mtab = atoi(argv[++i]); mshot = argv[++i]; }
 #ifdef _WIN32
         else if (!strcmp(argv[i], "--menu-ligne") && i + 1 < argc) ms_ligne = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--menu-statut") && i + 1 < argc) snprintf(menu_auto_status, sizeof menu_auto_status, "%s", argv[++i]);   /* test : ligne de la qualité automatique */
         else if (!strcmp(argv[i], "--menu-taille") && i + 1 < argc) { if (sscanf(argv[++i], "%dx%d", &ms_w, &ms_h) != 2 || ms_w < 320 || ms_h < 240) { ms_w = 960; ms_h = 720; } }
 #endif
         else if (!strcmp(argv[i], "--format") && i + 1 < argc) { int v = atoi(argv[++i]); format_opt = v >= 0 && v < 3 ? v : 0; }
@@ -1147,6 +1289,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--record") && i + 1 < argc) { if (!record_parse(argv[++i])) fprintf(stderr, "--record : attendu F-G:dossier[:LxH]\n"); }
 #ifdef _WIN32
         else if (!strcmp(argv[i], "--client") && i + 1 < argc) { if (sscanf(argv[++i], "%dx%d", &cli_w, &cli_h) != 2) cli_w = cli_h = 0; }   /* test : zone d'affichage imposée */
+        else if (!strcmp(argv[i], "--fenetre-menu") && i + 1 < argc) { char *t = argv[++i], *c = strchr(t, ':'), *d = c ? strchr(c + 1, ':') : 0;
+            if (d) { wm_f = atoi(t); wm_ms = atof(c + 1); wm_seq = d + 1; } }
         else if (!strcmp(argv[i], "--fenetre-test") && i + 1 < argc) { char *t = argv[++i], *c = strchr(t, ':'); wt_n = atoi(t);
             if (c) { snprintf(wt_dir, sizeof wt_dir, "%s", c + 1); char *e = strrchr(wt_dir, ':'); if (e && e > wt_dir + 2) { *e = 0; wt_step = atoi(e + 1); } } }
 #endif
@@ -1170,6 +1314,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--eclairage")) fx_on |= 2;
         else if (!strcmp(argv[i], "--vitesse")) fx_on |= 4;
         else if (!strcmp(argv[i], "--interp")) interp_opt = 1;
+        else if (!strcmp(argv[i], "--journal") && i + 1 < argc) journalf = argv[++i];     /* journal dans ce fichier (en test : seulement avec cette option) */
         else if (!strcmp(argv[i], "--vbench") && i + 1 < argc) vbench = atoi(argv[++i]);     /* test : VBlank par seconde à partir de l'image F */
         else if (!strcmp(argv[i], "--ibench") && i + 1 < argc) { interp_opt = gpu_interp_display = 1; ibench = atoi(argv[++i]); if (ibench < 1) ibench = 1; }     /* test : 2 images interpolées par VBlank */
         else if ((!strcmp(argv[i], "--ishot") || !strcmp(argv[i], "--tshot")) && i + 1 < argc && nishots < 256) {
@@ -1255,10 +1400,11 @@ int main(int argc, char **argv) {
     if (cd_disc_info()[0]) fprintf(stderr, "attention : %s\n", cd_disc_info());
     /* BIOS : option, à côté de l'exe (ou bios/), ou dans emu/sys de l'atelier ; ceux de la région du disque d'abord */
     int ok = bios && load_file(bios, P->bios, BIOS_SIZE);
+    if (ok) snprintf(j_bios, sizeof j_bios, "%s", bios);
     { const char *pre[] = { dir, "bios/", "", "bios/", "../emu/sys/", "../../emu/sys/", "../../../emu/sys/" }; char bdir[700];
       snprintf(bdir, sizeof bdir, "%sbios/", dir); pre[1] = bdir;
       for (const char *const *nm = version_bios(); *nm && !ok; nm++)
-          for (size_t i = 0; i < sizeof pre / sizeof *pre && !ok; i++) { char b[800]; snprintf(b, sizeof b, "%s%s", pre[i], *nm); ok = load_file(b, P->bios, BIOS_SIZE); } }
+          for (size_t i = 0; i < sizeof pre / sizeof *pre && !ok; i++) { char b[800]; snprintf(b, sizeof b, "%s%s", pre[i], *nm); ok = load_file(b, P->bios, BIOS_SIZE); if (ok) snprintf(j_bios, sizeof j_bios, "%s", b); } }
     if (!ok) {
         const char *msg = hw_hz == 60 ? "BIOS PlayStation introuvable : mettre scph1001.bin (BIOS américain) à côté de cb2native.exe."
                                       : "BIOS PlayStation introuvable : mettre scph5502.bin (BIOS PAL) à côté de cb2native.exe.";
@@ -1271,8 +1417,8 @@ int main(int argc, char **argv) {
 
     /* carte mémoire : à côté de l'exe en fenêtre ; en test, seulement avec --card */
     void card_open(const char *path);
-    if (cardf) card_open(cardf);
-    else if (headless < 0) { char cp[700]; snprintf(cp, sizeof cp, "%scarte_memoire_1.mcd", dir); card_open(cp); }
+    if (cardf) { card_open(cardf); snprintf(j_card, sizeof j_card, "%s", cardf); }
+    else if (headless < 0) { char cp[700]; snprintf(cp, sizeof cp, "%scarte_memoire_1.mcd", dir); card_open(cp); snprintf(j_card, sizeof j_card, "%s", cp); }
 
     { u8 s16[2048]; if (cd_read_sector_user(16, s16)) for (int i = 0; i + 8 <= 2048; i++) if (!memcmp(s16 + i, "CB2REMIX", 8)) { remix_present = cb2_version == CB2_EUROPE; break; } }   /* menu du Remix : adresses européennes */
     menu_init(remix_present);
@@ -1326,6 +1472,9 @@ int main(int argc, char **argv) {
         if (hl_wf) fwrite(wh_, 1, 44, hl_wf);
         game_vblank_hook = hl_vblank;
         hl_f = 1; hl_pad(1);
+#ifdef _WIN32
+        if (journalf) wl_open(dir, cue, journalf);              /* --journal : même journal que la fenêtre */
+#endif
         if (st_load_path) {                    /* --loadstate : la partie reprend à l'image du test où l'état a été pris */
             u32 meta;
             if (!etat_charger(st_load_path, &meta)) { fprintf(stderr, "--loadstate %s : %s\n", st_load_path, etat_erreur); return 1; }
@@ -1343,6 +1492,7 @@ int main(int argc, char **argv) {
         } }
         hl_jb_on = 0;
         record_close();                                           /* --record arrêté par la fin du test */
+        journal_ferme();
 #ifdef _WIN32
         if (mshot) { grab(); menu_shot(mshot, mtab); }
 #endif
@@ -1366,7 +1516,7 @@ int main(int argc, char **argv) {
         char cbf[700]; snprintf(cbf, sizeof cbf, "%scb2native_blocs.bin", dir);
         if (!collectf) { collectf = cbf; rc_collect_load(cbf); }
         snprintf(etat_path, sizeof etat_path, "%scb2native_rapide.etat", dir);
-        wl_open(dir, cue);
+        wl_open(dir, cue, journalf);
         { const char *e = getenv("PERF"); perf_on = gpu_perf_on = e && *e && *e != '0'; }
         if (cd_disc_info()[0]) {                                /* format sans musique ni son des films : bandeau 10 s */
             notice(cd_disc_info()); notice_ms = 10000;
