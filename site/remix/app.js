@@ -864,13 +864,7 @@
     for (const i of skins || []) { const k = S.skinIdx[i]; if (!k) continue; L(t('skinApplying', k.name)); await applySkin(await (await fetch('skins/' + k.file)).json()); slots.push(S.cur); }
     slots = [...new Set(slots)];
     if (!crew && crewOff()) throw crewOff();
-    // our boards on the game's places: BOARD.DAT (races), then the menus' video memory picture (MAIN_SEL.FBD)
-    const laid = BD.placedList();
-    if (laid.length && d.files['/DATA/CHR/BOARD.DAT']) {
-      const nd = Board.placeBoards(await readF('/DATA/CHR/BOARD.DAT'), laid); await putFile(d.files['/DATA/CHR/BOARD.DAT'].lba, nd);
-      if (d.files['/TITLE/MAIN_SEL.FBD']) await putFile(d.files['/TITLE/MAIN_SEL.FBD'].lba, Board.placeMenu(await readF('/TITLE/MAIN_SEL.FBD'), nd, laid.map((x) => x.slot)));
-      for (const x of laid) L('✓ ' + Board.slotName(x.slot) + ' : ' + (x.name || t('bNameDef')));
-    }
+    await placeLaid(d, sec, L);
     for (const x of slots) {
       const nf = CB2.fromRGBA(x.f, x.m.pm, composite(x), (() => { const ch = new Uint8Array(TW * TH); for (let i = 0; i < TW * TH; i++) ch[i] = x.over[i * 4 + 3] ? 1 : 0; return ch; })());
       const bytes = CB2.writeFBD(nf); await putFile(x.s.crew ? crew[x.s.crew[0]].tex[x.s.crew[1]].lba : d.files[x.s.file].lba, bytes); L('✓ ' + x.r.name + ' — ' + slotLabel(x.s));
@@ -890,6 +884,18 @@
     }
     return sec;
   }
+  // our boards on the game's places (Board Editor, « Dans le jeu »): BOARD.DAT (races), then the menus' video memory
+  // picture (MAIN_SEL.FBD), over the sectors already changed (sec: lba -> 2048 bytes or { sub, data }, changed in place)
+  async function placeLaid(d, sec, L) {
+    const laid = BD.placedList(); if (!laid.length || !d.files['/DATA/CHR/BOARD.DAT']) return;
+    const user = async (l) => (sec[l] ? (sec[l] instanceof Uint8Array ? sec[l] : sec[l].data) : d.user(l));
+    const readF = async (p) => { const e = d.files[p], out = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < out.length / 2048; k++) out.set(await user(e.lba + k), k * 2048); return out.subarray(0, e.size); };
+    const putFile = async (lba, bytes) => { for (let k = 0; k < Math.ceil(bytes.length / 2048); k++) { const u = (await user(lba + k)).slice(); u.set(bytes.subarray(k * 2048, Math.min(bytes.length, (k + 1) * 2048)));
+      sec[lba + k] = sec[lba + k] && !(sec[lba + k] instanceof Uint8Array) ? { sub: sec[lba + k].sub, data: u } : u; } };
+    const nd = Board.placeBoards(await readF('/DATA/CHR/BOARD.DAT'), laid); await putFile(d.files['/DATA/CHR/BOARD.DAT'].lba, nd);
+    if (d.files['/TITLE/MAIN_SEL.FBD']) await putFile(d.files['/TITLE/MAIN_SEL.FBD'].lba, Board.placeMenu(await readF('/TITLE/MAIN_SEL.FBD'), nd, laid.map((x) => x.slot)));
+    for (const x of laid) L('✓ ' + Board.slotName(x.slot) + ' : ' + (x.name || t('bNameDef')));
+  }
   // the browser ran out of memory (phones, tablets: a 300 to 700 MB disc), or lost access to the file
   const lowMemory = (e) => e instanceof RangeError || /memory|allocation|array buffer|quota/i.test(String(e && e.message)) || (e && (e.name === 'NotReadableError' || e.name === 'QuotaExceededError'));
   $('#patchGo').onclick = async () => {
@@ -898,7 +904,7 @@
       st(t('patchApplying')); const d = S.disc;
       const isUS = S.state === 'original-us', withUS = !isUS && S.cfg.usMusic && S.us, code = Seed.encode(S.cfg);
       let mods;
-      if (isUS) mods = await d.applyDelta(await remixPatch(true), (x) => st(t('patchApplying') + ' ' + x));
+      if (isUS) { mods = await d.applyDelta(await remixPatch(true), (x) => st(t('patchApplying') + ' ' + x)); await placeLaid(d, mods, st); }
       else { mods = await configuredSectors(d, { mods: S.cfg.mods, skins: S.cfg.skins, slots: S.target === 'psx' ? Object.values(S.slots).filter((y) => y.dirty) : [] }, st); await d.markConfig(mods, code); }
       st(t('assembling'));
       const r = withUS ? await d.composeSoundtrack(S.us, mods, US_MUSIC, (x) => st(t('assembling') + ' ' + x)) : await d.build(mods, (x) => st(t('assembling') + ' ' + x));
