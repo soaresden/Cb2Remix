@@ -75,7 +75,7 @@ static struct { const char *n; float v; } T[] = {
     { "fall", 60.0f },   /* chute des flocons (unités par seconde) */
     { "sp", 1.0f },      /* poudreuse de la planche : débit */
     { "spr", 13.0f },     /* rayon d'une bouffée de poudreuse (unités, à la naissance) */
-    { "spa", 0.65f },    /* opacité de la poudreuse */
+    { "spa", 0.8f },     /* opacité de la poudreuse */
     { "land", 1.0f },    /* bouffée de réception */
     { "lens", 1.0f },    /* flocons sur l'objectif : fréquence */
     { "rb", 0.030f },    /* flou radial (part de la distance au point de fuite, au bord, effet plein) */
@@ -227,7 +227,12 @@ static void analyse(const Grp *G, int n, u32 vbl) {
     float d[3] = { dx[m / 2] / dv, dy[m / 2] / dv, dz[m / 2] / dv };
     float hz = (float)hw_hz;
     float upw[3] = { 0, -1, 0 }, up[3]; mv3(c->N, upw, up); norm3(up);
-    memcpy(upv, up, 12);
+    {   /* point le plus bas du rider : selon la normale du sol (la verticale moins la pente), pas la verticale : dans une
+         * pente raide, le point le plus bas du monde est le nez de la planche, loin devant les pieds */
+        float l = len3(d), gnv[3]; memcpy(gnv, up, 12);
+        if (l > 1) { float k = dot3(up, d) / (l * l); for (int a = 0; a < 3; a++) gnv[a] -= d[a] * k; norm3(gnv); }
+        memcpy(upv, gnv, 12);
+    }
     float yaw = (R[2] - R[6]) * 0.5f * hz / dv;              /* rad/s autour de la verticale de l'écran */
     float vr[3]; mv3(R, mv.v, vr);                           /* l'ancienne vitesse dans le repère actuel */
     float dn[3] = { d[0] * hz, d[1] * hz, d[2] * hz };
@@ -249,6 +254,7 @@ typedef struct {
     float p[3], q[3];          /* position actuelle et précédente (chacune dans l'espace de sa caméra) */
     float u[3];                /* vitesse propre (dans le monde, axes de la caméra actuelle ; u/s) */
     float age, life, r, a, rank;
+    float c[3];                /* teinte (poudreuse : celle du sol où elle est soulevée) */
     int kind;                  /* 0 : libre ; 1 : flocon dans l'air ; 2 : poudreuse */
 } Pt;
 #define NAIRM 800
@@ -273,7 +279,18 @@ static struct {
     float speedp;              /* vitesse de l'image précédente */
     u32 vbl;                   /* VBlank de la dernière avance */
     float t;                   /* temps (s) */
+    float gsa, gs;             /* poudre du jeu : surface posée depuis la dernière avance (pixels d'origine) ; force lissée */
+    float gc[3], gcn[3];       /* teinte du sol (poudre du jeu) : retenue, et vue depuis la dernière avance */
+    float gct;                 /* temps depuis la dernière teinte vue (s) */
 } st;
+void vit_spray(int x0, int y0, int x1, int y1, float r, float g, float b) {
+    float a = (float)(x1 - x0) * (float)(y1 - y0) * 0.5f;   /* deux triangles par quadrilatère */
+    if (a <= 0) return;
+    st.gsa += a;
+    /* teinte : la luminosité vient du mode additif du jeu (moitié) ; on garde la couleur, ramenée vers le blanc */
+    float m = fmaxf(r, fmaxf(g, b)); if (m < 8) return;
+    st.gcn[0] = r / m; st.gcn[1] = g / m; st.gcn[2] = b / m;
+}
 static int air_init;
 
 /* flocons dans un tube autour de l'axe de la caméra (demi-largeur TX, demi-hauteur TY, de ZN à ZFAR) : la densité
@@ -315,9 +332,10 @@ static void spray_emit(int n, float spd, float spread, float upk, float outk, in
             if (ring)                                     /* réception : anneau le long du sol */
                 f->u[a] = mv.v[a] * 0.6f + (st.side[a] * ca + fwd[a] * sa) * spd * (0.4f + 0.6f * rnd()) + st.gn[a] * upk * (0.3f + 0.7f * rnd());
             else
-                f->u[a] = mv.v[a] * (0.55f + 0.3f * rnd()) + st.side[a] * (outk + rnd2() * spread) + st.gn[a] * upk * (0.3f + 0.7f * rnd()) + rnd2() * spread * 0.5f;
+                f->u[a] = mv.v[a] * (0.7f + 0.25f * rnd()) + st.side[a] * (outk + rnd2() * spread) + st.gn[a] * upk * (0.3f + 0.7f * rnd()) + rnd2() * spread * 0.5f;
         }
-        f->age = 0; f->life = 0.55f + 0.8f * rnd(); f->r = P_(SPR) * (0.6f + 0.8f * rnd()); f->a = 0.5f + 0.5f * rnd();
+        f->age = 0; f->life = ring ? 0.45f + 0.35f * rnd() : 0.3f + 0.3f * rnd(); f->r = P_(SPR) * (0.6f + 0.8f * rnd()); f->a = 0.5f + 0.5f * rnd();
+        for (int a = 0; a < 3; a++) f->c[a] = st.gc[a] * (0.96f + 0.04f * rnd());
         f->kind = 2;
     }
 }
@@ -336,7 +354,7 @@ static void step(const Cam *c) {
     st.rider = c->rider;
     if (c->rider) {
         st.zf = st.zf > 0 ? st.zf + (c->rc[2] - st.zf) * 0.3f : c->rc[2];
-        for (int a = 0; a < 3; a++) st.feet[a] = c->rfeet[a] + mv.up[a] * 18;  /* au ras de la neige (la planche s'y enfonce un peu) */
+        for (int a = 0; a < 3; a++) st.feet[a] = c->rfeet[a] + upv[a] * 12;  /* au ras de la neige (la planche s'y enfonce un peu) */
     } else st.zf = st.zf > 0 ? st.zf : 600;
     /* sol : contient la direction du mouvement (la pente) ; axe de la planche : en travers du mouvement */
     float vh[3]; memcpy(vh, mv.v, 12); if (len3(vh) < 50) { vh[0] = 0; vh[1] = 0; vh[2] = 1; } norm3(vh);
@@ -386,19 +404,30 @@ static void step(const Cam *c) {
         float x = 0.5f + rnd2() * 0.42f, y = 0.42f + rnd2() * 0.4f;
         drop_add(x, y, st.k);
     }
+    /* poudre du jeu (gpu.c) : le jeu la pose une image sur deux ou trois quand la planche mord la neige (virages, Carré) ;
+     * lissée sur un quart de seconde, elle donne un débit régulier, et sa teinte celle du sol (blanc bleuté par défaut) */
+    {
+        float gs = fminf(1, st.gsa / 5000.0f);           /* ~5000 pixels d'origine : grosse gerbe */
+        st.gs += (gs - st.gs) * fminf(1, dt / (gs > st.gs ? 0.08f : 0.25f));
+        if (st.gsa > 0) { for (int a = 0; a < 3; a++) st.gc[a] += (st.gcn[a] - st.gc[a]) * (st.gc[0] ? 0.5f : 1); st.gct = 0; }
+        else st.gct += dt;
+        if (!st.gc[0] || st.gct > 3) { const float w[3] = { 0.965f, 0.98f, 1.0f }; for (int a = 0; a < 3; a++) st.gc[a] += (w[a] - st.gc[a]) * (st.gc[0] ? fminf(1, dt) : 1); }
+        st.gsa = 0;
+    }
     /* poudreuse : émission à la planche */
     if (st.rider && !mv.cut && c->rider) {
         float decel = fmaxf(0, (st.speedp - spd) / dt);   /* freinage (u/s²) */
         float turn = fabsf(mv.yaw);
         float rate = 0;                                   /* particules par seconde */
         if (!st.air)
-            rate = 260 * sstep(250, 1800, spd) + 900 * sstep(0.15f, 1.0f, turn) * sstep(300, 1200, spd) + 600 * sstep(400, 2500, decel) * sstep(200, 800, spd);
+            rate = 200 * sstep(250, 1800, spd) + 700 * sstep(0.15f, 1.0f, turn) * sstep(300, 1200, spd) + 600 * sstep(400, 2500, decel) * sstep(200, 800, spd)
+                 + 1300 * st.gs * sstep(150, 700, spd);   /* poudre du jeu : virage, Carré */
         st.sprq += rate * P_(SP) * dt;
         int ne = (int)st.sprq; st.sprq -= ne;
         if (ne > 120) ne = 120;
         /* virage : vers l'extérieur ; yaw > 0 : la caméra tourne vers la gauche (vu à l'écran) */
         float out = -(mv.yaw > 0 ? 1 : -1) * (250 + 500 * sstep(0.15f, 1.0f, turn));
-        if (ne) spray_emit(ne, 0, 180, 260 + 200 * sstep(0.2f, 1, turn), turn > 0.1f ? out : 0, 0);
+        if (ne) spray_emit(ne, 0, 160, 130 + 140 * sstep(0.2f, 1, turn), turn > 0.1f ? out : 0, 0);
         if (st.land > 0) {
             spray_emit((int)(150 * st.land * P_(LAND)), 700 + 500 * st.land, 0, 380, 0, 1);
             for (int i = (int)(st.land * 3 * P_(LENS) + rnd()); i > 0; i--) drop_add(0.5f + rnd2() * 0.4f, 0.55f + rnd2() * 0.35f, 1);
@@ -417,7 +446,7 @@ static void step(const Cam *c) {
             f->p[a] = np[a] - D[a];
             f->u[a] = nu[a] + (windc[a] - nu[a]) * drag - mv.up[a] * 260 * dt;
         }
-        f->age += dt; f->r += 40 * dt;                    /* la bouffée s'étale */
+        f->age += dt; f->r += 70 * dt;                    /* la bouffée s'étale */
         float hgt = (f->p[0] - st.feet[0]) * st.gn[0] + (f->p[1] - st.feet[1]) * st.gn[1] + (f->p[2] - st.feet[2]) * st.gn[2];
         if (f->age > f->life || f->p[2] < 8) {
             if (f->p[2] < 8 && f->q[2] > 8) {
@@ -794,7 +823,7 @@ void vit_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     for (int i = 0; i < NSPR; i++) {
         const Pt *f = &spr[i]; if (!f->kind) continue;
         float ph = f->age / f->life, vis = sstep(0, 0.08f, ph) * (1 - sstep(0.35f, 1.0f, ph));
-        add_seg(f, al, shut, f->r, P_(SPA) * f->a * vis, 250, 252, 255, 1, 10);
+        add_seg(f, al, shut, f->r, P_(SPA) * f->a * vis, 252 * f->c[0], 252 * f->c[1], 255 * f->c[2], 1, 10);
     }
     if (dbg >= 0) {
         int na = 0, ns = 0; for (int i = 0; i < NSPR; i++) ns += spr[i].kind != 0;

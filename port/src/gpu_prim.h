@@ -28,6 +28,8 @@ typedef struct {
     int tissu;                        /* rep : tissu HD d'un costume (costumes.c), pour l'aperçu du menu */
     int ciel;                         /* panorama du ciel redessiné (ciel.c) */
     int mat;                          /* matière pour les effets (fx.c) : 1 neige */
+    int spray;                        /* poudre soulevée par la planche (sprite du jeu) : bords adoucis en x2..x4, ou
+                                       * cachée quand la sensation de vitesse la remplace (vitesse.c) */
 } Prim;
 
 /* pour large.c : dernière image enregistrée (liste de primitives, mémoire vidéo du moment, coin de l'image) ;
