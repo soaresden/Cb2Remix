@@ -1349,9 +1349,60 @@ def _fleche_menu(t, gauche):
     return calques
 
 
+
+# Planches du classement (cases 48 x 12 de la page 384,256 : sous l'inscription « T-2 » des tableaux de la Compétition) : trois planches
+# vues de dessus (twin symétrique, directionnelle, alpine à talon carré), remplissage uni et liseré un peu plus sombre
+# (texels à demi couverts du jeu). Contour redessiné à la main : profil du haut par quelques points (spatule, largeur
+# maximale, taille de guêpe), lissé en Catmull-Rom et reflété en bas ; couleurs lues dans les texels de la case.
+def _cr(p0, p1, p2, p3, n, a=0.5):
+    """Catmull-Rom centripète de p1 à p2 (n points, p1 exclu)"""
+    def tj(ti, pi, pj): return ti + max(1e-6, math.dist(pi, pj)) ** a
+    t0 = 0; t1 = tj(t0, p0, p1); t2 = tj(t1, p1, p2); t3 = tj(t2, p2, p3); out = []
+    def L(pa, pb, ta, tb, t): return tuple(((tb - t) * u + (t - ta) * v) / (tb - ta) for u, v in zip(pa, pb))
+    for k in range(1, n + 1):
+        t = t1 + (t2 - t1) * k / n
+        A1, A2, A3 = L(p0, p1, t0, t1, t), L(p1, p2, t1, t2, t), L(p2, p3, t2, t3, t)
+        out.append(L(L(A1, A2, t0, t2, t), L(A2, A3, t1, t3, t), t1, t2, t))
+    return out
+
+
+def _courbe(P, n=6):
+    """contour fermé lisse par les points P (x, y, coin) : Catmull-Rom, cassé aux coins"""
+    out = []
+    for i in range(len(P)):
+        a, b = P[i], P[(i + 1) % len(P)]
+        p0 = a if a[2] else P[i - 1]; p3 = b if b[2] else P[(i + 2) % len(P)]
+        out += [(round(x, 3), round(y, 3), 1) for x, y in _cr(p0[:2], a[:2], b[:2], p3[:2], n)]
+    return out
+
+
+PLANCHES = {   # v de la case : profil du haut, de la spatule gauche à droite (x, y, coin), bord du remplissage
+    124: ('planche twin', [(0.15, 6, 0), (0.6, 4.1, 0), (1.5, 2.6, 0), (3.3, 1.3, 0), (6.4, 0.3, 0), (10, 0, 0), (13.6, 0.3, 0), (17, 1.0, 0),
+                           (20.5, 1.8, 0), (24, 2.3, 0), (27.5, 1.8, 0), (31, 1.0, 0), (34.4, 0.3, 0), (38, 0, 0), (41.6, 0.3, 0), (44.7, 1.3, 0),
+                           (46.5, 2.6, 0), (47.4, 4.1, 0), (47.85, 6, 0)]),
+    136: ('planche directionnelle', [(0.2, 6, 0), (0.7, 4.0, 0), (1.9, 2.6, 0), (4.0, 1.4, 0), (6.8, 0.4, 0), (9.8, 0, 0), (12.6, 0.3, 0), (16, 0.95, 0),
+                                     (19.5, 1.75, 0), (24, 2.3, 0), (28.5, 1.85, 0), (31.8, 1.15, 0), (35.5, 0.45, 0), (39.5, 0, 0), (42.6, 0.2, 0),
+                                     (45.2, 0.95, 0), (46.9, 2.2, 0), (47.7, 3.7, 0), (47.95, 6, 0)]),
+    148: ('planche alpine', [(0.55, 6, 0), (0.9, 4.0, 0), (1.6, 2.3, 0), (2.9, 1.2, 0), (4.6, 0.3, 0), (6.6, 0, 0), (9.6, 0.35, 0), (13.2, 1.0, 0),
+                             (16.8, 1.75, 0), (20.5, 2.3, 0), (27.5, 2.3, 0), (31.5, 1.75, 0), (35.5, 1.05, 0), (39.5, 0.4, 0), (43.5, 0, 1), (48, 0, 1)]),
+}
+
+
+def _planche(t, v):
+    """recette d'une planche : contour (profil et son miroir), remplissage = couleur la plus fréquente de la case,
+    liseré (contour de 0,6 texel) = l'autre couleur"""
+    nom, haut = PLANCHES[v]; H = t.shape[0]
+    bas = [(x, H - y, c) for x, y, c in reversed(haut) if y < H / 2 - 1e-6]
+    vals, cnt = np.unique(t[t != 0], return_counts=True)
+    plein = int(vals[np.argmax(cnt)]); autre = [int(c) for c in vals if c != plein]
+    col = lambda c: (c & 31, (c >> 5) & 31, (c >> 10) & 31)
+    return dict(text=nom, font='forme', w=t.shape[1], h=H, sum=fnv(t), fam=None, contours=[_courbe(haut + bas)], rows=[col(plein)] * H,
+                shadow=col(autre[0] if autre else plein), stp_f=False, stp_s=False, sdx=0, sdy=0, orad=0.6, wg=0, calque=False)
+
+
 def formes(dumps, fonts):
     out = []; vus = set()
-    for els, vr in dumps:                                           # grand START du Remix, flèche des places
+    for els, vr in dumps:                                           # grand START du Remix, flèche des places, planches
         for e in els:
             if e['kind'] > 1 or e['dp'] != 0: continue
             u0, u1 = sorted((e['u0'], e['u1'])); v0, v1 = sorted((e['v0'], e['v1'])); w, h = u1 - u0 + 1, v1 - v0 + 1
@@ -1365,6 +1416,10 @@ def formes(dumps, fonts):
                 t = decode(vr, r)
                 if (fnv(t), 16, 16) not in vus:
                     vus.add((fnv(t), 16, 16)); out += _calques('flèche du menu de fin', [(fnv(t), 0)], 16, 16, _fleche_menu(t, u0 == 192)); print('flèche du menu    %08x' % fnv(t))
+            elif (w, h, e['px'], e['py'], e['cx'], e['cy'], u0) == (48, 12, 384, 256, 992, 465, 192) and v0 in PLANCHES:
+                t = decode(vr, r)
+                if (t != 0).mean() >= 0.8 and len(np.unique(t[t != 0])) <= 3 and (fnv(t), 48, 12) not in vus:
+                    vus.add((fnv(t), 48, 12)); out.append(_planche(t, v0)); print('%-17s %08x' % (PLANCHES[v0][0], fnv(t)))
             elif (w, h, e['cx'], e['cy'], u0, v0) == (16, 16, 832, 461, 200, 120):
                 t = decode(vr, r)
                 if (fnv(t), 16, 16) not in vus: vus.add((fnv(t), 16, 16)); out.append(_fleche(t)); print('flèche            %08x' % fnv(t))
