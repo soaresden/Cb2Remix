@@ -3,8 +3,8 @@
 // The rider is the race model read from the player's disc (app.js getModel, CB2.readPMD): its 12 pieces (head, torso,
 // arms, forearms, thighs, shins, feet + board; the same for every rider but Snowman) get joints placed from their
 // boxes, so the knees bend (two-bone IK, the feet stay on the board), the arms open along the board and the head looks
-// down the slope; the board wears the Board Editor's current board (else the disc's first one). Snowman and the
-// mannequin go down in one piece. Slope, fir trees, mountains, snow spray, tracks: drawn here, no data of the game.
+// down the slope; the board wears the Board Editor's current board (else the disc's first one). Snowman (on his pan,
+// facing the way down) and the mannequin go down in one piece. Slope, fir trees, mountains, snow spray, tracks: drawn here, no data of the game.
 // Its own small renderer, 30 images a second at most and nothing while it is hidden: the painting never waits for it.
 (() => {
   const App = window.CB2App, S = App.S, t = I18N.t, { TW, TH } = CB2;
@@ -187,6 +187,7 @@
     }
     const at = (part, parent, from) => { const gp = grp[part] || new THREE.Group(), j = J[part]; gp.position.set(j[0] - from[0], j[1] - from[1], j[2] - from[2]); parent.add(gp); return gp; };
     const root = new THREE.Group(); at('root', root, [0, 0, 0]);
+    if (!rigged && !m.mannequin) root.rotation.y = Math.PI;   // Snowman looks at -z in his model (on his pan): down the slope too
     let rg = { root, rigged, J, len: (bb.root ? bb.root.z1 - bb.root.z0 : 1800) };
     if (rigged) {
       const O = [0, 0, 0];
