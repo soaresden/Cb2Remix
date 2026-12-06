@@ -214,6 +214,7 @@
       ov[a] = c[a]; ov[a + 1] = c[a + 1]; ov[a + 2] = c[a + 2]; ov[a + 3] = 255; }
     changed();
   }
+  function applyOver(over) { pushHist(); S.cur.over.set(over); changed(); }   // a paint layer (the community gallery's calques)
   function blankSlot() { pushHist(); const ov = S.cur.over, pm = S.cur.m.pm; for (let i = 0; i < TW * TH; i++) if (pm[i] >= 0) ov.set([236, 240, 245, 255], i * 4); changed(); }
   $('#undo').onclick = () => { if (S.hist.length) { S.cur.over = S.hist.pop(); changed(); } };
   $('#reset').onclick = async () => { if (await dialog(t('resetTitle'), t('confirmReset'), [[t('cancel'), false], [t('reset'), true, true]])) { pushHist(); S.cur.over.fill(0); changed(); } };
@@ -510,14 +511,15 @@
       draw();
     }
     // a board from a file: { rgba 128x64, style, type, name, file } (game folder's customboards/, .cb2board.png, card, raw save)
+    let baseIdx = null;   // index in origs of the game's board started from (the gallery's « base »), or null
     function load(b, copy) {   // copy: a new board from this one (its file is not replaced when saving)
-      endPlace(false); hist.push(img.slice()); if (hist.length > 40) hist.shift();
+      endPlace(false); hist.push(img.slice()); if (hist.length > 40) hist.shift(); baseIdx = b.origIdx != null ? b.origIdx : null;
       img = new Uint8ClampedArray(b.rgba); $('#bStyle').value = b.style || 0; $('#bType').value = b.type || 0;
       if (b.name != null) $('#bName').value = copy && b.file ? t('bCopyOf', b.name) : b.name; src = b.file && !copy ? { file: b.file, name: b.name || '' } : null; draw();
       $('#mcInfo').textContent = t('gBoardLoaded', b.file || b.name || '');
       document.dispatchEvent(new CustomEvent('cb2:board'));
     }
-    function blank() { endPlace(false); hist.push(img.slice()); fillAll([245, 245, 245]); $('#bName').value = ''; src = null; draw(); }
+    function blank() { endPlace(false); hist.push(img.slice()); baseIdx = null; fillAll([245, 245, 245]); $('#bName').value = ''; src = null; draw(); }
     $('#mcFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const c = new Uint8Array(await f.arrayBuffer()); if (!Board.cardOK(c)) return S.dialog('Cool Boarders 2 Remix', t('notCard'), [[t('ok'), true, true]]); setCard(c, f.name); };
     $('#mcNew').onclick = () => setCard(Board.newCard(), 'carte' + $('#bFmt').value, true);
     document.querySelectorAll('#btools .bt').forEach((b) => (b.onclick = () => { document.querySelectorAll('#btools .bt').forEach((x) => x.classList.remove('on')); b.classList.add('on'); tool = b.dataset.tool; }));
@@ -652,7 +654,7 @@
     $('#bFmt').onchange = (e) => { if (card && /^cb2_|^carte\./.test(cardName)) cardName = cardName.replace(/\.(srm|mcd)$/i, e.target.value); };
     regUI(); draw();
     return { init, redraw: draw, lang: () => { showOrig(); palette(); }, setCard, load, blank, importImage, png: pngText, savePC, exRGBA, EX: Object.keys(EX), fitFaces,
-      get origs() { return origs; }, get card() { return card; }, get cardName() { return cardName; }, get rgba() { return img; }, get ver() { return ver; } };
+      get origs() { return origs; }, get baseIdx() { return baseIdx; }, get card() { return card; }, get cardName() { return cardName; }, get rgba() { return img; }, get ver() { return ver; } };
   })();
 
   // ---------- patch panel (Remix)
@@ -802,5 +804,5 @@
   I18N.apply();
 
   window.CB2App = { S, useDisc, setUS, renderMods, patchState, discState, cfgChanged, MODS, BD, applySkin, importTex, noDisc, dl, configuredSectors,
-    selectSlot, getSlot, thumb, skinOver, copyFrom, blankSlot, saveSkin, slotLabel, openBuild: () => $('#btnBuild').onclick(), say };
+    selectSlot, getSlot, thumb, skinOver, copyFrom, blankSlot, applyOver, composite: () => composite(), saveSkin, slotLabel, openBuild: () => $('#btnBuild').onclick(), say };
 })();

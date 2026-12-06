@@ -394,7 +394,7 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 .eqx .linkish{padding:4px 6px}
 .eqx .privacy{font-size:.82rem}
 /* the workshop: the view (all the height) and one column of tools */
-.ews{flex:1;min-height:0;display:flex}
+.ews{flex:1;min-height:0;display:flex}.ews>#boards{flex:1;min-width:0;min-height:0;display:flex}
 #work,#bwork{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,27vw,400px);gap:10px}
 .col{background:var(--panel);border:1px solid var(--line);border-radius:14px;min-height:0;min-width:0;overflow:hidden}
 #view{position:relative}
@@ -863,6 +863,7 @@ details.adv summary::-webkit-details-marker{display:none}details.adv[open] summa
 <script src="app.js"></script>
 <script src="wizard.js"></script>
 <script src="studio.js"></script>
+<script src="galerie.js"></script>
 <script src="editors.js"></script>
 <script src="home.js"></script>
 <script src="music.js"></script>

@@ -155,6 +155,7 @@
   function cRender() {
     if (!E.game && Wz.W.mode === 'wizard') E.game = 'disc';
     if (C.step === 'game' && E.game) C.step = 'rider';
+    if (['start', 'pick', 'copy', 'paint', 'done'].includes(C.step) && (!C.r || !C.top || !S.cur || S.cur.s !== slotOf())) { if (C.r && C.top && !cRender.busy) { cRender.busy = true; cGo(C.step).finally(() => (cRender.busy = false)); } else if (!C.r || !C.top) { C.step = C.r ? 'top' : 'rider'; cRender(); } return; }
     cCrumbs();
     if (C.step === 'paint') { park(); ED.c.box.hidden = true; ED.c.ws.hidden = false; $('#title').textContent = S.cur ? S.cur.r.name + ' — ' + App.slotLabel(S.cur.s) : ''; return; }
     ({ game: () => gameQ('c'), rider: cRider, top: cTop, bot: cBot, start: cStart, pick: cPick, copy: cCopy, done: cDone })[C.step]();
@@ -176,58 +177,94 @@
     q('c', { h: t('qBot', topLab(C.top)), p: t('qBotP'), kind: 'tall', cards: [1, 2, 3].map((p) => {
       const s = slotOf(r, C.top, p); return { img: pic(r, s), svg: riderSvg(r), title: t('pantsN', p), on: C.bot === p, dot: painted(s), go: () => { C.bot = p; cGo('start'); } }; }) });
   }
-  const examples = () => {   // the site's examples, the folder's outfits (customcostumes/), the community (galerie.js, later)
+  // the community gallery (galerie.js: galerie/index.json, creations checked by the owner), read once
+  const COMM = { tenue: [], planche: [] };
+  if (window.Galerie) for (const ty of ['tenue', 'planche']) Galerie.chargerIndex('galerie/', { type: ty }).then((l) => { COMM[ty] = l; if (l.length) rerender(); }).catch(() => {});
+  const examples = () => {   // the site's examples, the folder's outfits (customcostumes/), the community's
     const L = (S.skinIdx || []).map((k) => ({ src: 'site', rider: k.rider, slot: k.slot, name: (I18N.lang === 'en' && k.name_en) || k.name, author: k.author, json: () => fetchJson('skins/' + k.file), key: 'site:' + k.file }));
     if (St.G) St.G.costumes.forEach((c) => L.push({ src: 'mine', rider: c.j.rider, slot: c.slot, name: c.name, file: c.file, json: async () => c.j, key: 'mine:' + c.file }));
-    if (window.CB2Galerie && CB2Galerie.costumes) try { CB2Galerie.costumes().forEach((c) => L.push({ src: 'comm', ...c, key: 'comm:' + (c.key || c.name) })); } catch (e) {}
+    COMM.tenue.forEach((c) => L.push({ src: 'comm', rider: c.rider, slot: c.slot, name: c.name, author: c.author, comm: c, key: 'comm:' + c.dir }));
     return L.filter((x) => RIDERS.some((r) => r.id === x.rider && r.slots.some((s) => s.id === x.slot)));
   };
+  // an example that recolours the game's own texture (a "recipe") can only be seen and used with the disc
+  const RC = new Map(), needsDisc = (x) => !S.disc && RC.get(x.key) === true;
+  const probe = (list, again) => { const todo = list.filter((x) => !x.comm && !RC.has(x.key)); if (S.disc || !todo.length) return;
+    Promise.all(todo.map((x) => x.json().then((j) => RC.set(x.key, !!j.recipe)).catch(() => RC.set(x.key, false)))).then(again); };
   const JS = new Map(); const fetchJson = (u) => { if (!JS.has(u)) JS.set(u, fetch(u).then((r) => r.json())); return JS.get(u); };
   function cStart() {
-    const r = C.r, s = S.cur.s, ex = examples(), mine = ex.filter((x) => x.rider === r.id).length;
+    const r = C.r, s = S.cur.s, all = examples(), ex = all.filter((x) => !needsDisc(x)), mine = ex.filter((x) => x.rider === r.id).length;
+    probe(all, () => C.step === 'start' && cRender());
     const cards = [
       { img: pic(r, s), svg: riderSvg(r), rec: true, title: S.cur.dirty ? t('stKeep') : t('stThis'), sub: S.cur.dirty ? t('stKeepSub') : t('stThisSub'), go: () => cGo('paint') },
-      { svg: I.star, title: t('stExample'), sub: mine ? t('stExampleSub', mine, r.name) : t('stExampleNone', r.name, ex.length), disabled: !ex.length, go: () => { C.all = !mine; cGo('pick'); } },
+      { svg: I.star, title: t('stExample'), sub: mine ? t('stExampleSub', mine, r.name) : ex.length ? t('stExampleNone', r.name, ex.length) : t('stExampleDisc', all.filter((x) => x.rider === r.id).length, r.name), disabled: !ex.length, go: () => { C.all = null; cGo('pick'); } },
     ];
-    if (r.slots.length > 1) cards.push({ svg: I.copy, title: t('stCopy'), sub: t('stCopySub', r.name), go: () => cGo('copy') });
+    if (copyable(r).length) cards.push({ svg: I.copy, title: t('stCopy'), sub: t('stCopySub', r.name), go: () => cGo('copy') });
     cards.push({ svg: I.blank, title: t('stBlank'), sub: t('stBlankSub'), go: () => { App.blankSlot(); cGo('paint'); } });
     q('c', { h: t('qStart'), p: t('qStartP', r.name, App.slotLabel(s)), kind: 'big', cards });
   }
   function cPick() {
-    const r = C.r, all = examples(), list = C.all ? all : all.filter((x) => x.rider === r.id);
+    const r = C.r, all = examples(), shown = C.all ?? !all.some((x) => x.rider === r.id && !needsDisc(x));   // the others' when this rider has none usable
+    const list = (shown ? all : all.filter((x) => x.rider === r.id)).sort((a, b) => needsDisc(a) - needsDisc(b));
+    probe(all, () => C.step === 'pick' && cRender());
     const cards = list.map((x) => {
       const xr = RIDERS.find((y) => y.id === x.rider), xs = xr.slots.find((y) => y.id === x.slot);
-      const img = S.disc ? (TC.get('ex|' + S.discGen + '|' + x.key) || TC.set('ex|' + S.discGen + '|' + x.key, x.json().then((j) => App.skinOver(j, xr, xs)).then((o) => (o ? App.thumb(xr, xs, o) : null)).catch(() => null)).get('ex|' + S.discGen + '|' + x.key))
+      const img = x.comm ? x.comm.vignette : S.disc ? (TC.get('ex|' + S.discGen + '|' + x.key) || TC.set('ex|' + S.discGen + '|' + x.key, x.json().then((j) => App.skinOver(j, xr, xs)).then((o) => (o ? App.thumb(xr, xs, o) : null)).catch(() => null)).get('ex|' + S.discGen + '|' + x.key))
         : x.json().then((j) => j.png || null).catch(() => null);
-      return { img, svg: riderSvg(xr), title: x.name, sub: (x.author ? t('by', x.author).trim() + ' · ' : '') + xr.name + ' — ' + App.slotLabel(xs), tag: t(x.src === 'mine' ? 'tagMine' : x.src === 'comm' ? 'tagComm' : 'tagExample'),
-        go: async () => { const j = await x.json(); await App.applySkin(j, x.file ? { file: x.file } : null); syncC(); C.step = 'paint'; cRender(); } };
+      return { img, svg: riderSvg(xr), title: x.name, sub: needsDisc(x) ? t('exNeedDisc') : (x.author ? t('byA', x.author) + ' · ' : '') + xr.name + ' — ' + App.slotLabel(xs), disabled: needsDisc(x), tag: t(x.src === 'mine' ? 'tagMine' : x.src === 'comm' ? 'tagComm' : 'tagExample'),
+        go: async () => {
+          if (x.comm) { const { rgba } = await Galerie.chargerCalque(x.comm); await App.selectSlot(xr, xs); App.applyOver(Galerie.enSurcouche(rgba)); }
+          else { const j = await x.json(); await App.applySkin(j, x.file ? { file: x.file } : null); }
+          syncC(); C.step = 'paint'; cRender(); } };
     });
     const others = all.length - all.filter((x) => x.rider === r.id).length;
     const foot = [note(t('pickNote'))];
-    if (others) foot.push(link(C.all ? t('pickOnly', r.name) : t('pickAll', others), () => { C.all = !C.all; cPick(); }));
+    if (others) foot.push(link(shown ? t('pickOnly', r.name) : t('pickAll', others), () => { C.all = !shown; cPick(); }));
     foot.push(link('◀ ' + t('goBack'), () => cGo('start')));
-    q('c', { h: C.all ? t('qPickAll') : t('qPick', r.name), p: S.disc ? '' : t('pickNoDisc'), kind: 'tall', cards, foot });
+    q('c', { h: shown ? t('qPickAll') : t('qPick', r.name), p: S.disc ? '' : t('pickNoDisc'), kind: 'tall', cards, foot });
   }
+  const copyable = (r) => r.slots.filter((s) => s !== S.cur.s && (S.disc || painted(s)));   // without the disc, they are all the same mannequin
   function cCopy() {
     const r = C.r, cur = S.cur.s;
-    q('c', { h: t('qCopy', App.slotLabel(cur)), p: t('qCopyP'), kind: 'tall', cards: r.slots.filter((s) => s !== cur).map((s) => ({
-      img: pic(r, s), svg: riderSvg(r), title: App.slotLabel(s), dot: painted(s), go: async () => { await App.copyFrom(r, s); C.step = 'paint'; cRender(); } })),
+    q('c', { h: t('qCopy', App.slotLabel(cur)), p: t('qCopyP'), kind: 'tall', cards: copyable(r).map((s) => ({
+      img: pic(r, s), svg: riderSvg(r), title: App.slotLabel(s).split(' · ')[0], sub: App.slotLabel(s).split(' · ')[1] || '', dot: painted(s), go: async () => { await App.copyFrom(r, s); C.step = 'paint'; cRender(); } })),
       foot: [link('◀ ' + t('goBack'), () => cGo('start'))] });
   }
   function cDone() {
     const r = C.r, s = S.cur.s, G = St.G, inst = Wz.W.mode === 'wizard', psxWiz = inst && Wz.W.target === 'psx', any = Object.values(S.slots).some((x) => x.dirty);
     const cards = [];
     if (!inst || Wz.W.target === 'pc') cards.push({ svg: I.pc, rec: true, tag: t('tagPC'), title: t('doPC'), sub: G && G.handle ? t('doPCDir', G.name) : t('doPCSub'), disabled: !S.cur.dirty,
-      go: async () => { const x = await App.saveSkin(true); if (x && x.how && x.how !== 'cancel') { $('#skinWhere').hidden = false; } } });
+      go: async () => { const x = await App.saveSkin(true); if (x && x.how && x.how !== 'cancel') { C.saved = true; $('#skinWhere').hidden = false; } } });
     if (psxWiz) cards.push({ svg: I.psx, rec: true, tag: 'PlayStation', title: t('doPSXWiz'), sub: t('doPSXWizSub'), go: () => Wz.next() });
     else if (!inst) cards.push({ svg: I.psx, tag: 'PlayStation', title: t('doPSX'), sub: S.disc ? t('doPSXSub') : t('doPSXNeed'), disabled: !S.disc || !any, go: () => App.openBuild() });
     cards.push({ svg: I.file, title: t('doFile'), sub: t('doFileSub'), disabled: !S.cur.dirty, go: () => App.saveSkin(false) });
-    if (window.CB2Galerie && CB2Galerie.share) cards.push({ svg: I.share, title: t('doShare'), sub: t('doShareSub'), disabled: !S.cur.dirty, go: () => CB2Galerie.share('costume', S.cur) });
-    const w = $('#skinWhere'); w.hidden = !w.textContent;
+    if (window.Galerie) cards.push({ svg: I.share, tag: t('tagComm'), title: t('doShare'), sub: t('doShareSub'), disabled: !S.cur.dirty, go: shareC });
+    const w = $('#skinWhere'); w.hidden = !C.saved;
     q('c', { h: t('qDone'), p: S.cur.dirty ? t('qDoneP', r.name, App.slotLabel(s)) : t('qDoneNone'), kind: 'big', cards,
       foot: [w, link('◀ ' + t('backPaint'), () => cGo('paint')), link(t('another'), () => { C.top = null; cGo('rider'); })] });
   }
   $('#cDone').onclick = () => cGo('done');
+  // « Partager ma création » (galerie.js): a file (only the painted pixels) is downloaded, the GitHub form opens
+  async function who(name) {   // -> [name, author] or null
+    let au = ''; try { au = localStorage.getItem('cb2author') || ''; } catch (e) {}
+    const f = mk('div'); f.innerHTML = '<p class="mut"></p><label></label><input type="text" maxlength="40"><label></label><input type="text" maxlength="30">';
+    f.children[0].textContent = t('shareHow'); f.children[1].textContent = t('shareName'); f.children[2].value = name || ''; f.children[3].textContent = t('authorLbl'); f.children[4].value = au;
+    const r = await S.dialog(t('doShare'), f, [[t('cancel'), null], [t('shareGo'), () => [f.children[2].value.trim(), f.children[4].value.trim()], true]]);
+    if (r) try { localStorage.setItem('cb2author', r[1]); } catch (e) {}
+    return r;
+  }
+  async function shareC() {
+    const sl = S.cur, w = await who((sl.meta && sl.meta.name) || ''); if (!w) return;
+    const calque = sl.blank ? Galerie.exporterCalque(sl.over, null) : Galerie.exporterCalque(App.composite(), sl.orig);
+    const r = await Galerie.partager(calque, { type: 'tenue', rider: sl.r.id, slot: sl.s.id, partie: 'tout', base: sl.blank ? 'vierge' : 'original:' + sl.s.id, name: w[0], author: w[1] });
+    App.say(t('shareDone', r.fichier));
+  }
+  async function shareB() {
+    const w = await who($('#bName').value.trim()); if (!w) return;
+    const k = BD.baseIdx, base = k != null && BD.origs[k] ? BD.origs[k].rgba : Galerie.fondNeutre('planche');
+    const r = await Galerie.partager(Galerie.exporterCalque(BD.rgba, base), { type: 'planche', style: +$('#bStyle').value, boardType: +$('#bType').value,
+      base: k != null ? 'original:' + k : 'vierge', name: w[0], author: w[1] });
+    App.say(t('shareDone', r.fichier));
+  }
 
   // ---------- Board Editor
   const B2C = (rgba) => {   // a board as a picture: the top face above the bottom one, both rounded like the game's
@@ -260,8 +297,11 @@
     const cb = cardBoard(); if (cb) cards.push(own(cb, t('tagCard')));
     BD.EX.forEach((k) => { const name = t('ex' + k[0].toUpperCase() + k.slice(1)), rgba = BD.exRGBA(k);
       cards.push({ canvas: B2C(rgba), wide: true, title: name, sub: t('bExSub'), tag: t('tagExample'), go: () => { BD.load({ rgba, style: 0, type: 0, name }); paint({ name }); } }); });
-    BD.origs.forEach((o) => { const name = o.special ? 'SPECIAL ' + Board.STYLES[o.style] : Board.STYLES[o.style] + ' ' + (o.n + 1);
-      cards.push({ canvas: B2C(o.rgba), wide: true, title: name, sub: t('bGameSub'), tag: t('tagGame'), go: () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '' }); paint({ name }); } }); });
+    COMM.planche.forEach((c) => cards.push({ img: c.vignette, wide: true, title: c.name, sub: t('byA', c.author), tag: t('tagComm'), go: async () => {
+      const { rgba } = await Galerie.chargerCalque(c), k = /^original:(\d+)$/.exec(c.base || ''), o = k && BD.origs[+k[1]];
+      BD.load({ rgba: Galerie.recomposer(o ? o.rgba : Galerie.fondNeutre('planche'), rgba), style: c.style || 0, type: c.boardType || 0, name: c.name, origIdx: o ? +k[1] : null }); paint({ name: c.name }); } }));
+    BD.origs.forEach((o, idx) => { const name = o.special ? 'SPECIAL ' + Board.STYLES[o.style] : Board.STYLES[o.style] + ' ' + (o.n + 1);
+      cards.push({ canvas: B2C(o.rgba), wide: true, title: name, sub: t('bGameSub'), tag: t('tagGame'), go: () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name }); } }); });
     q('b', { h: t('qBoard'), p: t('qBoardP'), kind: 'wide', cards, foot: [S.disc ? null : note(t('bNoDiscNote'))] });
   }
   function bStart() {
@@ -276,7 +316,7 @@
     if (!inst || Wz.W.target === 'pc') cards.push({ svg: I.pc, rec: true, tag: t('tagPC'), title: t('doPCb'), sub: G && G.handle ? t('doPCDirB', G.name) : t('doPCSubB'), go: () => BD.savePC() });
     if (!inst || Wz.W.target === 'psx') cards.push({ svg: I.card, tag: 'PlayStation', title: t('doCard'), sub: t('doCardSub'), go: () => { psx.hidden = false; layout('b'); } });
     cards.push({ svg: I.file, title: t('doPng'), sub: t('doPngSub'), go: () => $('#bExport').click() });
-    if (window.CB2Galerie && CB2Galerie.share) cards.push({ svg: I.share, title: t('doShare'), sub: t('doShareSub'), go: () => CB2Galerie.share('board', BD.rgba) });
+    if (window.Galerie) cards.push({ svg: I.share, tag: t('tagComm'), title: t('doShare'), sub: t('doShareSub'), go: shareB });
     psx.hidden = true;
     q('b', { h: t('qDoneB'), p: t('qDonePB'), kind: 'big', cards, head: [$('#bMeta')],
       foot: [psx, $('#bPCInfo'), link('◀ ' + t('backPaint'), () => bGo('paint')), link(t('anotherB'), () => { B.pick = null; bGo('board'); })] });
