@@ -823,6 +823,31 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
     /* groupe pleine largeur : ses grands membres qui touchent un bord sont du fond (prolongé) ; un petit (flèche,
      * curseur) jamais : la marge serait faite de ses morceaux */
     for (int i = 0; i < n; i++) if (cls[i] == C_FG && cd[uf_find(i)] == 1 << 30) cls[i] = (bx[i].x0 <= 1 || bx[i].x1 >= w - 1) && (bx[i].x1 - bx[i].x0) * (bx[i].y1 - bx[i].y0) >= 32 * 32 && !shard(&rp[i]) ? C_BG : C_MID;
+    /* ... sauf un élément posé PAR-DESSUS le fond déjà dessiné (la moitié de sa boîte sur des morceaux de fond dessinés
+     * avant lui) et qui ne va pas d'un bord à l'autre : le panneau BOARD PARK de l'écran des modes, agrandi quand
+     * il est choisi, touche le bord gauche ; pris pour du fond, la marge était faite de ses morceaux (traînée de lettres
+     * et bande orange jusqu'au bord). Il est dessiné à son rang, sa partie hors de l'écran 4:3 montrée telle quelle. */
+    for (int i = 0; i < n; i++) {
+        if (cls[i] != C_BG || grp[i] >= 0 || rp[i].kind > 1 || !rp[i].textured) continue;
+        if (bx[i].x0 <= 1 && bx[i].x1 >= w - 1) continue;   /* sol, ciel : d'un bord à l'autre */
+        int x0 = bx[i].x0 < 0 ? 0 : bx[i].x0, x1 = bx[i].x1 > w ? w : bx[i].x1, y0 = bx[i].y0 < 0 ? 0 : bx[i].y0, y1 = bx[i].y1 > h ? h : bx[i].y1;
+        if (x1 <= x0 || y1 <= y0) continue;
+        long dessous = 0;                                 /* surface couverte par du fond dessiné avant (boîtes, recouvrements comptés une fois au plus par ligne de carreaux) */
+        for (int j = 0; j < i; j++) {
+            if (cls[j] != C_BG || rp[j].kind > 1) continue;
+            int a0 = bx[j].x0 > x0 ? bx[j].x0 : x0, a1 = bx[j].x1 < x1 ? bx[j].x1 : x1, b0 = bx[j].y0 > y0 ? bx[j].y0 : y0, b1 = bx[j].y1 < y1 ? bx[j].y1 : y1;
+            if (a1 > a0 && b1 > b0) dessous += (long)(a1 - a0) * (b1 - b0);
+        }
+        if (dessous * 2 < (long)(x1 - x0) * (y1 - y0)) continue;
+        /* et un élément agrandi ou réduit (sa texture n'est pas posée texel pour texel : panneau qui grossit quand il est
+         * choisi), pas un morceau d'image du fond posé tel quel au bas des carreaux (le sol de l'écran des modes, 1:1,
+         * recouvre leur dernière rangée et a lui aussi beaucoup de texels transparents : son bord de neige) */
+        int u0 = 255, u1 = 0;
+        if (rp[i].kind == 1) { u0 = 0; u1 = rp[i].w - 1; }
+        else for (int k = 0; k < 3; k++) { int u = rp[i].v[k].u; if (u < u0) u0 = u; if (u > u1) u1 = u; }
+        int uw = u1 - u0 + 1, bw = bx[i].x1 - bx[i].x0;
+        if (uw > 0 && (bw * 10 > uw * 12 || bw * 12 < uw * 10)) cls[i] = C_MID;
+    }
     /* déplacement par élément, avec mémoire : un élément déplacé à l'image précédente (même texture, même place) garde son
      * déplacement tant qu'il reste là, même si un élément de passage le relie à d'autres (lettres du rideau de
      * transition entre BOARDER et WEAR, libellé qui apparaît) en un groupe pleine largeur : le portrait collé au bord ne
@@ -970,6 +995,19 @@ static void wide_pixels(const u16 *src, int Ssrc, int ox, int oy, int w, int h, 
         for (int X = (M + w) * S; X < Wd * S; X++) row[X] = SENT;
         const u16 *s = src + (size_t)((oy * Ssrc + Y * Ssrc / S) % (512 * Ssrc)) * (1024 * Ssrc);
         for (int X = 0; X < w * S; X++) row[M * S + X] = s[(ox * Ssrc + X * Ssrc / S) % (1024 * Ssrc)];
+    }
+    /* fond noir (écrans de chargement « Now Loading… » : photo, nom de la figure et dessin du rider sur du noir) : la
+     * marge de ce côté reste noire. Synthétisée, elle était faite des pavés de la bande du bord, et ce qui la traverse
+     * (le bras du rider au bord droit) y était recopié jusqu'au bord de l'écran. Noir : 70 % au moins de la bande de 12
+     * colonnes au ras du bord, à moins de 4 sur 31 par composante. */
+    for (int side = 0; side < 2; side++) {
+        long tot = 0, noir = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < 12 && x < w; x++) {
+            u16 c = wb[(size_t)(y * S + S / 2) * st + (M + (side ? w - 1 - x : x)) * S + S / 2] & 0x7fff;
+            tot++; noir += (c & 31) < 4 && (c >> 5 & 31) < 4 && (c >> 10 & 31) < 4;
+        }
+        if (!tot || noir * 10 < tot * 7) continue;
+        for (int Y = 0; Y < h * S; Y++) { u16 *row = wb + (size_t)Y * st; int x0 = side ? (M + w) * S : 0, x1 = side ? Wd * S : M * S; for (int X = x0; X < x1; X++) row[X] = 0; }
     }
     synth_margins(S, M, w, h, Wd, 12);   /* sans primitives on ignore ce qui est fond ou élément : bande étroite, au ras du bord */
 }

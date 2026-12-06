@@ -34,7 +34,8 @@ TENUES ET PLANCHES PERSO
     facultatifs cb2name, cb2style = Free Style / All-Around / Alpine, cb2type = Type-1..3), cartes mémoire écrites
     par le site (.srm, .mcd) ou sauvegardes brutes de 16 Ko. Choisis-en une dans l'onglet PERSO : le jeu la voit
     comme la planche « Original » de la carte mémoire. Dans le jeu : OPTIONS > BOARD EDIT, puis l'outil Load de
-    l'éditeur. Ton fichier de carte mémoire n'est pas modifié.
+    l'éditeur. Ton fichier de carte mémoire n'est pas modifié. Un PNG avec cb2slot = place 0..20 (0-5 FREESTYLE 1-6,
+    6-11 ALL AROUND 1-6, 12-17 ALPINE 1-6, 18-20 SPECIAL) remplace ce design du jeu, dans les menus et en course.
 
 TOUCHES
   Clavier : flèches, X = croix, C = rond, S = carré, D = triangle, Entrée = START, Retour arrière = SELECT,
@@ -93,7 +94,9 @@ CUSTOM OUTFITS AND BOARDS
   - customboards: 128 x 64 PNG boards (the site's board editor "Export PNG"; optional text chunks cb2name,
     cb2style = Free Style / All-Around / Alpine, cb2type = Type-1..3), memory cards written by the site (.srm, .mcd)
     or raw 16 KB saves. Pick one in the PERSO tab: the game sees it as the memory card's "Original" board. In game:
-    OPTIONS > BOARD EDIT, then the editor's Load tool. Your memory card file is not changed.
+    OPTIONS > BOARD EDIT, then the editor's Load tool. Your memory card file is not changed. A PNG with cb2slot =
+    place 0..20 (0-5 FREESTYLE 1-6, 6-11 ALL AROUND 1-6, 12-17 ALPINE 1-6, 18-20 SPECIAL) replaces that game design,
+    in the menus and in races.
 
 KEYS
   Keyboard: arrows, X = cross, C = circle, S = square, D = triangle, Enter = START, Backspace = SELECT,
