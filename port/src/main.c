@@ -1430,12 +1430,13 @@ static void etat_chauffe(const char *path) {
     }
     void (*hook)(void) = game_vblank_hook; int vg = vit_gte_on; u32 f0 = ch_f0 = gpu_flips;
     game_vblank_hook = chauffe_vb; ch_vb = 0; etat_now = 0;
+    gpu_garde_essai(1);                                         /* sans interpolation : image agrandie du 2e changement d'image */
     while (etat_now != 2) { vit_gte_on = 0; run_frame(); if (P->frame_done) chauffe_vb(); }   /* en course, le VBlank tombe dans une fonction lisible : run_frame rend la main au tour suivant (etat_now = 2) */
     etat_now = 0; game_vblank_hook = hook; vit_gte_on = vg;
+    gpu_garde_essai(0);
     { s16 t[4096 * 2]; while (spu_out_pull(t, 4096) > 0) ; }   /* son de l'essai jeté */
     u32 meta;
     gpu_rec_garde = gpu_flips - f0 >= 2;
-    if (gpu_rec_garde) gpu_garde_prendre();                     /* sans interpolation : image agrandie de l'essai */
     if (!etat_charger(path, &meta)) fprintf(stderr, "sauvegarde rapide : rechargement après l'essai impossible (%s)\n", etat_erreur);
     gpu_rec_garde = 0;
 #ifdef _WIN32

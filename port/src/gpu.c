@@ -1078,6 +1078,7 @@ static double gp_now(void) { return 0; }
  * profondeur (5 %), son morceau étant de l'autre côté de l'arête (pas deux surfaces qui se recouvrent : rider, objets) ;
  * la plus proche si plusieurs. La décision ne dépend que de la position du sommet : la même dans tous ses triangles.
  * La mémoire vidéo d'origine n'est pas touchée (affichage seulement). */
+static void hg_flip(void);
 static int tri_setup(Prim *p);
 #define JT_C 8                            /* cellules de 8 x 8 pixels d'origine */
 #define JT_H (1 << 14)
@@ -1137,7 +1138,8 @@ static int jt_contact(const Prim *list, const Vtx *v, int s0, int s1, int *nx, i
     return found;
 }
 static void joints_t(Prim *list, int n) {
-    if (gpu_scale < 2 || !(gpu_subpixel || gpu_interp) || n < 2) return;
+    static int coupe = -1; if (coupe < 0) coupe = getenv("CB2_SANS_JOINTS") != 0;   /* test : CB2_SANS_JOINTS=1 coupe la passe */
+    if (coupe || gpu_scale < 2 || !(gpu_subpixel || gpu_interp) || n < 2) return;
     /* arêtes des triangles 3D, rangées par cellule (boîte de l'arête élargie d'un pixel) */
     memset(jt_cnt, 0, sizeof jt_cnt);
     long tot = 0;
@@ -1995,7 +1997,7 @@ void gpu_gp1(u32 v) {
     case 0x02: irq = 0; break;
     case 0x03: disp_off = v & 1; break;
     case 0x04: dma_dir = v & 3; break;
-    case 0x05: if ((v & 0x7fffe) != (u32)(disp_x | disp_y << 10)) { gpu_flips++; if (gpu_d2on) { d2c ^= 1; d2n[d2c] = 0; } rec_flip(v & 0x3fe, (v >> 10) & 0x1ff); } disp_x = v & 0x3fe; disp_y = (v >> 10) & 0x1ff; break;
+    case 0x05: if ((v & 0x7fffe) != (u32)(disp_x | disp_y << 10)) { gpu_flips++; if (gpu_d2on) { d2c ^= 1; d2n[d2c] = 0; } rec_flip(v & 0x3fe, (v >> 10) & 0x1ff); disp_x = v & 0x3fe; disp_y = (v >> 10) & 0x1ff; hg_flip(); } disp_x = v & 0x3fe; disp_y = (v >> 10) & 0x1ff; break;
     case 0x06: h1 = v & 0xfff; h2 = (v >> 12) & 0xfff; break;
     case 0x07: v1 = v & 0x3ff; v2 = (v >> 10) & 0x3ff; break;
     case 0x08: disp_mode = v & 0x7f; break;
@@ -2068,13 +2070,15 @@ float gpu_hproj(void) { return fz.on ? fz.hproj : gte_hproj; }
 
 /* Affichage sans images enregistrées (sans interpolation, captures --shot) juste après une sauvegarde rapide rechargée :
  * la copie agrandie est refaite depuis la mémoire vidéo d'origine (gpu_state), donc l'image affichée et la suivante (déjà
- * en partie dessinée avant la sauvegarde) sortaient en graphismes d'origine. L'essai de main.c (etat_chauffe) va jusqu'à
- * la 2e image du jeu, dessinée entièrement en HD : gpu_garde_prendre en copie la partie affichée de l'image agrandie ;
- * au rechargement, l'affichage la montre (gpu_garde) jusqu'à ce que le jeu ait redessiné son image après le chargement
- * (2e changement d'image), comme gpu_rec_garde avec l'interpolation. Affichage seulement : rien du jeu n'est touché. */
-static u16 *hg_buf; static int hg_pret, hg_on, hg_x, hg_y, hg_w, hg_h, hg_S; static u32 hg_f0;
-void gpu_garde_prendre(void) {
-    hg_pret = 0;
+ * en partie dessinée avant la sauvegarde) sortaient en graphismes d'origine. Pendant l'essai de main.c (etat_chauffe,
+ * gpu_garde_essai), au 2e changement d'image (la 1re image du jeu dessinée entièrement après le chargement, donc en HD),
+ * la partie affichée de l'image agrandie est copiée (hg_flip) ; au rechargement, l'affichage la montre (gpu_garde)
+ * jusqu'au même 2e changement d'image, où le jeu montre cette image-là : elle est tenue, jamais en avance sur la suite.
+ * (Prise à la fin de l'essai, elle avait souvent une image de plus : en course, l'essai ne s'arrête qu'à la sortie de la
+ * fonction lisible en cours, après un changement d'image de plus ; la suite revenait alors en arrière d'une image.)
+ * Comme gpu_rec_garde avec l'interpolation. Affichage seulement : rien du jeu n'est touché. */
+static u16 *hg_buf; static int hg_pret, hg_on, hg_essai, hg_x, hg_y, hg_w, hg_h, hg_S; static u32 hg_f0, hg_e0;
+static void hg_copie(void) {
     if (!gpu_hvram) return;
     sync_rendu(); gpu_flush();
     if (hv_stale) return;                         /* mode fluide : l'image agrandie n'est pas dessinée (images enregistrées) */
@@ -2085,6 +2089,12 @@ void gpu_garde_prendre(void) {
     if (!hg_buf || hg_S != S) { free(hg_buf); hg_buf = malloc(st * 512 * S * 2); hg_S = hg_buf ? S : 0; if (!hg_buf) return; }
     for (int j = 0; j < h * S; j++) { size_t r = (size_t)((y * S + j) % (512 * S)) * st; memcpy(hg_buf + r, gpu_hvram + r, st * 2); }
     hg_x = x; hg_y = y; hg_w = w; hg_h = h; hg_pret = 1;
+}
+/* changement d'image affichée (GP1(05), après la mise à jour du coin) : pendant l'essai, le 2e est celui qu'on garde */
+static void hg_flip(void) { if (hg_essai && gpu_flips - hg_e0 == 2) { hg_essai = 0; hg_copie(); } }
+/* début (1) et fin (0) de l'essai d'une sauvegarde rapide */
+void gpu_garde_essai(int on) {
+    if (on) { hg_pret = 0; hg_essai = 1; hg_e0 = gpu_flips; } else hg_essai = 0;
 }
 /* 1 : montrer l'image gardée (*buf, coin *x, *y, même format que gpu_hvram) au lieu de l'image affichée de taille w x h */
 int gpu_garde(const u16 **buf, int *x, int *y, int w, int h) {
