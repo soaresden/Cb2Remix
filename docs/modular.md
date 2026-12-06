@@ -1176,3 +1176,20 @@ un mode permis (`MODESV`). Les crochets des 6 overlays sont retirés (le vent re
   à l'écran BOARD.
 - Paquet : ops de `crew` reprises de la reconstruction sous Windows (ops `b`, lettres, gardées du paquet), début de
   `options` (padto, bloc des interrupteurs, mot du tas) recalculé, le reste de `options` gardé.
+
+v100 : **Planches en mosaïque** (mod `boardlist`, même bit 22). Retour du propriétaire sur la v95 (« je t'ai dit d'avoir
+une mosaïque plutôt ») : l'écran BOARD montre toutes les planches en même temps, une colonne par style (FREE STYLE,
+ALL-AROUND, ALPINE ; x 8 + 64 × style), une ligne par genre (y 98 + 20 × genre : planche perso, TYPE-1..3, SPECIAL,
+MAX ; une case n'existe que si la planche est permise, `mkrows` par colonne). Cases de 56 × 14, la survolée 66 × 18 et
+pleine lumière (0x808080 ; les autres 0x404040). En haut à droite : la bannière du style survolé (func_80070450) et
+l'étiquette du jeu de la planche (TYPE-n / SPECIAL, planche perso, MAX de msp) au-dessus de ses stats. Gauche / Droite
+change de colonne en gardant le genre (`findk`), Haut / Bas parcourt la colonne ; Half-pipe (mode 7) : une seule
+colonne. Le motif (L1 / R1) est commun aux trois TYPE d'un style, comme dans le jeu : leurs trois cases ont la même
+image.
+- Boucle des colonnes (`col` / `coln`, colonne courante à COL = 0x64(sp), style survolé gardé à CUR = 0x60(sp)) autour
+  de la boucle des lignes ; ROWS est refait pour le style survolé avant l'étiquette et les stats.
+- Piège : `lbu t7, ROWS(t0)` suivi d'un `sll` sur t7 (délai de chargement du R3000) : seule la 1re case avait le bon y,
+  les autres prenaient l'ancien t7 (une adresse de primitive). `nop` ajouté. Et un état sauvegardé pris dans le hub
+  garde l'overlay du menu (0x8006B2D0) déjà chargé : refaire l'état après chaque changement du code.
+- Vérifié dans le portage : Free Style (déplacements dans les 4 sens, MAX, SPECIAL, X valide : le hub montre ALL / SP),
+  Half-pipe (une colonne). Non vérifié : la case de la planche perso (carte sans planche perso).

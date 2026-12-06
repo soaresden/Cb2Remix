@@ -1,15 +1,16 @@
-# Planches en groupes (mod `boardlist` : liste en v88, groupes ensuite) : l'écran BOARD (carrousel 3D d'une planche qui
-# tourne, puis l'écran DESIGN) devient un seul écran, dans le style du jeu, où toutes les planches du groupe sont
-# dessinées à plat avec leur vraie texture.
+# Planches en mosaïque (mod `boardlist` : liste en v88, groupes en v95, mosaïque en v100) : l'écran BOARD (carrousel 3D
+# d'une planche qui tourne, puis l'écran DESIGN) devient un seul écran, dans le style du jeu, où toutes les planches
+# sont dessinées à plat avec leur vraie texture, en grille.
 #
-# - Un groupe par style (FREE STYLE, ALL-AROUND, ALPINE) : la bannière du style et ses flèches sont celles du jeu
-#   (func_80070450, func_8005C490) ; Gauche / Droite change de groupe, comme dans le jeu (mode 7, half-pipe : un seul
-#   style, pas de flèches, comme dans le jeu).
-# - Dans le groupe, une ligne par planche, aux places du jeu (y 0x5C pour la planche perso, 0x72 + 22 n pour
-#   TYPE-1..3 / SPECIAL, la ligne MAX dessous) : à gauche l'image de la planche (POLY_FT4 depuis son image déjà en
-#   VRAM, chargée de BOARD.DAT par le jeu), à droite son étiquette du jeu (func_8007021C, TYPE-n ; func_80070704,
-#   planche perso ; la routine msp du mod max pour MAX). Haut / Bas choisit la planche ; la choisie est plus grande
-#   et pleine lumière (les autres assombries) et son étiquette est celle « choisie » du jeu.
+# - Une colonne par style (FREE STYLE, ALL-AROUND, ALPINE ; x GX + CW x style), une ligne par genre (y GY + RH x
+#   genre : planche perso, TYPE-1, TYPE-2, TYPE-3, SPECIAL, MAX) : chaque case montre l'image de la planche (POLY_FT4
+#   depuis son image déjà en VRAM, chargée de BOARD.DAT par le jeu). Une case n'existe que si la planche est permise
+#   (planche perso dans la colonne de son style, SPECIAL selon les verrous, MAX si le mod max est actif). Gauche /
+#   Droite change de colonne en gardant le genre (sinon le plus proche au-dessus), Haut / Bas parcourt la colonne
+#   (mode 7, half-pipe : une seule colonne, comme le jeu n'offre qu'un style). La planche survolée est plus grande et
+#   pleine lumière (les autres assombries) ; la bannière du jeu (func_80070450) nomme son style et son étiquette du jeu
+#   (func_8007021C, TYPE-n / SPECIAL ; func_80070704, planche perso ; la routine msp du mod max pour MAX) est en haut à
+#   droite, au-dessus de ses stats.
 # - Ses stats à droite, avec les routines et les tables du jeu : étiquettes MAXSPEED / RESPONSE / STABILITY
 #   (func_8005CC78, ids D_8007D048, places D_8007D098) et barres en dégradé (func_8005C6F4, couleurs D_8007D0A4),
 #   longueur = 9 x valeur (D_8007D050 : style x 24 + type x 6 + 2 n) ; MAX : 10 partout (comme le mod max en course).
@@ -60,14 +61,14 @@ MAXB_SITE, MAXB_ORIG = 0x8006B68C, 0x0C01731E  # jal func_8005CC78 ; mod max : j
 OVH_LW = 0x80028160                            # 2e mot de ovh (mod max) : lw t0, FLAGB - 0x80030000(at)
 MSP = 0x8001B790                               # msp du mod max (boardmax.MSP) : étiquette « MAX »
 # présentation (écran 320 x 240)
-YT, RH = 0x72, 22               # y de l'étiquette TYPE-1 (jeu), écart des lignes (jeu)
-LX = 0x80                       # x des étiquettes (jeu)
-MXX, MXY = 140, -2              # étiquette MAX (msp) : x, décalage en y (boardmax : 200 sous SPECIAL à 180)
-BX, BW, BH = 40, 80, 20         # image d'une planche (x, largeur, hauteur) ...
-SX, SW, SH = 24, 100, 25        # ... et de la planche choisie
-BY = -122                       # centre de l'image en y, primitive (écran - 120), par rapport au y de la ligne
-ON, OFF = 0x808080, 0x484848
-TX, TY = SX + SW // 2, 236      # TOP / BOTTOM, centré sous les planches (police : 8 px par lettre, dessinée au-dessus de son y)
+YT, RH = 0x72, 20               # y de la 1re ligne de mkrows (non utilisé pour le dessin) ; écart des lignes de la grille
+GX, GY, CW = 8, 98, 64          # grille : x de la 1re colonne, y du centre de la ligne 0 (planche perso), écart des colonnes
+BW, BH = 56, 14                 # image d'une planche de la grille (largeur, hauteur) ...
+SD, SH = 5, 18                  # ... la survolée : 2 x SD de plus en largeur, hauteur SH
+LBX, LBY = 224, 0x44            # étiquette du jeu de la planche survolée (en haut à droite, au-dessus des stats)
+MXY = -2                        # étiquette MAX (msp) : décalage en y
+ON, OFF = 0x808080, 0x404040
+TX, TY = GX + (3 * CW - 8) // 2, 236   # TOP / BOTTOM, centré sous la grille (police : 8 px par lettre, dessinée au-dessus de son y)
 HX, HY = 200, 236               # L1 R1 : DESIGN
 FONT = 1
 STRS = [('s_top', b'TOP'), ('s_bot', b'BOTTOM'), ('s_hint', b'L1 R1 : DESIGN')]
@@ -76,6 +77,7 @@ FR = 0xA8
 ROWS = 0x20                     # 6 octets : genre de chaque ligne (0 perso, 1..4 type 0..3, 5 MAX)
 K, M, FLB, CST, CTY, LO, HI, YB = 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44
 LOT, LI, LY, LK, SIDE, HF = 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C
+CUR, COL = 0x60, 0x64           # style de la planche survolée ; colonne en cours de dessin
 SAVE = 0x80                     # s0..s7, fp, ra
 
 
@@ -155,10 +157,6 @@ def source(lab):
           # bannière du style, flèches (pas en mode 7)
           'f1:', 'move a0, s0', 'move a1, s7', 'addiu a2, zero, 0x68', 'addiu a3, zero, 0x40', 'addiu t0, zero, 10', 'sw t0, 0x10(sp)',
           'jal 0x80070450', 'sw s6, 0x14(sp)', 'move s7, v0',
-          f'lw t0, {HI}(sp)', f'lw t1, {LO}(sp)', 'nop', 'subu t0, t0, t1', 'slti t0, t0, 2', 'bnez t0, f2', 'move a0, s0',
-          'move a1, s7', 'addiu a2, zero, 0x50', 'addiu a3, zero, 0x44', 'jal 0x8005C490', 'sw zero, 0x10(sp)',
-          'move a0, s0', 'move a1, v0', 'addiu a2, zero, 0xE0', 'addiu a3, zero, 0x44', 'addiu t0, zero, 1', 'jal 0x8005C490',
-          'sw t0, 0x10(sp)', 'move s7, v0',
           # entrée 10 de l'OT courante : *(ots + 20 i + 4) + 40
           'f2:', 'jal 0x8002E228', 'nop', 'sll t0, v0, 2', 'addu t0, t0, v0', 'sll t0, t0, 2', 'addu t0, t0, s0', 'lw t0, 4(t0)', 'nop',
           'addiu t0, t0, 40', f'sw t0, {LOT}(sp)',
@@ -168,23 +166,30 @@ def source(lab):
           'f3:', 'divu v0, t2', 'mflo t3', 'mfhi t4', 'andi t3, t3, 1', f'sw t3, {SIDE}(sp)',
           'addiu t5, zero, 8', 'slti t1, t4, 8', 'beqz t1, f4', 'subu t1, t2, t4', 'move t5, t4',
           'f4:', 'slti t6, t1, 8', 'beqz t6, f5', 'nop', 'move t5, t1',
-          'f5:', f'sw t5, {HF}(sp)', f'sw zero, {LI}(sp)']
-    # boucle des lignes
-    S += ['row:', f'lw t9, {LI}(sp)', 'nop', 'slt t0, t9, s3', 'beqz t0, stats', 'addu t0, sp, t9', f'lbu t7, {ROWS}(t0)',
-          f'lw t8, {YB}(sp)', 'sll t1, t9, 4', 'sll t2, t9, 2', 'addu t1, t1, t2', 'sll t2, t9, 1', 'addu t1, t1, t2', 'addu t8, t8, t1',
+          'f5:', f'sw t5, {HF}(sp)', f'sw s6, {CUR}(sp)', f'lw t0, {LO}(sp)', 'nop', f'sw t0, {COL}(sp)']
+    # boucle des colonnes (styles LO .. HI - 1) : les lignes de chacune (mkrows), puis retour à celle du curseur
+    S += ['col:', f'lw s6, {COL}(sp)', f'lw t1, {HI}(sp)', 'nop', 'slt t0, s6, t1', 'beqz t0, cold', 'nop',
+          'jal mkrows', f'sw zero, {LI}(sp)', 'j row', 'nop',
+          'coln:', f'lw t0, {COL}(sp)', 'nop', 'addiu t0, t0, 1', 'j col', f'sw t0, {COL}(sp)',
+          'cold:', f'lw s6, {CUR}(sp)', 'jal mkrows', 'nop', 'j lbl', 'nop']
+    # boucle des lignes d'une colonne : t8 = y du centre de la case (GY + RH x genre)
+    S += ['row:', f'lw t9, {LI}(sp)', 'nop', 'slt t0, t9, s3', 'beqz t0, coln', 'addu t0, sp, t9', f'lbu t7, {ROWS}(t0)', 'nop',
+          'sll t1, t7, 4', 'sll t2, t7, 2', 'addu t1, t1, t2', f'addiu t8, t1, {GY}',
           f'sw t8, {LY}(sp)', f'sw t7, {LK}(sp)',
           # motif d (t4) : perso 23, TYPE style x 6 + K, SPECIAL 18 + style, MAX M
           'addiu t4, zero, 23', 'beqz t7, rd', 'addiu t1, zero, 4', 'beq t7, t1, rsp', 'addiu t1, zero, 5', 'beq t7, t1, rmx', 'nop',
           f'lw t4, {K}(sp)', 'sll t1, s6, 2', 'sll t2, s6, 1', 'addu t1, t1, t2', 'j rd', 'addu t4, t4, t1',
           'rsp:', 'j rd', 'addiu t4, s6, 18',
           'rmx:', f'lw t4, {M}(sp)', 'nop',
-          # géométrie : t5 x0, t6 x1, t3 demi-hauteur, t0 couleur (primitives : x - 160, y - 120)
-          'rd:', f'addiu t5, zero, {BX - 160}', f'addiu t6, zero, {BX + BW - 160}', f'addiu t3, zero, {BH * 8 // 2}',
-          f'lui t0, {OFF >> 16 | 0x2C00:#x}', 'bne t9, s2, rg', f'ori t0, t0, {OFF & 0xffff:#x}',
-          f'addiu t5, zero, {SX - 160}', f'addiu t6, zero, {SX + SW - 160}', f'addiu t3, zero, {SH * 8 // 2}',
+          # géométrie : t5 x0, t6 x1, t3 demi-hauteur, t0 couleur (primitives : x - 160, y - 120) ; survolée : même
+          # colonne que le curseur (CUR) et même ligne (s2)
+          'rd:', 'sll t1, s6, 6', f'addiu t5, t1, {GX - 160}', f'addiu t6, t1, {GX + BW - 160}', f'addiu t3, zero, {BH * 8 // 2}',
+          f'lui t0, {OFF >> 16 | 0x2C00:#x}', f'ori t0, t0, {OFF & 0xffff:#x}', f'lw t1, {CUR}(sp)', 'nop', 'bne s6, t1, rg', 'nop',
+          'bne t9, s2, rg', 'nop',
+          f'addiu t5, t5, -{SD}', f'addiu t6, t6, {SD}', f'addiu t3, zero, {SH * 8 // 2}',
           f'lui t0, {ON >> 16 | 0x2C00:#x}', f'ori t0, t0, {ON & 0xffff:#x}',
           'rg:', 'sw t0, 4(s7)', f'lw t1, {HF}(sp)', 'nop', 'mult t3, t1', 'mflo t3', 'sra t3, t3, 6',
-          f'addiu t2, t8, {BY}', 'subu t1, t2, t3', 'addu t2, t2, t3', 'sll t1, t1, 16', 'sll t2, t2, 16',
+          'addiu t2, t8, -120', 'subu t1, t2, t3', 'addu t2, t2, t3', 'sll t1, t1, 16', 'sll t2, t2, 16',
           'andi t5, t5, 0xFFFF', 'andi t6, t6, 0xFFFF',
           'or t0, t1, t5', 'sw t0, 8(s7)', 'or t0, t1, t6', 'sw t0, 0x10(s7)', 'or t0, t2, t5', 'sw t0, 0x18(s7)', 'or t0, t2, t6', 'sw t0, 0x20(s7)',
           # dd = d < 16 ? d : d - 16 ; u = (dd & 1) x 128 ; v = (dd >> 2) x 64 + 32 x SIDE
@@ -199,13 +204,14 @@ def source(lab):
           # lien : OT[10]
           f'lw t0, {LOT}(sp)', 'lui t6, 0xFF', 'lw t5, 0(t0)', 'ori t6, t6, 0xFFFF', 'and t7, t5, t6', 'lui t1, 0x0900', 'or t7, t7, t1', 'sw t7, 0(s7)',
           'lui t1, 0xFF00', 'and t5, t5, t1', 'and t7, s7, t6', 'or t5, t5, t7', 'sw t5, 0(t0)', 'addiu s7, s7, 40',
-          # étiquette du jeu : 10 = choisie, 11 = non
-          f'lw t7, {LK}(sp)', f'lw t9, {LI}(sp)', f'lw a3, {LY}(sp)', 'addiu t0, zero, 11', 'bne t9, s2, rl1', 'move a0, s0', 'addiu t0, zero, 10',
-          'rl1:', 'sw t0, 0x10(sp)', 'move a1, s7', f'addiu a2, zero, {LX}', 'bnez t7, rl2', 'addiu t1, zero, 5',
-          'jal 0x80070704', 'nop', 'j rl9', 'nop',
-          'rl2:', 'beq t7, t1, rl3', 'addiu t1, t7, -1', 'jal 0x8007021C', 'sw t1, 0x14(sp)', 'j rl9', 'nop',
-          'rl3:', 'xori t4, t0, 11', f'addiu a2, zero, {MXX}', f'jal {MSP:#x}', f'addiu a3, a3, {MXY}',
-          'rl9:', 'move s7, v0', f'lw t9, {LI}(sp)', 'nop', 'addiu t9, t9, 1', 'j row', f'sw t9, {LI}(sp)']
+          f'lw t9, {LI}(sp)', 'nop', 'addiu t9, t9, 1', 'j row', f'sw t9, {LI}(sp)']
+    # étiquette du jeu de la planche survolée (« choisie » : 10), en haut à droite
+    S += ['lbl:', 'addu t0, sp, s2', f'lbu t7, {ROWS}(t0)', 'move a0, s0', 'move a1, s7', f'addiu a2, zero, {LBX}', f'addiu a3, zero, {LBY}',
+          'addiu t0, zero, 10', 'sw t0, 0x10(sp)', 'bnez t7, lb2', 'addiu t1, zero, 5',
+          'jal 0x80070704', 'nop', 'j lb9', 'nop',
+          'lb2:', 'beq t7, t1, lb3', 'addiu t1, t7, -1', 'jal 0x8007021C', 'sw t1, 0x14(sp)', 'j lb9', 'nop',
+          'lb3:', 'addiu t4, zero, 1', f'jal {MSP:#x}', f'addiu a3, a3, {MXY}',
+          'lb9:', 'move s7, v0']
     # stats de la planche choisie : t5 = sa ligne de D_8007D050 (style x 24 + type x 6), t7 = genre
     S += ['stats:', 'addu t0, sp, s2', f'lbu t7, {ROWS}(t0)', f'lw t1, {CTY}(sp)', 'beqz t7, st1', 'nop', 'addiu t1, t7, -1',
           'st1:', 'sll t2, t1, 1', 'addu t1, t1, t2', 'sll t1, t1, 1', 'sll t2, s6, 3', 'sll t3, s6, 4', 'addu t2, t2, t3', 'addu t1, t1, t2',
