@@ -27,7 +27,7 @@
       boardFound: (n) => n + ' : planche perso trouvée, chargée dans l’éditeur.', boardBad: (n) => n + ' : planche présente mais illisible.', boardNone: (n) => n + ' : pas encore de planche perso sur cette carte.',
       boardConv: (n, a, b) => n + ' : planche de la ' + a + ' trouvée et chargée. « Écrire » la convertit pour la ' + b + ' (l’autre reste sur la carte).', verEU: 'version européenne', verUS: 'version américaine',
       notCard: 'Ce fichier n’est pas une carte mémoire PS1 brute de 128 Ko (.srm / .mcd).', boardWritten: (n) => `Planche écrite. Remplace ta carte par le fichier téléchargé « ${n} » (garde une copie de l’ancienne).`,
-      blocks: 'hunks CHD réécrits', vRace: 'En course', vMenu: 'Menu du jeu', menuNA: 'Pas d’aperçu menu pour cette tenue (le menu montre la tenue d’origine).', menuTex: '  + aperçu du menu (veste / pantalon)',
+      blocks: 'hunks CHD réécrits', vRace: 'En course', vMenu: 'Menu du jeu', rideTitle: 'En descente', rideCam: ['Face', 'Dos', 'Derrière'], rideCamTip: 'Clic : changer de caméra', rideBig: 'Agrandir', rideSmall: 'Réduire', rideClose: 'Masquer la descente', menuNA: 'Pas d’aperçu menu pour cette tenue (le menu montre la tenue d’origine).', menuTex: '  + aperçu du menu (veste / pantalon)',
      
       tabMusic: 'Musiques', tabMusicSub: 'La bande-son du jeu, à écouter et à télécharger en MP3',
       mFormat: 'Format', mWav: 'WAV (sans perte)', mAll: 'Tout télécharger (zip)', mTrack: (n) => 'Piste ' + n, mPlay: '▶ Écouter', mStop: '■ Arrêter', mSave: 'Télécharger',
@@ -481,7 +481,7 @@
       boardFound: (n) => n + ': custom board found, loaded into the editor.', boardBad: (n) => n + ': a board is there but cannot be read.', boardNone: (n) => n + ': no custom board on this card yet.',
       boardConv: (n, a, b) => n + ': board of the ' + a + ' found and loaded. “Write” converts it for the ' + b + ' (the other one stays on the card).', verEU: 'European version', verUS: 'US version',
       notCard: 'This file is not a raw 128 KB PS1 memory card (.srm / .mcd).', boardWritten: (n) => `Board written. Replace your card with the downloaded file “${n}” (keep a copy of the old one).`,
-      blocks: 'CHD hunks rewritten', vRace: 'In race', vMenu: 'Game menu', menuNA: 'No menu preview for this outfit (the menu shows the original one).', menuTex: '  + menu preview (jacket / pants)',
+      blocks: 'CHD hunks rewritten', vRace: 'In race', vMenu: 'Game menu', rideTitle: 'Riding', rideCam: ['Front', 'Back', 'Behind'], rideCamTip: 'Click: change camera', rideBig: 'Enlarge', rideSmall: 'Shrink', rideClose: 'Hide the ride', menuNA: 'No menu preview for this outfit (the menu shows the original one).', menuTex: '  + menu preview (jacket / pants)',
      
       tabMusic: 'Music', tabMusicSub: 'The game’s soundtrack, to play and download as MP3',
       mFormat: 'Format', mWav: 'WAV (lossless)', mAll: 'Download all (zip)', mTrack: (n) => 'Track ' + n, mPlay: '▶ Play', mStop: '■ Stop', mSave: 'Download',
