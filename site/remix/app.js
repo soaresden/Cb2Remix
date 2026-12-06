@@ -8,7 +8,7 @@
   const log = (t) => { $('#log').textContent += t + '\n'; $('#log').scrollTop = 1e9; };
 
   // ---------- the disc (chosen by the assistant, wizard.js): identified by ident.js, then used by every tool
-  const { remixPatch, remixLoc } = CB2Id, _P = {};
+  const { remixPatch, remixLoc, crewLoc } = CB2Id, _P = {};
   async function useDisc(info) { // info: CB2Id.identify(...) of a Cool Boarders 2 disc
     $('#log').textContent = '';
     try {
@@ -19,6 +19,7 @@
       S.state = info.state || 'other'; S.cfgOnDisc = info.cfg || null; S.loc = info.loc || null;
       try { S.chr = await d.readFile('/TITLE/CHR.DAT'); S.menu = MenuSkin.scan(S.chr); } catch (e) { S.chr = null; }
       S.menuMaps = {};
+      try { S.crewLoc = crewLoc(await d.readFile('/SCES_009.92')); } catch (e) { S.crewLoc = null; }   // a Remix with Jicchi, Nick, Kelly
       $('#discname').textContent = f.name; discState();
       $('#discline').style.display = 'flex';
       BD.init(); patchState();
@@ -87,13 +88,25 @@
     return (manGeo = { pos, uv, col });
   }
   async function getModel(path) {
-    if (!S.models[path]) { const prims = CB2.readPMD(await S.disc.readFile(path)); S.models[path] = { prims, pm: CB2.palMap(prims) }; }
+    if (!S.models[path]) { const prims = /^crew:/.test(path) ? await crewModel(+path.slice(5)) : CB2.readPMD(await S.disc.readFile(path)); S.models[path] = { prims, pm: CB2.palMap(prims) }; }
     return S.models[path];
+  }
+  // Jicchi, Nick, Kelly (cb2.js: CREW): their files as the Remix's mod crew makes them, read where it put them on a Remix
+  // disc with crew (S.crewLoc), computed from the CPU riders' files on the game's own disc
+  const readLba = async (d, e) => { const out = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < out.length / 2048; k++) out.set(await d.user(e.lba + k), k * 2048); return out.subarray(0, e.size); };
+  async function crewModel(k) {
+    if (S.crewLoc) return CB2.readPMD(await readLba(S.disc, S.crewLoc[k].model));
+    return CB2.crewModel(await S.disc.readFile('/DATA/CHR/PLAYER0.DAT'), k);
+  }
+  async function crewTexture(s) {   // outfit 1: the CPU rider's texture; outfit 2: the same recoloured (crew's 'crewtex' op)
+    const [k, o] = s.crew; if (S.crewLoc) return readLba(S.disc, S.crewLoc[k].tex[o]);
+    const op = (await modsPkg()).ops.crew.filter((x) => x[0] === 'crewtex')[k], p = o ? op[5] : { ...op[5], skip: [...Array(32).keys()] };
+    return S.disc.crewTex(await S.disc.readFile(op[2]), await S.disc.readFile(op[3]), await S.disc.readFile(op[4]), p);
   }
   async function getSlot(r, s) {
     if (!S.slots[s.id] && !S.disc) S.slots[s.id] = { r, s, m: MANNEQUIN, f: null, orig: BLANK, over: new Uint8ClampedArray(TW * TH * 4), dirty: false, blank: true };
     if (!S.slots[s.id]) {
-      const m = await getModel(r.model); const f = CB2.readFBD(await S.disc.readFile(s.file));
+      const m = await getModel(r.model); const f = CB2.readFBD(s.crew ? await crewTexture(s) : await S.disc.readFile(s.file));
       S.slots[s.id] = { r, s, m, f, orig: CB2.toRGBA(f, m.pm), over: new Uint8ClampedArray(TW * TH * 4), dirty: false };
     }
     return S.slots[s.id];
@@ -781,17 +794,20 @@
   })();
   // the game as configured: mods + outfits (+ the Workshop's own edits) -> sector map, ready for d.build / composeSoundtrack
   async function configuredSectors(d, { mods, skins, slots = [] }, L) {
-    let sec = {}, loc = S.loc, chr0 = S.chr;
+    let sec = {}, loc = S.loc, chr0 = S.chr, crew = S.crewLoc;
+    const crewOff = () => { const n = [...new Set(slots.filter((x) => x.s.crew).map((x) => x.r.name))]; return n.length ? new Error(t('crewNeed', n.join(', '))) : null; };
+    if (!(mods ? mods.includes('crew') : crew) && crewOff()) throw crewOff();   // Jicchi, Nick, Kelly: only in a Remix with crew
     const user = async (l) => (sec[l] ? (sec[l] instanceof Uint8Array ? sec[l] : sec[l].data) : d.user(l));
     const putFile = async (lba, bytes) => { for (let k = 0; k < Math.ceil(bytes.length / 2048); k++) { const u = (await user(lba + k)).slice(); u.set(bytes.subarray(k * 2048, Math.min(bytes.length, (k + 1) * 2048)));
       sec[lba + k] = sec[lba + k] && !(sec[lba + k] instanceof Uint8Array) ? { sub: sec[lba + k].sub, data: u } : u; } };
     const readF = async (p) => { const e = d.files[p], out = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < out.length / 2048; k++) out.set(await user(e.lba + k), k * 2048); return out.subarray(0, e.size); };
-    if (mods) { L(t('patchApplying')); sec = await d.applyMods(await modsPkg(), mods, L); loc = remixLoc(await readF('/SCES_009.92')); if (S.chr) chr0 = await readF('/TITLE/CHR.DAT'); }
+    if (mods) { L(t('patchApplying')); sec = await d.applyMods(await modsPkg(), mods, L); const exe = await readF('/SCES_009.92'); loc = remixLoc(exe); crew = crewLoc(exe); if (S.chr) chr0 = await readF('/TITLE/CHR.DAT'); }
     for (const i of skins || []) { const k = S.skinIdx[i]; if (!k) continue; L(t('skinApplying', k.name)); await applySkin(await (await fetch('skins/' + k.file)).json()); slots.push(S.cur); }
     slots = [...new Set(slots)];
+    if (!crew && crewOff()) throw crewOff();
     for (const x of slots) {
       const nf = CB2.fromRGBA(x.f, x.m.pm, composite(x), (() => { const ch = new Uint8Array(TW * TH); for (let i = 0; i < TW * TH; i++) ch[i] = x.over[i * 4 + 3] ? 1 : 0; return ch; })());
-      const bytes = CB2.writeFBD(nf); await putFile(d.files[x.s.file].lba, bytes); L('✓ ' + x.r.name + ' — ' + slotLabel(x.s));
+      const bytes = CB2.writeFBD(nf); await putFile(x.s.crew ? crew[x.s.crew[0]].tex[x.s.crew[1]].lba : d.files[x.s.file].lba, bytes); L('✓ ' + x.r.name + ' — ' + slotLabel(x.s));
       if (x.s.enemy && loc) { const e = loc[x.s.enemy]; const raw = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < raw.length / 2048; k++) raw.set(await user(e.lba + k), k * 2048);
         await putFile(e.lba, CB2.patchEnemy(raw.subarray(0, e.size), bytes)); L(t('compTex')); }
     }
@@ -856,6 +872,6 @@
   });
   I18N.apply();
 
-  window.CB2App = { S, useDisc, setUS, renderMods, patchState, discState, cfgChanged, MODS, BD, applySkin, importTex, noDisc, dl, configuredSectors,
+  window.CB2App = { S, modsPkg, useDisc, setUS, renderMods, patchState, discState, cfgChanged, MODS, BD, applySkin, importTex, noDisc, dl, configuredSectors,
     selectSlot, getSlot, thumb, skinOver, copyFrom, blankSlot, applyOver, composite: () => composite(), saveSkin, slotLabel, openBuild: () => $('#btnBuild').onclick(), say };
 })();

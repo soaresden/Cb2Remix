@@ -415,13 +415,14 @@ select{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);b
 .ricons{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
 .ricon{grid-column:span 2;position:relative;aspect-ratio:1;padding:0;border-radius:10px;border:2px solid transparent;overflow:hidden;display:flex;align-items:center;justify-content:center;
   background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--rc) 70%,#fff) 0,var(--rc) 45%,color-mix(in srgb,var(--rc) 55%,#000) 100%);opacity:.72;filter:saturate(.8)}
-.ricon:nth-child(5){grid-column:2/span 2}
+.ricon:nth-child(5),.ricon:nth-child(8){grid-column:2/span 2}
 .ricon img{width:100%;height:100%;object-fit:cover;object-position:top;image-rendering:pixelated}
 .ricon .rlet{font-family:Bungee,Impact,sans-serif;font-size:1.35rem;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.45)}
 .ricon:hover{opacity:1}.ricon.on{opacity:1;filter:none;border-color:#fff;box-shadow:0 0 0 2px var(--acc),0 0 12px var(--rc)}.ricon .qdot{position:absolute;top:3px;right:3px}
 .pacts{margin-top:auto;display:flex;flex-direction:column;gap:6px}
 .pacts h4{margin:0;font:600 .8rem var(--body);color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
 .pacts button{padding:8px 10px;text-align:left;font-size:.86rem}
+.pacts .crewnote{margin:0;font-size:.74rem;line-height:1.3}
 .col{background:var(--panel);border:1px solid var(--line);border-radius:14px;min-height:0;min-width:0;overflow:hidden}
 #view{position:relative}
 #view canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
@@ -493,7 +494,7 @@ details.adv summary::-webkit-details-marker{display:none}details.adv[open] summa
   #work,#bwork{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
   #work,#bwork{grid-template-rows:auto minmax(0,1fr) auto}.bprev{display:none}
   .pcol{flex-direction:row;flex-wrap:wrap;gap:6px;padding:6px}.ricons{max-width:240px}#cpick .pblk:first-child{flex-basis:100%}.pblk{flex:1 1 0}.plab{font-size:.8rem}
-  .pacts{flex-basis:100%;flex-direction:row;margin-top:0}.pacts h4{display:none}.pacts button{flex:1;padding:6px;font-size:.78rem;text-align:center}
+  .pacts{flex-basis:100%;flex-direction:row;margin-top:0}.pacts h4{display:none}.pacts button{flex:1;padding:6px;font-size:.78rem;text-align:center}.pacts .crewnote{flex-basis:100%}
   #edit #texwrap,#edit .texhelp,.vhelp,.palh,.swatches.pal{display:none}
   .tcol{gap:6px;padding:8px}.tgrid button{padding:4px 2px}.colorrow input[type=color]{width:36px;height:36px}
   .crumbs li:not(.on):not(:nth-last-child(2)){display:none}

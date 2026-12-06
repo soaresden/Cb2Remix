@@ -130,21 +130,30 @@
     return TC.get(k);
   }
   // each rider's colour (behind his icon) and his portrait of the BOARDER screen, read from the player's disc
-  // (MAIN_SEL.FBD, 8-bit, the places of crew.py's FACE_* tables: Yaggi Jin Cindy Irin Boss Gray Snowman)
-  const RCOL = { yaggi: '#e5383b', jin: '#ff8a1a', cindy: '#d6409f', irin: '#2f7bff', boss: '#d4a24a', gray: '#5fa89a', snow: '#36cfe6' };   // their clothes in the portraits
+  // (MAIN_SEL.FBD, 8-bit, the places of crew.py's FACE_* tables: Yaggi Jin Cindy Irin Boss Gray Snowman; Jicchi Nick
+  // Kelly: the portraits that the mod crew cuts from the Competition movie, its 'face' op, already there on a Remix disc)
+  const RCOL = { yaggi: '#e5383b', jin: '#ff8a1a', cindy: '#d6409f', irin: '#2f7bff', boss: '#d4a24a', gray: '#5fa89a', snow: '#36cfe6',
+    jicchi: '#e6c229', nick: '#3a5bd9', kelly: '#9ad8f5' };   // their clothes in the portraits
   const FACE = { x: [320, 352, 352, 320, 352, 320, 384], v: [80, 80, 160, 160, 0, 0, 176], cy: [0x1C8, 0x1C9, 0x1CB, 0x1CA, 0x1CD, 0x1CC, 0x1CE] };
   let faceP = null, faceG = -1;
   function faces() {   // promise of [picture URL or null] x 7, null without a disc
     if (!S.disc) return null;
     if (faceG !== S.discGen) {
       faceG = S.discGen;
-      faceP = S.disc.readFile('/TITLE/MAIN_SEL.FBD').then((d) => {
-        const vo = (x, y) => 20 + (y * 704 + x - 320) * 2, rd = (o) => d[o] | (d[o + 1] << 8);
+      const dsc = S.disc, crewFaces = async (d) => {   // -> [MAIN_SEL.FBD with them, the op's places]
+        const op = (await App.modsPkg()).ops.crew.find((x) => x[0] === 'face'); if (S.crewLoc) return [d, op[3]];
+        const c = d.slice(), m = dsc.files[op[2]]; await dsc.faceOp(c, (k) => dsc.user(m.lba + k), Math.floor(m.size / 2048), op); return [c, op[3]];
+      };
+      faceP = dsc.readFile('/TITLE/MAIN_SEL.FBD').then(async (d0) => {
+        const cr = await crewFaces(d0).catch(() => null);
         return RIDERS.map((r, i) => {
-          const c0 = vo(0x300, FACE.cy[i]), y0 = 256 + FACE.v[i] + 4; if (vo(FACE.x[i] + 32, y0 + 64) > d.length || c0 + 512 > d.length) return null;
+          const k = r.crew; if (k != null && !cr) return null;
+          const d = k != null ? cr[0] : d0, vo = (x, y) => 20 + (y * 704 + x - 320) * 2, rd = (o) => d[o] | (d[o + 1] << 8);
+          const [fx, y0, c0, nc] = k != null ? [cr[1].face[0] + 32 * k, cr[1].face[1], vo(cr[1].clut[0], cr[1].clut[1] + k), cr[1].n] : [FACE.x[i], 256 + FACE.v[i] + 4, vo(0x300, FACE.cy[i]), 256];
+          if (vo(fx + 32, y0 + 64) > d.length || c0 + 2 * nc > d.length) return null;
           const cv = mk('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), im = cx.createImageData(64, 64); let n = 0;
-          for (let y = 0; y < 64; y++) { const row = vo(FACE.x[i], y0 + y);
-            for (let x = 0; x < 64; x++) { const v = rd(c0 + 2 * d[row + x]), o = (y * 64 + x) * 4; if (!v) continue; n++;
+          for (let y = 0; y < 64; y++) { const row = vo(fx, y0 + y);
+            for (let x = 0; x < 64; x++) { const ci = d[row + x], v = ci < nc ? rd(c0 + 2 * ci) : 0, o = (y * 64 + x) * 4; if (!v) continue; n++;
               im.data[o] = (v & 31) << 3; im.data[o + 1] = ((v >> 5) & 31) << 3; im.data[o + 2] = ((v >> 10) & 31) << 3; im.data[o + 3] = 255; } }
           if (n < 64 * 64 * 0.15) return null;   // not a portrait (another disc): the letter stays
           cx.putImageData(im, 0, 0); return cv.toDataURL();
@@ -222,6 +231,7 @@
     btn('★ ' + t('stExample'), mine ? t('stExampleSub', mine, r.name) : ex.length ? t('stExampleNone', r.name, ex.length) : t('stExampleDisc', all.filter((x) => x.rider === r.id).length, r.name), () => { C.all = null; cGo('pick'); }, !ex.length);
     if (S.cur && copyable(r).length) btn('⧉ ' + t('stCopy'), t('stCopySub', r.name), () => cGo('copy'));
     btn('◻ ' + t('stBlank'), t('stBlankSub'), () => App.blankSlot());
+    if (r.crew != null) A.append(mk('p', 'mut crewnote', t('crewNote')));   // Jicchi, Nick, Kelly: only with the mod crew
   }
   // the community gallery (galerie.js: galerie/index.json, creations checked by the owner), read once
   const COMM = { tenue: [], planche: [] };

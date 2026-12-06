@@ -15,6 +15,15 @@
     { id: 'gray', name: 'Gray', model: FR + '1P/GRAY.PMD', slots: [0, 1].map((k) => ({ id: `GRAY${k}`, lab: ['color', k + 1], file: `${FR}FBD3/GRAY${k}.FBD`, enemy: k === 0 ? 'eg' : null })) },
     { id: 'snow', name: 'Snowman', model: FR + '1P/SNOW.PMD', slots: [0, 1].map((k) => ({ id: `SNOW${k}`, lab: ['color', k + 1], file: `${FR}FBD3/SNOW${k}.FBD`, enemy: k === 0 ? 'es' : null })) },
   ];
+  // Jicchi, Nick, Kelly (mod crew of the Remix): no file of their own on the game's disc. The Remix makes their race model
+  // and their 2 textures (outfit 2 = outfit 1 recoloured) from the CPU riders' (remix/cpurider.py, crew.py): the editor
+  // computes the same here (crewModel; the textures with the crew op 'crewtex' of the package, disc.js crewTex), and an
+  // outfit painted for them goes into the files the Remix added (their places: CB2Id.crewLoc). crew: index 0..2
+  const CREW = ['Jicchi', 'Nick', 'Kelly'];
+  // cpurider.CPU: slot of PLAYER0.DAT, texture page, u offset, first CLUT row (competition layout)
+  const CREW_CPU = [[4, 6, 0, 503], [5, 6, 128, 505], [6, 7, 0, 507]];
+  CREW.forEach((name, k) => RIDERS.push({ id: name.toLowerCase(), name, crew: k, model: 'crew:' + k,
+    slots: [0, 1].map((o) => ({ id: name.toUpperCase() + o, lab: ['color', o + 1], crew: [k, o] })) }));
   const TW = 128, TH = 256;
   const le32 = (d, o) => (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
   const s16 = (d, o) => { const v = d[o] | (d[o + 1] << 8); return v & 0x8000 ? v - 0x10000 : v; };
@@ -39,6 +48,19 @@
         const vs = []; for (let v = 0; v < nv; v++) { vs.push([s16(d, q), s16(d, q + 2), s16(d, q + 4)]); q += 8; }
         prims.push({ nv, v: vs, uv, clut, tp, col, tex, obj });
       }
+    }
+    return prims;
+  }
+  // ---- the race model of Jicchi / Nick / Kelly (k = 0..2): their competition model (PLAYER0.DAT) with its texture
+  // references moved to the player's (page 9, u 0..127, CLUT rows 493 / 494), as cpurider.model does to the file
+  function crewModel(player0, k) {
+    const [slot, page, du, row] = CREW_CPU[k], n = le32(player0, 4);
+    const offs = [n * 4]; for (let i = 0; i < n - 2; i++) offs.push(le32(player0, 8 + 4 * i) * 4); offs.push(player0.length);
+    const prims = readPMD(player0.subarray(offs[slot], offs[slot + 1]));
+    for (const p of prims) {
+      if (!p.tex || (p.tp & 0xf) !== page || ((p.clut >> 6) !== row && (p.clut >> 6) !== row + 1)) continue;
+      p.clut = (p.clut - ((row - 493) << 6)) & 0xffff; p.tp = (p.tp & ~0xf) | 9;
+      if (du) for (const uv of p.uv) uv[0] = (uv[0] - du) & 0xff;
     }
     return prims;
   }
@@ -142,6 +164,6 @@
     for (let y = 0; y < 256; y++) e.set(fbdBytes.subarray(imgF + y * 64, imgF + (y + 1) * 64), imgE + y * 384);
     return e;
   }
-  const api = { RIDERS, TW, TH, readPMD, readFBD, writeFBD, palMap, toRGBA, fromRGBA, patchEnemy, c2rgb };
+  const api = { RIDERS, TW, TH, readPMD, crewModel, readFBD, writeFBD, palMap, toRGBA, fromRGBA, patchEnemy, c2rgb };
   if (typeof module !== 'undefined') module.exports = api; else root.CB2 = api;
 })(this);

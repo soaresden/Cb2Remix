@@ -111,7 +111,8 @@ async function main() {
     try { sec = await d.applyDelta(P); } catch (e) { throw new Error(e.code === 'source' ? "le Remix s'installe sur le jeu d'origine : ce disque est déjà modifié" : e.message); }
     console.log('Remix v' + ver);
   }
-  const loc = remixLoc(await readF('/SCES_009.92'));
+  const exe = await readF('/SCES_009.92'), loc = remixLoc(exe), crew = need('ident.js').crewLoc(exe);   // crew: Jicchi, Nick, Kelly's files
+  const readAt = async (e) => { const out = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < out.length / 2048; k++) out.set(await user(e.lba + k), k * 2048); return out.subarray(0, e.size); };
   try { chr0 = await readF('/TITLE/CHR.DAT'); } catch (e) { chr0 = null; }
   const menu = chr0 ? MenuSkin.scan(chr0) : null, models = {}, slots = [];
   for (const f of o.skins) {
@@ -121,8 +122,9 @@ async function main() {
     if (!s) throw new Error(f + ' : tenue inconnue ' + j.slot);
     const png = decodePNG(Buffer.from(j.png.split(',')[1], 'base64'));
     if (png.w !== TW || png.h !== TH) throw new Error(f + ' : image de skin de taille inattendue');
-    if (!models[r.model]) { const prims = CB2.readPMD(await readF(r.model)); models[r.model] = { prims, pm: CB2.palMap(prims) }; }
-    const m = models[r.model], fbd = CB2.readFBD(await readF(s.file)), orig = CB2.toRGBA(fbd, m.pm);
+    if (s.crew && !crew) throw new Error(f + ' : ' + r.name + " n'existe que dans un Remix avec le mod crew (Jicchi, Nick et Kelly jouables)");
+    if (!models[r.model]) { const prims = CB2.readPMD(await (s.crew ? readAt(crew[s.crew[0]].model) : readF(r.model))); models[r.model] = { prims, pm: CB2.palMap(prims) }; }
+    const m = models[r.model], fbd = CB2.readFBD(await (s.crew ? readAt(crew[s.crew[0]].tex[s.crew[1]]) : readF(s.file))), orig = CB2.toRGBA(fbd, m.pm);
     slots.push({ r, s, m, f: fbd, orig, over: png.rgba, name: j.name });
   }
   const composite = (sl) => { const out = new Uint8ClampedArray(sl.orig);
@@ -130,7 +132,7 @@ async function main() {
     return out; };
   for (const x of slots) {
     const ch = new Uint8Array(TW * TH); for (let i = 0; i < TW * TH; i++) ch[i] = x.over[i * 4 + 3] ? 1 : 0;
-    const bytes = CB2.writeFBD(CB2.fromRGBA(x.f, x.m.pm, composite(x), ch)); await putFile(d.files[x.s.file].lba, bytes);
+    const bytes = CB2.writeFBD(CB2.fromRGBA(x.f, x.m.pm, composite(x), ch)); await putFile(x.s.crew ? crew[x.s.crew[0]].tex[x.s.crew[1]].lba : d.files[x.s.file].lba, bytes);
     console.log('skin :', x.name, '->', x.r.name, x.s.id);
     if (x.s.enemy && loc) { const e = loc[x.s.enemy]; const raw = new Uint8Array(Math.ceil(e.size / 2048) * 2048); for (let k = 0; k < raw.length / 2048; k++) raw.set(await user(e.lba + k), k * 2048);
       await putFile(e.lba, CB2.patchEnemy(raw.subarray(0, e.size), bytes)); console.log('  + texture de compétition'); }
