@@ -332,6 +332,15 @@ CATALOGUE += [dict(text=t, font='marker', r=r, zone=z, fond=VERTS, tol=2, fam='s
               [('LENGTH', T1, (0, 3, 52, 21)), ('MAXSLOPE', T1, (0, 24, 58, 21)), ('AVESLOPE', T1, (0, 45, 57, 20)),
                ('BEST', T2, (8, 0, 58, 24)), ('TIME', T2, (0, 22, 42, 18)), ('TRICK', T2, (0, 40, 48, 17)), ('TOTAL', T2, (0, 58, 46, 18)),
                ('Pts', T2, (82, 40, 23, 17)), ('Pts', T2, (82, 58, 23, 18)), ('OFFICIAL TIME', T3, (2, 0, 102, 18))]]
+# menu de fin de manche de la Compétition (NEXT ROUND / GEAR SELECT / SAVE, table D_8008E9A8 de SBC2) et du GAME OVER
+# (RETRY / EXIT, D_8008E980 ; EXIT sert aussi à la 4e ligne du Remix) : lettres au pinceau blanc-gris, contour noir, sur
+# fond transparent ; jamais dessinés dans les vidages (manche gagnée) : empreintes prises dans la mémoire vidéo de SBC2
+CATALOGUE += [dict(text=t, font=['knewave'], r=r, zone=(0, 0, r[7], r[8]), fond=('lum', -1), want=h, vram=True, fam='menufin')
+              for t, r, h in (('NEXT ROUND', (384, 256, 0, 928, 465, 0, 160, 88, 16), 0xaa55cfbe),
+                              ('GEAR SELECT', (320, 256, 0, 928, 465, 160, 168, 88, 16), 0x0326ea31),
+                              ('SAVE', (320, 256, 0, 944, 465, 128, 172, 32, 16), 0x7cd4d96d),
+                              ('RETRY', (384, 256, 0, 944, 465, 192, 84, 48, 16), 0x0317ab95),
+                              ('EXIT', (384, 256, 0, 944, 465, 136, 144, 40, 16), 0xdbd24f58))]
 # fiche d'un parcours du Big Air : BEST jaune en biais (monte vers la droite) et Pts brun (page 384,0, palette 832,464)
 T4 = (384, 0, 0, 832, 464, 104, 150, 105, 35)
 # (famille à part : ses voisines LENGTH... restent celles mesurées sur la fiche du Free Style ; Pts = ses texels orangés et
