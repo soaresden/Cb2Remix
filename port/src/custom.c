@@ -2,7 +2,9 @@
  *
  * customcostumes/, fichiers .cb2skin.json : les tenues du Prêt-à-porter du site du Remix (site/remix de la branche remix : app.js,
  * cb2.js, menu.js ; mêmes fichiers que « Enregistrer la tenue » et skins/xxx.cb2skin.json). Une tenue vise un rider et une
- * de ses tenues (« rider » : yaggi jin cindy irin boss gray snow, « slot » : FRM1_11, FRFM1_S0, BOSS1…) :
+ * de ses tenues (« rider » : yaggi jin cindy irin boss gray snow, « slot » : FRM1_11, FRFM1_S0, BOSS1… ; et sur un disque du
+ * Remix avec le mod crew : jicchi nick kelly, « slot » JICCHI0 / JICCHI1… : leurs fichiers ajoutés par le Remix, le modèle de
+ * course et les textures des 2 tenues, adresses lues dans l'exe, crew.py ENT / ENTO, comme CB2Id.crewLoc du site) :
  *   - version 1 : « png » = image 128 x 256 (data:image/png;base64) des texels peints sur la texture de course ;
  *   - version 2 : « recipe » = recoloriage de la texture du joueur (op hue / duo / mono / tri, keepSkin, keepWhite).
  * Le site écrit alors, sur le disque : le fichier de la tenue (DATA/CHR/FR/FBDn/xxx.FBD : chaque sous-palette de 16
@@ -136,8 +138,11 @@ static u8 *disc_file(const char *path, u32 *size, u32 *lba) {   /* fichier du di
 /* ------------------------------------------------------------------ riders et tenues (cb2.js : RIDERS) */
 enum { COMBO, HIDDEN, COLOR };
 typedef struct { char id[12]; int kind, a, b; char file[48]; int enemy; } Slot;   /* enemy : 0, 1 = eg (Gray), 2 = es (Snowman) */
-typedef struct { const char *id, *name, *model; int nslots; Slot slots[12]; } Rider;
-static Rider RIDERS[7];
+typedef struct { const char *id, *name, *model; int nslots; Slot slots[12]; int crew; } Rider;   /* crew : 1..3 = Jicchi Nick Kelly */
+#define NRIDERS 10
+static Rider RIDERS[NRIDERS];
+/* fichiers du mod crew (Remix) : [rider][0 modèle, 1 tenue 1, 2 tenue 2] ; crew_ok : disque du Remix avec crew */
+static int crew_ok; static u32 crew_lba[3][3], crew_size[3][3];
 static void riders_init(void) {
     static int done; if (done) return; done = 1;
     static const char *ORD[4][9] = { { "11", "10", "12", "01", "00", "02", "21", "20", "22" }, { "00", "01", "02", "10", "11", "12", "20", "21", "22" },
@@ -157,6 +162,19 @@ static void riders_init(void) {
         } else for (int k = 0; k < 2; k++) { Slot *s = &R->slots[R->nslots++]; snprintf(s->id, 12, "%s%d", MD[r], k); s->kind = COLOR; s->a = k + 1;
                                              snprintf(s->file, 48, "/DATA/CHR/FR/FBD3/%s.FBD", s->id); s->enemy = k == 0 && r >= 5 ? r - 4 : 0; }
     }
+    static const char *CID[3] = { "jicchi", "nick", "kelly" }, *CNM[3] = { "Jicchi", "Nick", "Kelly" }, *CUP[3] = { "JICCHI", "NICK", "KELLY" };
+    static char cmod[3][12];
+    for (int k = 0; k < 3; k++) {                         /* cb2.js : CREW (2 couleurs, comme Boss) */
+        Rider *R = &RIDERS[7 + k]; R->id = CID[k]; R->name = CNM[k]; R->crew = k + 1; snprintf(cmod[k], 12, "crew:%d", k); R->model = cmod[k];
+        for (int o = 0; o < 2; o++) { Slot *s = &R->slots[R->nslots++]; snprintf(s->id, 12, "%s%d", CUP[k], o); s->kind = COLOR; s->a = o + 1;
+                                      snprintf(s->file, 48, "(Remix, mod crew : %s, tenue %d)", CNM[k], o + 1); }
+    }
+}
+static u8 *lba_file(u32 l, u32 s) {                       /* fichier du disque par son premier secteur (sans les secteurs préparés) */
+    if (!s || s > 8u << 20) return 0;
+    u8 *d = malloc(((size_t)s + 2047) / 2048 * 2048); if (!d) return 0;
+    for (u32 k = 0; k < (s + 2047) / 2048; k++) if (!cd_read_sector_user(l + k, d + (size_t)k * 2048)) { free(d); return 0; }
+    return d;
 }
 static void slot_label(int r, int s, char *out, size_t n) {
     const Slot *S = &RIDERS[r].slots[s];
@@ -168,7 +186,7 @@ static void slot_label(int r, int s, char *out, size_t n) {
 /* ------------------------------------------------------------------ modèle de course (PMD) et texture (FBD) */
 typedef struct { int nv, tex, obj; int v[4][3]; int uv[4][2]; u32 clut, tp; } Prim;
 typedef struct { char path[48]; Prim *p; int n; s8 pm[TW * TH]; } Model;
-static Model *models[7]; static int nmodels;
+static Model *models[NRIDERS]; static int nmodels;
 
 static int read_pmd(const u8 *d, u32 len, Prim **out, int *nout) {
     if (len < 16 || le32(d) != 0x42) return 0;
@@ -220,7 +238,10 @@ static void raster_uv(const int tr[3][2], s8 *pm, int pal) {    /* rasterUV : ce
 }
 static Model *get_model(const char *path) {
     for (int i = 0; i < nmodels; i++) if (!strcmp(models[i]->path, path)) return models[i];
-    u32 n; u8 *d = disc_file(path, &n, 0); if (!d) return 0;
+    u32 n; u8 *d;
+    if (!strncmp(path, "crew:", 5)) { int k = path[5] - '0'; if (!crew_ok || k < 0 || k > 2) return 0; n = crew_size[k][0]; d = lba_file(crew_lba[k][0], n); }
+    else d = disc_file(path, &n, 0);
+    if (!d) return 0;
     Model *m = calloc(1, sizeof *m); snprintf(m->path, sizeof m->path, "%s", path);
     int ok = read_pmd(d, n, &m->p, &m->n); free(d);
     if (!ok) { free(m); return 0; }
@@ -235,7 +256,7 @@ static Model *get_model(const char *path) {
         raster_uv(tr, m->pm, pal);
         if (t->nv == 4) { int t2[3][2] = { { t->uv[1][0], t->uv[1][1] }, { t->uv[3][0], t->uv[3][1] }, { t->uv[2][0], t->uv[2][1] } }; raster_uv(t2, m->pm, pal); }
     }
-    if (nmodels < 7) models[nmodels++] = m;
+    if (nmodels < NRIDERS) models[nmodels++] = m;
     return m;
 }
 static void c2rgb(u32 c, u8 *o) { u32 r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31; o[0] = (u8)(r << 3 | r >> 2); o[1] = (u8)(g << 3 | g >> 2); o[2] = (u8)(b << 3 | b >> 2); }
@@ -299,7 +320,9 @@ typedef struct {
 static SlotSt *slot_get(SlotSt **tab, int r, int s) {
     int k = r * 12 + s; if (tab[k]) return tab[k];
     Model *m = get_model(RIDERS[r].model); if (!m) return 0;
-    u32 n, lba; u8 *d = disc_file(RIDERS[r].slots[s].file, &n, &lba);
+    u32 n, lba; u8 *d;
+    if (RIDERS[r].crew) { int k = RIDERS[r].crew - 1; n = crew_size[k][1 + s]; lba = crew_lba[k][1 + s]; d = crew_ok ? lba_file(lba, n) : 0; }
+    else d = disc_file(RIDERS[r].slots[s].file, &n, &lba);
     if (!d || n < 20 + 1024 + TW * TH / 2) { free(d); return 0; }
     SlotSt *st = calloc(1, sizeof *st); st->r = r; st->s = s; st->m = m; st->raw = d; st->size = n; st->lba = lba;
     for (int i = 0; i < 512; i++) st->clut[i] = (u16)le16(d + 20 + 2 * i);
@@ -811,7 +834,7 @@ static const char *load_costume(const u8 *b, size_t n, Costume *c) {
     const char *f = jtxt(&root, "format"), *rid = jtxt(&root, "rider"), *sid = jtxt(&root, "slot"), *nm = jtxt(&root, "name");
     if (!f || strcmp(f, "cb2skin")) { err = "ce n'est pas une tenue Cool Boarders 2 (\"format\": \"cb2skin\")"; goto out; }
     c->r = c->s = -1;
-    for (int r = 0; r < 7; r++) if (rid && !strcmp(RIDERS[r].id, rid)) for (int k = 0; k < RIDERS[r].nslots; k++) if (sid && !strcmp(RIDERS[r].slots[k].id, sid)) { c->r = r; c->s = k; }
+    for (int r = 0; r < NRIDERS; r++) if (rid && !strcmp(RIDERS[r].id, rid)) for (int k = 0; k < RIDERS[r].nslots; k++) if (sid && !strcmp(RIDERS[r].slots[k].id, sid)) { c->r = r; c->s = k; }
     if (c->r < 0) { err = "tenue inconnue (rider / slot)"; goto out; }
     if (nm && nm[0]) set_name(c->name, sizeof c->name, nm);
     const Js *R = jget(&root, "recipe");
@@ -942,10 +965,11 @@ static const char *load_board(const char *file, const u8 *b, size_t n, BoardF *B
 /* ------------------------------------------------------------------ préparation */
 static void build(void) {
     nb = 0;
-    SlotSt *tab[7 * 12]; memset(tab, 0, sizeof tab);
-    SlotSt *order[7 * 12]; int no = 0;
+    SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab);
+    SlotSt *order[NRIDERS * 12]; int no = 0;
     for (int i = 0; i < ncos; i++) {
         Costume *c = &cos_[i]; if (!c->on) continue;
+        if (RIDERS[c->r].crew && !crew_ok) { say("tenue perso %s : %s n'existe que dans un Remix avec le mod « Jicchi, Nick et Kelly jouables » (crew) : ignorée", c->file, RIDERS[c->r].name); c->on = 0; continue; }
         SlotSt *st = slot_get(tab, c->r, c->s);
         if (!st) { say("tenue perso %s : fichier du jeu illisible (%s)", c->file, RIDERS[c->r].slots[c->s].file); c->on = 0; continue; }
         if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4);
@@ -993,7 +1017,7 @@ static void build(void) {
         if (touched) put_file(chr_lba, chr, chr_len);
         free(chr);
     }
-    for (int k = 0; k < 7 * 12; k++) if (tab[k]) { free(tab[k]->raw); free(tab[k]); }
+    for (int k = 0; k < NRIDERS * 12; k++) if (tab[k]) { free(tab[k]->raw); free(tab[k]); }
     /* tri par secteur, puis échange (le jeu est arrêté pendant le menu) */
     for (int i = 1; i < nb; i++) { Sec t = bsec[i]; int j = i - 1; while (j >= 0 && bsec[j].lba > t.lba) { bsec[j + 1] = bsec[j]; j--; } bsec[j + 1] = t; }
     Sec *old = subs; Sec *nw = nb ? malloc((size_t)nb * sizeof *nw) : 0; if (nb) memcpy(nw, bsec, (size_t)nb * sizeof *nw);
@@ -1079,6 +1103,14 @@ void custom_init(const char *dir) {
             for (int k = 0; k < 4; k++) { const u8 *p = x + o + k * 8; int bcd0 = (p[0] >> 4) * 10 + (p[0] & 15), bcd1 = (p[1] >> 4) * 10 + (p[1] & 15), bcd2 = (p[2] >> 4) * 10 + (p[2] & 15);
                                           loc_lba[k] = (u32)((bcd0 * 60 + bcd1) * 75 + bcd2 - 150); loc_size[k] = p[4] | p[5] << 8 | p[6] << 16; }
             loc_ok = loc_size[2] != 0;
+            /* CB2Id.crewLoc : ENT (0x8001FC40, modèle et tenue 1 de chacun) et ENTO (0x8001C1A0, tenue 2), MSF + taille */
+            static const u32 at[3][3] = { { 0x8001FC40, 0x8001FC48, 0x8001C1A0 }, { 0x8001FC50, 0x8001FC58, 0x8001C1A8 }, { 0x8001FC60, 0x8001FC68, 0x8001C1B0 } };
+            crew_ok = 1;
+            for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) {
+                const u8 *p = x + at[k][j] - 0x8000F800; int b0 = (p[0] >> 4) * 10 + (p[0] & 15), b1 = (p[1] >> 4) * 10 + (p[1] & 15), b2 = (p[2] >> 4) * 10 + (p[2] & 15);
+                crew_lba[k][j] = (u32)((b0 * 60 + b1) * 75 + b2 - 150); crew_size[k][j] = le32(p + 4);
+                if (j ? crew_size[k][j] != 20 + 1024 + TW * TH / 2 : (crew_size[k][j] == 0 || crew_size[k][j] >= 0x40000) || (s32)crew_lba[k][j] <= 0) crew_ok = 0;
+            }
         }
         free(x);
         chr0 = disc_file("/TITLE/CHR.DAT", &chr_len, &chr_lba);
@@ -1188,7 +1220,7 @@ void custom_dessine(HDC dc, int x0, int y0, int x1, int y1, int line) {
         static u8 img[TW * TH * 4]; static int img_ci = -1, img_ok;            /* calculée une fois par ligne choisie */
         if (img_ci != ci) {
             img_ci = ci; img_ok = 0;
-            SlotSt *tab[7 * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, c->r, c->s);
+            SlotSt *tab[NRIDERS * 12]; memset(tab, 0, sizeof tab); SlotSt *st = slot_get(tab, c->r, c->s);
             if (st) { if (c->is_recipe) recolor(st->orig, st->over, &c->rc); else memcpy(st->over, c->over, TW * TH * 4); composite(st, img); img_ok = 1; free(st->raw); free(st); }
         }
         if (img_ok) blit(dc, img, TW, TH, x0 + (W - TW * s) / 2, y0 + th, TW * s, TH * s);

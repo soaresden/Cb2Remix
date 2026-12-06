@@ -109,7 +109,7 @@ extern u16 *gpu_ivram;               /* image interpolée (même format que gpu_
 int  gpu_interp_info(u32 *shown, u32 *dt);
 int  gpu_interp_render(double alpha, int *dx, int *dy);
 void gpu_hv_refresh(void);            /* avant de lire gpu_hvram : la refaire si elle est périmée (mode fluide) */
-void gpu_garde_prendre(void);         /* fin de l'essai d'une sauvegarde rapide : garder l'image agrandie affichée */
+void gpu_garde_essai(int on);        /* essai d'une sauvegarde rapide (1 : début, 0 : fin) : garder l'image agrandie du 2e changement d'image */
 int  gpu_garde(const u16 **buf, int *x, int *y, int w, int h);   /* 1 : juste après le rechargement, montrer celle-là */
 /* aperçu « sans / avec » du menu (apercu.c) : dernière image redessinée telle quelle dans gpu_ivram à l'échelle S
  * (1 à 4), réglages globaux du moment + mode simulé (bits RR_*) ; what : primitives dont la boîte (pixels d'origine,
