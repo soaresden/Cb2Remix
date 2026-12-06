@@ -1107,7 +1107,7 @@ propriétaire : « la musique saccade puis redémarre depuis le début » en pas
   alias : une lecture, coupure ~0,2 s, piste continue. JS = Python (paquet : ops `w` de crew, options et ridersel
   reprises du paquet reconstruit sous Windows, lettres de crew gardées ; VERSION inchangée).
 
-v98 : **Corrections de la recette du 6 décembre** (`recette/remix.md`, rapports des testeurs ; `remix/VERSION` non monté).
+v98 : **Corrections de la recette du 6 décembre** (`recette/remix.md`, rapports des testeurs).
 - **Écran REMIX, avertissements** (`options`) : les notes d'UNLOCK EVERYTHING et de WIDESCREEN 16:9 s'écrivaient sans
   fond à y 64..100, sur les trois dernières lignes de l'onglet GAME (11 lignes depuis TRICK NAMES). Elles sont
   maintenant dans un panneau noir à bord doré (`dwn`, deux TILE ; `NOTE_BOX` = x -142, y 27, 284 x 56) posé sur les
