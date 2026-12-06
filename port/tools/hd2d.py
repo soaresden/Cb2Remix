@@ -14,7 +14,8 @@
 #
 # Entrée : des vidages de l'exe (éléments 2D + mémoire vidéo), faits depuis le disque du joueur, par exemple :
 #   cb2native.exe --headless 2800 --press ... --dump-2d 2700:modes.bin disque.chd
-# Usage : python hd2d.py DOSSIER_DES_VIDAGES (tous les .bin du dossier sont parcourus)
+# Usage : python hd2d.py DOSSIER_DES_VIDAGES [AUTRES_DOSSIERS...] (tous les .bin des dossiers sont parcourus ; disque
+#   d'origine et Remix : les glyphes que le Remix redessine ont d'autres empreintes)
 #   HD2D_CACHE=fichier.pkl : cache des mesures (hors dépôt), pour ne pas recommencer l'ajustement à chaque fois.
 #   HD2D_SAUF=fam1,fam2 / HD2D_SEULEMENT=fam : familles exclues / seules gardées (pour avancer par étapes).
 import sys, os, struct, math, pickle, tempfile
@@ -33,7 +34,13 @@ FONTS = {'changa': 'ChangaOne-Italic.ttf', 'marker': 'PermanentMarker-Regular.tt
 SEUIL = 0.45                                    # recouvrement (IoU) minimal du remplissage : en dessous, rejeté
 # seuils propres à un glyphe (famille, texte) : le L de la petite police a le pied en biais (aucune police libre ne le
 # dessine ainsi) et le 7 une barre ondulée ; ils restaient en pixels (liste des planches : SPECIAL, FREE STYLE, ALPINE)
-SEUILS = {('petite', 'L'): 0.40, ('petite', '7'): 0.40}
+SEUILS = {('petite', 'L'): 0.40, ('petite', '7'): 0.40,
+          # le 1 étroit du compte à rebours jaune (0,42), le « Pts » du TOTAL de la fiche du parcours (0,44) et TRICK
+          # de la même fiche (0,45 : de justesse) restaient en pixels
+          ('chiffres24', '1'): 0.40, ('petite', 'pts/Pts'): 0.40, ('splash', 'TRICK'): 0.40,
+          # messages de course et DEMO PLAY rejetés de peu (0,40 à 0,44)
+          ('bust', 'Bust A'): 0.40, ('bust', 'Trick!!'): 0.30, ('coolcourse', 'Cool'): 0.38, ('fin', 'FINISH'): 0.40, ('demo', 'DEMO PLAY'): 0.38,
+          ('chargement/fleche', '↑+/↓+'): 0.40, ('note', 'BOO!'): 0.42, ('resultat', 'YOU LOSE'): 0.42}
 VERSION_MESURE = 3                              # à monter quand fit() change (invalide le cache)
 
 # Familles d'écriture : nom -> polices permises (plusieurs quand le jeu mélange deux dessins dans une même planche :
@@ -48,6 +55,10 @@ POLICES = {'petite': 'passion', 'bandeau12': 'knewave', 'bandeau16': 'knewave', 
            'splash': 'knewave', 'type': 'luckiest', 'pilule': 'knewave', 'pilule/suffixe': 'noto', 'chargement/touche': 'noto', 'chargement/fleche': 'liberation'}
 # Familles dessinées « pleines » : la planche des juges est rayée une ligne sur deux (une ligne claire, une sombre) et
 # READY est chromé en dégradé : tout l'opaque est du remplissage, le contour n'est pas mesuré.
+POLICES.update({'resultat': 'knewave', 'vs': 'luckiest', 'classement': 'luckiest'})
+FAMILLES['unite'] = ['marker', 'liberation']
+FAMILLES['note'] = ['luckiest', 'bangers']        # UNCOOL! est plus serré que GOOD! (Bangers)
+FAMILLES['bust'] = ['knewave', 'marker']; FAMILLES['fin'] = ['knewave', 'marker']   # pinceaux voisins, chacun le mieux ajusté
 PLEIN = {'juges', 'juges/gros', 'ready', 'cool/25'}
 
 # (texte, police, endroit dans la mémoire vidéo : page x, page y, profondeur, palette x, palette y, u0, v0, largeur,
@@ -240,8 +251,13 @@ CATALOGUE += [
          force=dict(orad=1.0, sdx=1, sdy=1, shadow=(7, 6, 6)), fam='ready'),
     dict(text=['Now Loading...', 'Now Loading..', 'Now Loading.', 'Now Loading'], font='comicrelief', r=LOAD_D, zone=(0, 14, 154, 32), texte=[0x7fff], tol=6, fam='chargement'),
     dict(text='COMMAND', font='comicrelief', r=LOAD_G, zone=(9, 168, 114, 21), texte=[0x7fff], tol=6, fam='chargement'),
-    dict(text='↑+', font='liberation', r=LOAD_G, zone=(46, 188, 40, 34), texte=[0x7fff], tol=6, fam='chargement/fleche'),
-    dict(text='R2', font='noto', r=LOAD_G, zone=(86, 188, 52, 34), fond=('lum', 6), fam='chargement/touche'),
+    dict(text=['↑+', '↓+'], font='liberation', r=LOAD_G, zone=(46, 188, 40, 34), texte=[0x7fff], tol=6, fam='chargement/fleche'),
+    dict(text=['R2', 'R1', 'L2', 'L1'], font='noto', r=LOAD_G, zone=(86, 188, 52, 34), fond=('lum', 6), fam='chargement/touche',
+         sauf=[0x1531ed63, 0x4cadbc36, 0x34c3e130]),
+    # touches placées autrement : L2 de METHOD (commence plus à gauche), R1 L1 de TWEAK (L1 à cheval sur les deux images)
+    dict(text='L2', font='noto', r=LOAD_G, zone=(82, 188, 40, 34), fond=('lum', 6), fam='chargement/touche', want=0x1670966b),
+    dict(text='R1', font='noto', r=LOAD_G, zone=(86, 188, 42, 34), fond=('lum', 6), fam='chargement/touche', want=0x17f454ec),
+    dict(text='L1', font='noto', pieces=[(LOAD_G, 0, 0), (LOAD_D, 160, 0)], zone=(129, 188, 40, 34), fond=('lum', 6), fam='chargement/touche', want=0x4626a650),
     # REMIX du titre : lettres jaune-orangé en dégradé sur le logo (le « 2 » doré à gauche, le rouge au-dessus) : le texte = les
     # texels jaunes ; le contour brun n'est pas mesurable sur ce fond, il est imposé
     dict(text='REMIX', font=['noto', 'changa', 'bangers'], pieces=TITRE, zone=(218, 132, 90, 30), texte=lambda c: (c[..., 0] >= 17) & (c[..., 1] >= 11) & (c[..., 2] <= 13) & (c[..., 0] - c[..., 2] >= 9) & (c[..., 1] - c[..., 2] >= 4),
@@ -268,6 +284,9 @@ CATALOGUE += [dict(text=t, font='marker', r=r, zone=z, fond=VERTS, tol=2, fam='s
               [('LENGTH', T1, (0, 3, 52, 21)), ('MAXSLOPE', T1, (0, 24, 58, 21)), ('AVESLOPE', T1, (0, 45, 57, 20)),
                ('BEST', T2, (8, 0, 58, 24)), ('TIME', T2, (0, 22, 42, 18)), ('TRICK', T2, (0, 40, 48, 17)), ('TOTAL', T2, (0, 58, 46, 18)),
                ('Pts', T2, (82, 40, 23, 17)), ('Pts', T2, (82, 58, 23, 18)), ('OFFICIAL TIME', T3, (2, 0, 102, 18))]]
+# unités des longueurs et des pentes (m, °), petits signes bleu-vert à droite des valeurs
+CATALOGUE += [dict(text=t, font=f, r=T1, zone=z, fond=VERTS, tol=2, fam='unite') for t, f, z in
+              [('m', 'marker', (91, 10, 14, 11)), ('°', 'liberation', (94, 26, 10, 9)), ('°', 'liberation', (94, 46, 10, 9))]]
 CATALOGUE += [(t, 'caveat', (320, 0, 0, 768, 464, 80, 160, 49, 33), None, 'nom_rider') for t in ['YAGGI']]
 # écran BOARD : types de planche, MAX, pilules du style (texte jaune saturé sur pilule bleu-gris)
 CATALOGUE += [(t, 'marker', (320, 256, 0, 960, 455, u, 240, 64, 16), None, 'type') for t, u in [('TYPE-1', 0), ('TYPE-2', 64), ('TYPE-3', 128), ('SPECIAL', 192)]]
@@ -278,6 +297,52 @@ CATALOGUE += [dict(text=t, font='marker', r=r, zone=(4, 2, 104, 20), texte='sat'
 for u, v, suf in ((0, 48, 'T-1'), (96, 48, 'T-2'), (0, 72, 'T-3'), (96, 72, 'SP')):
     CATALOGUE += [dict(text='FREESTYLE', font='marker', r=(448, 256, 0, 800, 463, u, v, 96, 24), zone=(0, 2, 66, 20), texte='sat', tol=9, fam='pilule'),
                   dict(text=suf, font='marker', r=(448, 256, 0, 800, 463, u, v, 96, 24), zone=(64, 2, 32, 20), texte=[0x7fff, 0x779b, 0x7bde], tol=5, fam='pilule/suffixe')]
+
+# ---- messages de course (planches des effets EFCT_*.FBD ; places, page, palette lues dans les enregistrements de
+# sprites de l'overlay de course, 10 octets u v w h palette page, FREE.BIN 0x800976C8..0x80097FE6). Empreinte attendue
+# (mesurée sur le disque) : l'élément est mesuré dans tout vidage où la mémoire vidéo le contient, même s'il n'est pas
+# dessiné à cette image (une chute, une fin d'épreuve ne tombent pas sur l'image du vidage).
+NOTES = ['luckiest', 'bangers']
+CATALOGUE += [
+    ('Bust A', ['kalam', 'caveat', 'comicrelief', 'marker', 'knewave'], (320, 0, 0, 768, 466, 176, 48, 48, 16), 0x1fe43ef1, 'bust'),
+    ('Trick!!', ['kalam', 'caveat', 'comicrelief', 'marker', 'knewave'], (320, 0, 0, 768, 466, 128, 48, 48, 16), 0xefeda0b9, 'bust'),
+    ('Cool', 'kalam', (320, 0, 0, 912, 466, 0, 112, 39, 23), 0x8d91e1e4, 'coolcourse'),
+    ('BOO!', NOTES, (320, 0, 0, 800, 466, 80, 96, 48, 16), 0xb1a3c022, 'note'),
+    ('GOOD!', NOTES, (320, 0, 0, 816, 466, 128, 16, 64, 16), 0x2a36e334, 'note'),
+    ('GREAT!', NOTES, (320, 0, 0, 816, 466, 192, 16, 63, 16), 0xc1b372c0, 'note'),
+    ('EXCELLENT!', NOTES, (320, 0, 0, 832, 466, 128, 32, 96, 16), 0xc324ea62, 'note'),
+    ('UNBELIEVABLE!', NOTES, (320, 0, 0, 832, 466, 128, 0, 127, 16), 0x0915be6c, 'note'),
+    ('FANTASTIC!!', NOTES, (320, 0, 0, 784, 467, 128, 144, 112, 16), 0x72e4434a, 'note'),
+    ('UNCOOL!', NOTES, (320, 0, 0, 800, 466, 0, 96, 80, 16), 0x056d45aa, 'note'),
+    ('FINISH', ['knewave', 'marker', 'caveat'], (320, 256, 0, 784, 461, 128, 32, 127, 31), 0x09b84f1b, 'fin'),
+    ('TIME OVER', ['knewave', 'marker', 'caveat'], (320, 256, 0, 912, 461, 128, 64, 127, 31), 0xcafa89f0, 'fin'),
+    ('YOU WIN', ['knewave', 'luckiest', 'bangers'], (320, 0, 0, 848, 466, 0, 0, 127, 24), 0xf51393c0, 'resultat'),
+    ('YOU LOSE', ['knewave', 'luckiest', 'bangers'], (320, 0, 0, 864, 466, 0, 24, 127, 24), 0x4aab6bba, 'resultat'),
+    ('DRAW', ['knewave', 'luckiest', 'bangers'], (320, 0, 0, 880, 466, 0, 48, 127, 24), 0x9dacbf73, 'resultat'),
+    ('TIME EXTEND', ['knewave', 'marker', 'bangers'], (320, 256, 0, 800, 461, 128, 128, 127, 16), 0x50650f73, 'extend'),
+    ('TIME', 'luckiest', (448, 256, 0, 832, 463, 192, 112, 64, 16), 0x9e74351a, 'classement'),
+    ('SECTIONBEST', 'luckiest', (448, 256, 0, 848, 463, 80, 208, 96, 16), 0x183de3bf, 'classement'),
+    ('TRICK', 'luckiest', (448, 256, 0, 832, 463, 192, 128, 64, 16), 0xb870af4f, 'classement'),
+    ('BESTTRICK', 'luckiest', (448, 256, 0, 848, 463, 0, 192, 96, 16), 0x49096956, 'classement'),
+    ('TOTAL', 'luckiest', (448, 256, 0, 832, 463, 192, 144, 64, 16), 0x9e9a0f61, 'classement'),
+    ('RESULTS', 'luckiest', (448, 256, 0, 992, 461, 0, 224, 104, 24), 0xb3a53aab, 'classement'),
+    ('pts', 'changa', (448, 256, 0, 864, 464, 216, 96, 24, 16), 0xa5ed2733, 'pts16'),
+    ('FREE STYLE', ['luckiest', 'changa', 'bangers'], (448, 256, 0, 1008, 461, 192, 160, 64, 12), 0xce182ce8, 'freestyle'),
+    ('BOOST', ['knewave', 'bangers', 'luckiest'], (320, 0, 0, 864, 467, 0, 188, 72, 16), 0xc0206bb2, 'boost'),
+    ('TIME', ['knewave', 'bangers', 'luckiest'], (320, 0, 0, 880, 467, 72, 188, 80, 16), 0x8e88ec64, 'boost'),
+    ('1P WIN', ['luckiest', 'bangers', 'anton'], (384, 256, 0, 944, 462, 120, 240, 48, 12), 0x7de15a67, 'vs'),
+    ('2P WIN', ['luckiest', 'bangers', 'anton'], (384, 256, 0, 960, 462, 168, 240, 48, 12), 0xef492e3f, 'vs'),
+    ('YOU', ['luckiest', 'bangers', 'anton'], (384, 256, 0, 960, 464, 144, 24, 48, 12), 0xd8b2d88f, 'vs'),
+    ('RIVAL', ['luckiest', 'bangers', 'anton'], (384, 256, 0, 976, 464, 144, 12, 48, 12), 0x0fee614a, 'vs'),
+]
+# DEMO PLAY de la démo : lettres rondes bleues (reflets clairs), contour noir d'un texel ; le contour est imposé (mesuré, le
+# noir et le bleu foncé du bas des lettres se confondent : tout passait en remplissage, sans contour)
+CATALOGUE += [dict(text='DEMO PLAY', font=['luckiest', 'bangers', 'londrina'], r=(320, 0, 0, 928, 467, 64, 228, 108, 20), zone=(0, 0, 108, 20),
+                   fond=lambda c: c.max(-1) <= 4, want=0xba229bcf, vram=True, force=dict(orad=1.0, sdx=0, sdy=0, shadow=(3, 3, 3)), fam='demo')]
+# boutons gris des règles (RULE BOOST TIME TRICK TOTAL : texte olive sur bouton gris, comme RETRY)
+CATALOGUE += [dict(text=t, font='archivo', r=(320, 0, 0, 896, 467, u, v, 56, 24), zone=(4, 4, 48, 16), texte='sat', tol=5, fam='regles', want=h, vram=True)
+              for t, u, v, h in [('RULE', 56, 204, 0x7d81a845), ('BOOST', 0, 204, 0x4646f824), ('TIME', 112, 204, 0xfb1e74af),
+                                 ('TRICK', 168, 204, 0x3ce94187), ('TOTAL', 160, 164, 0x60d0a398)]]
 
 F = ['x', 'y', 'w', 'h', 'px', 'py', 'dp', 'cx', 'cy', 'u0', 'v0', 'u1', 'v1', 'kind', 'semi', 'raw', 'r', 'g', 'b']
 
@@ -986,13 +1051,14 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
     pieces = ent.get('pieces') or [(tuple(ent['r']), 0, 0)]; zx, zy, zw, zh = ent['zone']; want = ent.get('want')
     variants = {}
     for els, vr in dumps:
-        if not all(present(els, tuple(r), None) for r, _, _ in pieces): continue
+        if not ent.get('vram') and not all(present(els, tuple(r), None) for r, _, _ in pieces): continue   # vram : empreinte want dans la mémoire vidéo
         dec = [decode(vr, tuple(r)) for r, _, _ in pieces]
         W = max(dx + r[7] for r, dx, _ in pieces); H = max(dy + r[8] for r, _, dy in pieces)
         canvas = np.zeros((H, W), np.uint16)
         for t, (r, dx, dy) in zip(dec, pieces): canvas[dy:dy + r[8], dx:dx + r[7]] = t
         tz = canvas[zy:zy + zh, zx:zx + zw].copy(); hz = fnv(tz)
         if want is not None and hz != want: continue
+        if hz in ent.get('sauf', ()): continue                   # zone d'un autre texte à cette place (écrit par une autre entrée)
         variants.setdefault(hz, (tz, dec))
     out = []
     nom = ent['text'] if isinstance(ent['text'], str) else '/'.join(ent['text'])
@@ -1001,7 +1067,7 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
         t = tz.copy(); t[fond_masque(tz, ent.get('fond'), ent.get('tol', 3), ent.get('texte'))] = 0
         if (t != 0).sum() < 4: print('  rejeté %-14s %08x (zone vide hors du fond)' % (nom, hz)); continue
         R = mesure(fonts, ent['text'], ent['font'], t, hz, cache, ent.get('plein') or ent.get('fam') in PLEIN)
-        if not R or R['score'] < SEUIL: print('  rejeté %-14s %08x %s' % (nom, hz, R and round(R['score'], 2))); continue
+        if not R or R['score'] < SEUILS.get((ent.get('fam'), nom), SEUIL): print('  rejeté %-14s %08x %s' % (nom, hz, R and round(R['score'], 2))); continue
         if ent.get('force'):                                  # contour / ombre imposés (fond trop sombre pour les mesurer)
             R.update(ent['force']); R['contours'] = contain(R['C0'], zw, zh, R['orad'] + max(0, R['wg']), R['sdx'], R['sdy'])
         print('%-18s %08x  recouvrement %.2f  silhouette %.2f  penche %.2f  espace %.2f  contour %.1f  ombre (%d,%d)  graisse %+.2f  %s (partielle)' % (
@@ -1016,15 +1082,111 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
             out.append(dict(R, text=R['text'], font=R['font'], w=zw, h=zh, sum=hp, fam=ent.get('fam'), cx=r[3], cy=r[4], calque=False, ew=r[7], eh=r[8], ox=ox, oy=oy))
     return out
 
+# ---------------------------------------------------------------- formes dessinées : boutons du Remix (Croix, START)
+# Le mod `touches` du Remix (branche remix, remix/touches.py) redessine des cases de la petite police 8 x 12 au moment
+# du patch, depuis le disque du joueur : sur l'écran titre (police de MODE_SEL, page 512,0) et dans la démo (police de
+# course, page 320,256), « { | } ~ DEL » deviennent un bouton START de 40 x 12 ; dans la démo, « @ ^ ` » une Croix de
+# 24 x 12 (bouton de 12 x 12 centré) ; sur l'écran titre, la case 16 x 16 de la Croix des menus (page 704,256) un bouton
+# rond. Ces cases ne sont pas des lettres : elles sont redessinées ici en formes nettes (cercles et capsules en courbes,
+# lettres START d'une police libre), une recette par case et par calque (bord sombre, corps en dégradé, symbole), les
+# contours de la forme entière décalés de la place de la case. Seules les cases du Remix sont reconnues (couverture
+# opaque du bouton : les glyphes d'origine à ces places sont des traits fins).
+def _arc(cx, cy, r, a0, a1, n):
+    """points (x, y, sur la courbe) d'un arc de cercle de a0 à a1 (degrés, y vers le bas), sans le point de départ"""
+    out = []; da = (a1 - a0) / n; k = 1 / math.cos(math.radians(da / 2))
+    for i in range(n):
+        am = math.radians(a0 + da * (i + 0.5)); ae = math.radians(a0 + da * (i + 1))
+        out += [(cx + r * k * math.cos(am), cy + r * k * math.sin(am), 0), (cx + r * math.cos(ae), cy + r * math.sin(ae), 1)]
+    return out
+
+
+def _cercle(cx, cy, r): return [(cx + r, cy, 1)] + _arc(cx, cy, r, 0, 360, 8)[:-1]
+
+
+def _capsule(x0, x1, cy, r):
+    return [(x0, cy - r, 1), (x1, cy - r, 1)] + _arc(x1, cy, r, -90, 90, 4) + [(x0, cy + r, 1)] + _arc(x0, cy, r, 90, 270, 4)[:-1]
+
+
+def _croix(cx, cy, a, w):
+    """deux traits en diagonale (demi-longueur a, demi-largeur w), même sens de parcours : réunis par la règle non nulle"""
+    out = []
+    for sx in (1, -1):
+        ux, uy = sx * a / math.sqrt(2), a / math.sqrt(2); nx, ny = -uy * w / a, ux * w / a
+        out.append([(cx - ux + nx, cy - uy + ny, 1), (cx + ux + nx, cy + uy + ny, 1), (cx + ux - nx, cy + uy - ny, 1), (cx - ux - nx, cy - uy - ny, 1)])
+    return out
+
+
+def _degrade(h, y0, y1, c0, c1):
+    """couleur de chaque ligne (5 bits par canal) : c0 en haut (y0) vers c1 en bas (y1)"""
+    out = []
+    for j in range(h):
+        t = min(1, max(0, (j + 0.5 - y0) / max(1e-6, y1 - y0)))
+        out.append(tuple(int(round(a + (b - a) * t)) for a, b in zip(c0, c1)))
+    return out
+
+
+def _calques(nom, cases, W, H, calques):
+    """une recette par case (empreinte, x de la case dans la forme) et par calque (contours, couleurs des lignes)"""
+    out = []
+    for hh, x0 in cases:
+        for k, (C, rows) in enumerate(calques):
+            cs = [[(x - x0, y, on) for x, y, on in c] for c in C]
+            out.append(dict(text=nom, font='forme', w=W, h=H, sum=hh, fam=None, contours=cs, rows=rows, shadow=(0, 0, 0), stp_f=False,
+                            stp_s=False, sdx=0, sdy=0, orad=0, wg=0, calque=k > 0))
+    return out
+
+
+BORD = (2, 2, 3)                                    # bord sombre des boutons (comme le Remix)
+def _bouton_start(fonts, H=12):
+    """pastille START 40 x H : bord, corps gris clair en haut, lettres blanches (Archivo Black, OFL)"""
+    cy = H / 2; r = H / 2 - 0.1
+    _, L = place(fonts['archivo'], 'START', 0, 0.06, (9.2, cy - 2.9, 30.8, cy + 2.9))
+    return [([_capsule(1 + r, 39 - r, cy, r)], [BORD] * H),
+            ([_capsule(1 + r, 39 - r, cy, r - 1)], _degrade(H, 1.5, H - 1.5, (12, 12, 13), (5, 5, 6))),
+            (L, [(31, 31, 31)] * H)]
+
+
+def _bouton_croix(cx, cy, R, a, w, H):
+    """rond bleu (bord sombre, dégradé clair en haut) et croix blanche"""
+    return [([_cercle(cx, cy, R)], [BORD] * H),
+            ([_cercle(cx, cy, R - 0.9)], _degrade(H, cy - R, cy + R, (12, 20, 31), (3, 8, 22))),
+            (_croix(cx, cy, a, w), [(31, 31, 31)] * H)]
+
+
+def formes(dumps, fonts):
+    out = []; vus = set()
+    titre = (512, 0, 0, 992, 460, 108); course = (320, 256, 0, 992, 460, 60)
+    for els, vr in dumps:
+        for px, py, dp, cx, cy, v in (titre, course):
+            dessin = set((min(e['u0'], e['u1']), min(e['v0'], e['v1'])) for e in els if (e['px'], e['py'], e['dp'], e['cx'], e['cy']) == (px, py, dp, cx, cy))
+            if (88, v) not in dessin: continue                          # la ligne « Press ... » est dessinée dans ce vidage
+            cel = [decode(vr, (px, py, dp, cx, cy, 88 + 8 * k, v, 8, 12)) for k in range(5)]
+            if (np.hstack(cel) != 0).mean() >= 0.8:                      # START du Remix (les glyphes { | } ~ : 30 %)
+                cs = [(fnv(t), 8 * k) for k, t in enumerate(cel) if (fnv(t), 8, 12) not in vus]
+                vus.update((h, 8, 12) for h, _ in cs)
+                if cs: out += _calques('START (Remix)', cs, 8, 12, _bouton_start(fonts)); print('START (Remix)     %d cases' % len(cs))
+            if (px, py) == (320, 256):
+                cel = [decode(vr, (px, py, dp, cx, cy, u, vv, 8, 12)) for u, vv in ((0, 24), (112, 36), (0, 48))]
+                if (cel[1] != 0).mean() >= 0.8:                            # Croix de la démo du Remix (le ^ d'origine : 27 %)
+                    cs = [(fnv(t), 8 * k) for k, t in enumerate(cel) if (fnv(t), 8, 12) not in vus]
+                    vus.update((h, 8, 12) for h, _ in cs)
+                    if cs: out += _calques('Croix (Remix)', cs, 8, 12, _bouton_croix(12, 6, 6, 2.5, 0.85, 12)); print('Croix (Remix)     %d cases' % len(cs))
+        if not present(els, (704, 256, 0, 864, 459, 240, 16, 16, 16), None): continue
+        t = decode(vr, (704, 256, 0, 864, 459, 240, 16, 16, 16)); c = rgb(t)
+        bleu = ((c[..., 2] - c[..., 0] >= 8) & (t != 0)).sum()               # symbole bleu du Remix (la Croix d'origine : cyan pâle)
+        if (t != 0).mean() >= 0.66 and bleu >= 12 and (fnv(t), 16, 16) not in vus:
+            vus.add((fnv(t), 16, 16)); out += _calques('Croix (Remix, menus)', [(fnv(t), 0)], 16, 16, _bouton_croix(7.5, 7.5, 7.45, 3.3, 1.05, 16))
+            print('Croix 16 (Remix)  %08x' % fnv(t))
+    return out
+
 
 def charge_polices(): return {k: Font(v if os.path.isabs(v) else os.path.join(POL, v)) for k, v in FONTS.items()}
 
 
 def main():
     import glob
-    dump_dir = sys.argv[1]
     fonts = charge_polices()
-    dumps = [load_dump(f) for f in sorted(glob.glob(os.path.join(dump_dir, '*.bin')))]
+    dumps = [load_dump(f) for d in sys.argv[1:] for f in sorted(glob.glob(os.path.join(d, '*.bin')))]
     print(len(dumps), 'vidages')
     cache = {}
     if os.path.exists(cache_path()):
@@ -1049,7 +1211,7 @@ def main():
         if fam in POLICES and not isinstance(fk, tuple): fk = POLICES[fam]
         r = tuple(r); found = {}
         for els, vr in dumps:
-            if not present(els, r, want): continue
+            if not (want not in (None, ATLAS) or present(els, r, want)): continue   # empreinte attendue : la mémoire vidéo suffit
             t = decode(vr, r); h = fnv(t)
             if want is not None and want != ATLAS and h != want: continue
             if not (t != 0).any(): continue
@@ -1069,6 +1231,7 @@ def main():
         if cache.get('_dirty') and len(cache) % 25 == 0: pickle.dump(cache, open(cache_path(), 'wb')); cache['_dirty'] = False
     if cache.get('_dirty'): pickle.dump(cache, open(cache_path(), 'wb'))
     harmonise(recs, fonts, rapport)
+    recs += formes(dumps, fonts)
     print(NL + 'Familles (paramètres unifiés) :'); print(NL.join(rapport))
     write_c(recs, os.path.join(ICI, '..', 'src', 'hd2d_recettes.c'))
 
