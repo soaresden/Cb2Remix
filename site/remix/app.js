@@ -557,10 +557,11 @@
       header = null; regUI();
       S.disc.bootExe().then((p) => { region = p === '/SCUS_943.58' ? 'us' : 'eu'; regUI(); return S.disc.readFile(p); }).then((exe) => { header = Board.header(exe); if (card) setCard(card, cardName, true); }).catch((e) => ($('#mcInfo').textContent = t('error', e.message)));
       S.disc.readFile('/DATA/CHR/BOARD.DAT').then((dat) => { origs = Board.originals(dat); showOrig(); }).catch(() => { origs = []; showOrig(); });
+      cpu = []; Promise.all(['/DATA/CHR/ENEMY1.FBD', '/DATA/CHR/ENEMY2.FBD'].map((p) => S.disc.readFile(p))).then(([e1, e2]) => { cpu = Board.cpuBoards(e1, e2); showOrig(); }).catch(() => {});
       draw();
     }
     // the game's own designs (from the player's disc): editors.js shows them as cards
-    let origs = [];
+    let origs = [], cpu = [];   // cpu: the boards of Jicchi, Nick and Kelly (their texture)
     function showOrig() { document.dispatchEvent(new CustomEvent('cb2:boards')); }
     // the version decides the save's name: the disc's, or without a disc the one chosen here (or the card's own board)
     function regUI() { $('#bRegRow').hidden = !!S.disc; $('#bReg').value = region; }
@@ -721,7 +722,7 @@
     $('#bFmt').onchange = (e) => { if (card && /^cb2_|^carte\./.test(cardName)) cardName = cardName.replace(/\.(srm|mcd)$/i, e.target.value); };
     regUI(); draw();
     return { init, redraw: draw, lang: () => { showOrig(); palette(); }, setCard, load, blank, importImage, png: pngText, savePC, exRGBA, EX: Object.keys(EX), fitFaces,
-      get origs() { return origs; }, get baseIdx() { return baseIdx; }, get card() { return card; }, get cardName() { return cardName; }, get rgba() { return img; }, get ver() { return ver; } };
+      get origs() { return origs; }, get cpu() { return cpu; }, get baseIdx() { return baseIdx; }, get card() { return card; }, get cardName() { return cardName; }, get rgba() { return img; }, get ver() { return ver; } };
   })();
 
   // ---------- patch panel (Remix)

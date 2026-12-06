@@ -337,13 +337,13 @@
   // style at a time, then YOURS apart (your files, the card, the Remix's examples, the community's). Above the two
   // faces, the showcase of the game's BOARD screen: the board upright and leaning, turning on its length (top, then
   // bottom), with its stats.
-  const STC = ['#6888a8', '#70a888', '#988088'];   // the style banners of the game's BOARD screen (FREESTYLE ALL-AROUND ALPINE)
+  const STC = ['#6888a8', '#70a888', '#988088', '#a8905a'];   // + the riders' tab   // the style banners of the game's BOARD screen (FREESTYLE ALL-AROUND ALPINE)
   const BK = (() => {
     const col = mk('div', 'col pcol bpcol'); col.id = 'bpick';
     const blk = (k) => { const d = mk('div', 'pblk'), h = mk('div', 'plab'), l = mk('div', 'blist'); l.setAttribute('role', 'listbox'); h.dataset.k = k; d.append(h, l); col.append(d); return { d, h, l }; };
     const G = blk('bListGame'), M = blk('bListMine'); M.d.classList.add('mine');
     G.seg = mk('span', 'seg bseg'); G.h.after(G.seg);   // the 3 styles, one at a time (like the game's BOARD screen)
-    Board.STYLES.forEach((n, i) => { const b = mk('button', null, n); b.type = 'button'; b.dataset.s = i; b.style.setProperty('--sc', STC[i]); b.onclick = () => { B.gs = i; fillBoards(); }; G.seg.append(b); });
+    [...Board.STYLES, 'Riders'].forEach((n, i) => { const b = mk('button', null, n); b.type = 'button'; b.dataset.s = i; b.style.setProperty('--sc', STC[i]); b.onclick = () => { B.gs = i; fillBoards(); }; G.seg.append(b); });   // 4th: the boards of Jicchi, Nick, Kelly
     const acts = mk('div', 'pacts'); col.append(acts);
     $('#bwork').prepend(col);
     const show = mk('div', 'bshow'), pc = mk('canvas'), info = mk('div', 'bstats'); pc.width = 190; pc.height = 190; show.append(pc, info); $('#faces').prepend(show);
@@ -407,7 +407,8 @@
     BD.origs.forEach((o, idx) => { if (o.style !== B.gs) return;   // its 6 boards, then its SPECIAL board
       const name = o.special ? '★ SPECIAL' : Board.STYLES[o.style] + ' ' + (o.n + 1);
       add(G.l, name, thumb(o.rgba), () => { BD.load({ rgba: o.rgba, style: o.style, type: 0, name: '', origIdx: idx }); paint({ name: o.special ? 'SPECIAL ' + Board.STYLES[o.style] : name, k: 'g' + idx }); }, B.pick && B.pick.k === 'g' + idx); });
-    if (!BD.origs.length) G.l.append(mk('p', 'mut small', t(S.disc ? 'bListWait' : 'bListNoDisc')));
+    if (B.gs === 3) BD.cpu.forEach((o, k) => add(G.l, o.name, thumb(o.rgba), () => { BD.load({ rgba: o.rgba, style: 0, type: 0, name: o.name }); paint({ name: o.name, k: 'r' + k }); }, B.pick && B.pick.k === 'r' + k));
+    if (B.gs === 3 ? !BD.cpu.length : !BD.origs.length) G.l.append(mk('p', 'mut small', t(S.disc ? 'bListWait' : 'bListNoDisc')));
     M.l.innerHTML = '';
     const own = (x, k) => () => { const name = x.name || t('bNameDef'); BD.load(x, !x.file); paint({ name, mine: true, b: x, copy: !x.file, k }); };
     // the folder's copies of the Remix examples (same pixels, give or take the canvas's anti-aliasing of another

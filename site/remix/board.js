@@ -117,6 +117,23 @@
     }
     return out.length === 21 ? out : [];
   }
-  const api = { originals, W, H, NAME, NAMES, STYLES, newCard, cardOK, readFile, writeFile, decode, encode, header, ownHeader, checksum, quant };
+  // the boards of the CPU riders Jicchi, Nick, Kelly, from the player's DATA/CHR/ENEMY1.FBD and ENEMY2.FBD: the last 64
+  // rows of their texture column (see remix/cpurider.py), top then bottom, 4-bit, in the 2nd CLUT row of the rider at
+  // x 864 (top) and 880 (bottom). [name, file (0 ENEMY1, 1 ENEMY2), column x in halfwords, CLUT row - 493]
+  const CPU = [['Jicchi', 0, 0, 10], ['Nick', 0, 32, 12], ['Kelly', 1, 0, 14]];
+  function cpuBoards(e1, e2) {
+    if (!e1 || !e2 || e1.length < 16 * 512 + 20 + 256 * 384 || e2.length < 20 + 256 * 128) return [];
+    return CPU.map(([name, f, x0, row]) => {
+      const src = f ? e2 : e1, base = f ? 20 : 16 * 512 + 20, w = f ? 64 : 192, cl = 20 + (row + 1) * 512, rgba = new Uint8ClampedArray(W * H * 4);
+      for (let y = 0; y < H; y++) for (let u = 0; u < W; u++) {
+        const b = src[base + ((192 + y) * w + x0) * 2 + (u >> 1)], ix = u & 1 ? b >> 4 : b & 15;
+        const c = e1[cl + 2 * ((y < H / 2 ? 96 : 112) + ix)] | (e1[cl + 2 * ((y < H / 2 ? 96 : 112) + ix) + 1] << 8), i = y * W + u;
+        if (!c) { rgba.set([235, 235, 235, 255], i * 4); continue; }
+        const r = c & 31, g = (c >> 5) & 31, bl = (c >> 10) & 31; rgba.set([(r << 3) | (r >> 2), (g << 3) | (g >> 2), (bl << 3) | (bl >> 2), 255], i * 4);
+      }
+      return { name, rgba };
+    });
+  }
+  const api = { originals, cpuBoards, W, H, NAME, NAMES, STYLES, newCard, cardOK, readFile, writeFile, decode, encode, header, ownHeader, checksum, quant };
   if (typeof module !== 'undefined') module.exports = api; else root.Board = api;
 })(this);
