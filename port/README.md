@@ -76,7 +76,9 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   l'espace de la caméra : flocons immobiles dans le monde qui arrivent sur la caméra et la frôlent (plus nombreux et
   plus étirés avec la vitesse : traînée = trajet pendant l'obturateur, flou de mise au point pour ceux tout près) ;
   poudreuse soulevée par la planche (plus forte dans les virages, vers l'extérieur, et aux freinages ; ombrée : dessus
-  éclairé, dessous bleuté), bouffée en anneau à la réception d'un saut ; au plus 4 flocons collés sur l'objectif
+  éclairé, dessous bleuté ; née au ras de la planche, prise au point le plus bas du rider selon la normale du sol et non
+  la verticale : dans une pente raide, le point le plus bas du monde est le nez de la planche, et la poudre sortait à
+  hauteur de la taille ; vie 0,3 à 0,6 s), pilotée et teintée par la poudre du jeu (voir plus bas), bouffée en anneau à la réception d'un saut ; au plus 4 flocons collés sur l'objectif
   (étoile laiteuse qui fond en goutte floue au bord irrégulier, poussée vers le bord) ; léger flou radial depuis le
   point de fuite et vignettage selon la vitesse. La profondeur notée par fx.c cache les particules derrière le décor
   et laisse l'interface nette. Réglages fins pour les essais : `VIT_TUNE="nom=valeur,..."` (liste en tête de
@@ -120,9 +122,14 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   x2 69 / 76 / 123. Le dessin logiciel x4
   (1 200 primitives, 1,3 million de pixels) reste le mur sur ce processeur chargé, d'où la **qualité automatique**
   (onglet CONFORT, clé `qualite_auto`, activée par défaut) : quand le fil principal dépasse son budget (16,7 ms par image
-  affichée en mode fluide, 90 % d'un VBlank sinon) pendant 2 s, un cran de moins dans l'ordre images intermédiaires,
-  éclairage, neige, rendu x4 → x3 (seuls les réglages activés comptent) ; nettement en dessous (moitié du budget)
-  pendant 5 s, un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min). Les réglages du
+  affichée en mode fluide, 90 % d'un VBlank sinon) pendant 2 s, un cran de moins dans l'ordre éclairage, images
+  intermédiaires, neige, rendu x4 → x3 (seuls les réglages activés comptent) ; nettement en dessous (moitié du budget)
+  pendant 5 s, un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min), et **jamais pendant
+  une course** : le rétablir au milieu (moins de travail une fois coupé) faisait un va-et-vient visible, la neige qui
+  disparaît et revient, la cadence qui passe de 60 à 25 images/s et retour (« ça disparaît tout le temps et ça saute
+  l'image »). En x4 16:9 interpolé (16 cœurs chargés par d'autres programmes), neige + vitesse coûtent environ 10 ms par
+  image affichée (11 à 13 ms sans, 21 à 27 ms avec) : au-delà du budget, la qualité automatique coupe les images
+  intermédiaires et ne les rend qu'au menu. Les réglages du
   joueur ne changent pas ; chaque pas est noté dans `cb2native.log` et affiché en bas du menu F1 (« Réglage
   automatique en cours : … ») ;
 - son : SPU (24 voix ADPCM, enveloppes ADSR), musique des pistes CD, audio XA des vidéos ;
@@ -146,8 +153,11 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   image du jeu est reprise sous forme de primitives et redessinée plus large, le fond est prolongé (un mur en carreaux
   est répété dans sa grille, un aplat ou un dégradé sans texture est étendu, une image — sol de neige, porte, photo de
   l'écran titre américain — est continuée d'après ses bords : couleur et grain de chaque ligne, lissés entre lignes
-  voisines, jamais étirée ni en miroir) ; les éléments posés dessus restent où ils sont (un groupe collé à un bord suit
-  le nouveau bord). Les vidéos et les images 24 bits posées telles quelles (écrans « Now Loading ») restent en 4:3 avec
+  voisines, jamais étirée ni en miroir ; une ligne dont le bord est d'une seule couleur, comme le noir de l'écran titre,
+  est prolongée de cette couleur, et sur un fond lisse aucun morceau d'objet — ™, lettre, flèche — n'est recopié) ; les
+  éléments posés dessus restent où ils sont (un groupe collé à un bord par un de ses grands éléments suit le nouveau
+  bord, et le garde d'une image à l'autre tant qu'il reste en place, même si un élément de passage le relie au reste).
+  Les vidéos et les images 24 bits posées telles quelles (écrans « Now Loading ») restent en 4:3 avec
   des bandes noires. Le jeu ne voit rien de tout cela et rien du jeu n'est stocké : le contenu vient de la mémoire
   vidéo du joueur au moment de l'image ;
 - **sous-titres du commentateur** (onglet AFFICHAGE, désactivés par défaut ; `sous_titres_commentateur=1` dans l'ini,
@@ -233,7 +243,33 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   de la piste au bon moment. La radio de l'écran du choix (Free Style) ne change que la musique de la course (« The
   Siren » = piste 4, « Two Point Five » = piste 5…, RANDOM = liste mélangée des pistes 4 à 12) : les menus gardent
   leur piste 3 (`src/cdrom.c`) ;
-- **journal** `cb2native.log` à côté de l'exe (refait à chaque lancement) : réglages, cadence toutes les 5 s (images du
+- **poudre du jeu** (`src/gpu.c`, `spray_check`) : sous la planche, dans les virages et avec Carré, le jeu pose à plat un
+  quadrilatère semi-transparent additif de 64 x 64 texels (page 384,256, texels 0..63 x 188..251, couleur 64) dont la
+  texture va jusqu'aux bords, et ne le dessine qu'une image du jeu sur deux ou trois (une grande et une petite, ou
+  rien) : agrandi, c'était le « rectangle blanc qui clignote » (en x1 aussi, c'est l'aspect d'origine). En x2..x4, ses
+  bords sont adoucis (ellipse, fondu tramé à la résolution de la cible) ; avec la sensation de vitesse, il est caché et
+  remplacé par les particules de `vitesse.c`, qui reprennent sa teinte (moyenne de sa texture : neige blanche, terre
+  brune) et son rythme lissé sur un quart de seconde (débit régulier, plus de clignotement). La mémoire vidéo d'origine
+  n'est pas touchée (`--hash` identique) ;
+- **parois** (`src/fx.c`, réglage `wall` de `FX_TUNE`) : la neige poudreuse ne s'applique qu'aux surfaces dont la normale
+  a une composante verticale d'au moins 0,5 (pente de 60 degrés au plus) : la roche grise des canyons, prise pour de
+  la neige à ses texels, n'a plus ni relief ni paillettes ;
+- **journal** `cb2native.log` à côté de l'exe (`src/journal.c` ; en cas de problème, l'envoyer) : on garde les 3
+  dernières sessions (`cb2native.log`, `cb2native.1.log`, `cb2native.2.log`), coupé à 5 Mo, écrit par blocs et vidé
+  chaque seconde ; chaque ligne porte le temps depuis le lancement et l'image du jeu. Au lancement : commit et date du
+  build (`build.sh` passe `CB2_COMMIT`), disque (version, Remix et son code CB2-XXXX-XXXX lu au secteur 16), BIOS, carte
+  mémoire, tous les réglages et le contenu de `cb2native.ini`, tenues et planches perso ; ensuite : écran (overlay
+  chargé : `INIT.BIN`, `MODE_SEL.BIN`, `FREE.BIN`…) et mode de jeu quand ils changent, réglages changés dans le menu F1
+  (ancienne → nouvelle valeur), manettes (`journal("manette : ...")`), qualité automatique, sauvegardes rapides,
+  **lags** (image affichée plus de 33 ms après la précédente, avec l'écran et les réglages actifs ; 5 lignes par
+  seconde au plus), et à la sortie un résumé (durée, images, FPS moyen, nombre de lags). `journal=0` dans
+  `cb2native.ini` le coupe ; en test, `--journal fichier` ;
+- **compteur d'images** (F3, ou « Compteur d'images (FPS) » dans l'onglet AFFICHAGE, coupé par défaut, clé
+  `compteur_fps`) : en haut à droite de l'image, en texte de la fenêtre (net à toutes les tailles), les images
+  affichées par seconde (sur 0,5 s), la pire image de la dernière seconde (ms) et les images du jeu par seconde (25 ou
+  50 en PAL : une lenteur du jeu ou du rendu) ; vert à 59 et plus, jaune, orange sous 55, rouge sous 40. Avec
+  `--fenetre-test`, la fenêtre entière est aussi enregistrée (`dossier/w_IMAGE.png`) ;
+- cadence dans le journal : toutes les 5 s (images du
   jeu et affichées par seconde, pire écart, temps d'affichage, taille de la fenêtre), saccades de plus de 100 ms, et
   blocages (plus de 2 s sans image : adresse du processeur émulé, fonction lisible en cours), notés par une
   surveillance à part. Test en fenêtre : `--fenetre-test N:dossier:pas` (boutons de `--press` / `--hasard`, image
@@ -455,7 +491,8 @@ et le journal `cb2native.log` aussi ; pour la musique, mettre l'autre version du
 Touches : flèches, X = croix, C = rond, S = carré, D = triangle, Entrée = START, Retour arrière = SELECT,
 Q/E = L1/R1, A/Z = L2/R2, Échap = quitter. Les manettes (Xbox, DualSense, DualShock 4, autres) sont reconnues toutes
 seules, en USB comme en Bluetooth ; touches à changer dans l'onglet MANETTES du menu.
-F1 ou Échap : menu (manette : L3+R3) ; F2 : graphismes d'origine / nouveaux (clic du stick droit seul) ; F5 : sauvegarde
+F1 ou Échap : menu (manette : L3+R3) ; F2 : graphismes d'origine / nouveaux (clic du stick droit seul) ; F3 : compteur
+d'images ; F5 : sauvegarde
 rapide (stick droit enfoncé + LB) ; Maj+F5 ou F9 : la recharger (stick droit enfoncé + RB) ; Alt+Entrée ou F11 : plein
 écran ; Tab maintenu : accéléré.
 

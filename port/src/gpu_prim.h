@@ -6,6 +6,7 @@
 
 /* ------------------------------------------------------------------ état de dessin d'une primitive
  * Copié avec chaque primitive : la mémoire agrandie est dessinée plus tard (par lots, sur plusieurs cœurs). */
+#define REP_MAX 8   /* calques redessinés par primitive : une image porte jusqu'à 6 textes en recettes partielles (fiche du parcours) */
 typedef struct {
     int pg_x, pg_y, pg_depth, clut_x, clut_y;
     int twmx, twox, twmy, twoy;       /* fenêtre de texture : u = (u & ~twm) | two */
@@ -23,10 +24,12 @@ typedef struct {
     int minx, miny, maxx, maxy;
     int w, h, flipx, flipy, col;      /* rectangle : v[0] = coin, couleur, UV ; remplissage : col */
     int hd, htu0, htv0, hntu, hntv;   /* textures HD : hd_ptr[hd - 1 ...] = tuiles agrandies (0 : aucune) */
-    const u16 *rep[4], *rbg[4]; short ru0[4], rv0[4], rw[4], rh[4]; signed char nrep, rpart; int rf;   /* éléments redessinés (textes, arbres) : images rf fois plus fines des rectangles de texture (ru0, rv0, rw x rh) ; rbg : fond de la zone, texte d'origine effacé (recette partielle) ; rpart : au moins une partielle (le reste de l'image vient des tuiles HD) */
+    const u16 *rep[REP_MAX], *rbg[REP_MAX]; short ru0[REP_MAX], rv0[REP_MAX], rw[REP_MAX], rh[REP_MAX]; signed char nrep, rpart; int rf;   /* éléments redessinés (textes, arbres) : images rf fois plus fines des rectangles de texture (ru0, rv0, rw x rh) ; rbg : fond de la zone, texte d'origine effacé (recette partielle) ; rpart : au moins une partielle (le reste de l'image vient des tuiles HD) */
     int tissu;                        /* rep : tissu HD d'un costume (costumes.c), pour l'aperçu du menu */
     int ciel;                         /* panorama du ciel redessiné (ciel.c) */
     int mat;                          /* matière pour les effets (fx.c) : 1 neige */
+    int spray;                        /* poudre soulevée par la planche (sprite du jeu) : bords adoucis en x2..x4, ou
+                                       * cachée quand la sensation de vitesse la remplace (vitesse.c) */
 } Prim;
 
 /* pour large.c : dernière image enregistrée (liste de primitives, mémoire vidéo du moment, coin de l'image) ;

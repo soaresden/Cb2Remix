@@ -431,6 +431,17 @@ static float toile(float u, float v, float p, float *along) {
     float bout = 1 - 2 * fabsf(al); bout = bout < 0.25f ? bout / 0.25f : 1;   /* le fil passe dessous au bout de la case */
     return prof * bout - (1 - bout) * 0.5f;
 }
+/* armure toile douce (pantalons) : fils de chaîne (verticaux) et de trame (horizontaux) de période p, qui passent l'un
+ * sur l'autre en alternance ; la part de chaque fil varie en douceur (sinus) au lieu de basculer au bout de chaque case,
+ * sans creux sombre aux croisements : de près un tissage fin, de loin un aplat (moyenne nulle). Avant : cases de
+ * 1,5 texel à bouts sombres et relief de ±18 %, qui dessinaient des briques ou un damier. Relief -1..1. */
+static float tissage(float u, float v, float p) {
+    float x = u / p, y = v / p;
+    float ch = cosf(TAU * (x - 0.25f)), tr = cosf(TAU * (y - 0.25f));      /* bombé des fils (1 au milieu du fil) */
+    float s = sinf(TAU * 0.5f * x) * sinf(TAU * 0.5f * y);                 /* dessus / dessous, alterné de case en case */
+    float w = 0.5f + 0.5f * s;                                             /* part de la chaîne au point */
+    return 0.8f * (w * ch + (1 - w) * tr) + 0.2f * (ch * tr);
+}
 /* détail d'une matière au point (u, v) de la texture (texels, continu), (X, Y) point fin, L luminance du fond (0..1) :
  * *m facteur multiplicatif autour de 0 (relief, grain), *sp blanc ajouté (reflet). Les motifs sont périodiques en
  * texels (1 texel = 4 points fins) : visibles de près, moyenne nulle (mêmes couleurs de loin). */
@@ -442,8 +453,9 @@ static void matiere(int mat, float u, float v, int X, int Y, float L, float *m, 
         break;
     case M_JERSEY:                    /* maille fine (sweat, tee-shirt) : mêmes V, colonnes de 1,5 texel */
         d = 0.14f * tricot(u, v, 1.5f, 1.1f) + 0.04f * (vnoise(u, v, 0.4f, 1) - 0.5f) + 0.02f * (hf(X, Y, 15) - 0.5f); break;
-    case M_TOILE:                     /* toile de coton : chaîne et trame de 1,5 texel, fibres le long du fil, grain */
-        d = 0.18f * toile(u, v, 1.5f, &al) + 0.04f * cosf(TAU * al * 3 + 6 * vnoise(u, v, 1.7f, 3)) + 0.05f * (vnoise(u, v, 2.5f, 3) - 0.5f) + 0.03f * (hf(X, Y, 4) - 0.5f); break;
+    case M_TOILE:                     /* toile de coton (pantalons) : armure fine et douce de 1,25 texel, fils irréguliers, grain chiné */
+        d = 0.085f * tissage(u, v, 1.25f) + 0.035f * (vnoise(u * 0.35f, v * 2.2f, 1.0f, 3) - 0.5f) + 0.025f * (vnoise(u * 2.2f, v * 0.35f, 1.0f, 17) - 0.5f)
+          + 0.03f * (vnoise(u, v, 6.0f, 18) - 0.5f) + 0.02f * (hf(X, Y, 4) - 0.5f); break;
     case M_DENIM:                     /* sergé : côtes diagonales (période 2), fils de chaîne de 1 texel, points blancs */
         d = 0.15f * cosf(TAU * (u + v) / 2.0f) + 0.07f * cosf(TAU * u / 1.0f) + 0.05f * (vnoise(u, v, 2.0f, 5) - 0.5f) + 0.03f * (hf(X, Y, 6) - 0.5f);
         if (hf(X, Y, 7) > 0.99f) s = 0.14f;
