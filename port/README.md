@@ -262,7 +262,13 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   chargé : `INIT.BIN`, `MODE_SEL.BIN`, `FREE.BIN`…) et mode de jeu quand ils changent, réglages changés dans le menu F1
   (ancienne → nouvelle valeur), manettes (`journal("manette : ...")`), qualité automatique, sauvegardes rapides,
   **lags** (image affichée plus de 33 ms après la précédente, avec l'écran et les réglages actifs ; 5 lignes par
-  seconde au plus), et à la sortie un résumé (durée, images, FPS moyen, nombre de lags). `journal=0` dans
+  seconde au plus), ouverture et fermeture du menu F1 (onglet, ligne, durée), et à la sortie un résumé (durée, images, FPS
+  moyen, nombre de lags). **Chien de garde** (fil à part, `journal_chien`) : si la boucle principale ne fait plus un
+  tour depuis plus de 3 s, une ligne « GEL » (étape du fil principal — émulation, messages de Windows, attente du
+  présentateur, aperçu du menu… —, dernier événement reçu — touche, bouton de manette, touche du menu, taille de la
+  fenêtre —, écran, image, pc, ra, fonction lisible, état du menu F1, présentateur occupé ou libre, taille de la
+  fenêtre, rendu, réglage automatique), redite toutes les 10 s, puis « repart après » ; il vide aussi le journal chaque
+  seconde (rien de perdu si le jeu est fermé de force). `journal=0` dans
   `cb2native.ini` le coupe ; en test, `--journal fichier` ;
 - **compteur d'images** (F3, ou « Compteur d'images (FPS) » dans l'onglet AFFICHAGE, coupé par défaut, clé
   `compteur_fps`) : en haut à droite de l'image, en texte de la fenêtre (net à toutes les tailles), les images
@@ -273,7 +279,16 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   jeu et affichées par seconde, pire écart, temps d'affichage, taille de la fenêtre), saccades de plus de 100 ms, et
   blocages (plus de 2 s sans image : adresse du processeur émulé, fonction lisible en cours), notés par une
   surveillance à part. Test en fenêtre : `--fenetre-test N:dossier:pas` (boutons de `--press` / `--hasard`, image
-  affichée enregistrée toutes les « pas » images avec une ligne dans `dossier/info.txt`, sortie à l'image N).
+  affichée enregistrée toutes les « pas » images avec une ligne dans `dossier/info.txt`, sortie à l'image N) ; avec
+  `--fenetre-menu F:ms:touches`, le menu F1 joué au clavier à partir de l'image F, une touche toutes les ms
+  millisecondes (F ouvrir sur AFFICHAGE, U D L R, O choisir, B fermer, Q E onglets, P plein écran, . attendre).
+  Gel corrigé le 6 décembre 2026 : l'aperçu « sans / avec » de l'onglet AFFICHAGE était calculé par le fil de
+  présentation pendant que le fil principal redessinait l'image sous le menu ; les deux lançaient en même temps un
+  travail sur l'équipe de cœurs de `gpu.c` (`run_job`, événements à réarmement automatique) et s'attendaient pour
+  toujours, au premier changement de ligne. L'aperçu est maintenant calculé par le fil principal (`present`, le
+  présentateur à l'arrêt) et `run_job` ne sert qu'un fil à la fois (verrou). Reproduit et vérifié avec
+  `--loadstate` (Board Park en pause, disque américain) et `--fenetre-menu`. La liste du menu ne se resserre plus en
+  dessous de la hauteur du texte : au-delà, elle défile autour de la ligne choisie (flèches ▲ ▼ en marge).
 
 Vérifié : BIOS → logo UEP → film d'intro → écran titre du Remix → menus → descente du Big Air en Compétition.
 
@@ -499,7 +514,7 @@ rapide (stick droit enfoncé + LB) ; Maj+F5 ou F9 : la recharger (stick droit en
 Tests sans fenêtre : `cb2native.exe --headless 3000 --press 2200-2206:START --shot 2300:titre.png --wav son.wav disque.chd`
 (`--toc` : format et table des pistes du disque, puis sortie ; `--no-cd-audio` coupe la musique pour n'écouter que les voix du SPU, `--trace` journalise CD / SPU / carte,
 `--card f.mcd` branche une carte, `--perso dossier/` lit ses tenues et planches perso, `--musiques-de autre.chd` joue les musiques de l'autre version, `--menu-key F:onglet:ligne` actionne une ligne du menu à l'image F,
-`--menu-shot onglet img.png` capture le menu à la fin, `--scale N` rend en xN ; sans fenêtre, x1 par défaut ; `--no-subpixel` garde les sommets entiers, `--no-perspective` le placage affine, `--no-ciel` les fonds d'origine (pixels) ;
+`--menu-shot onglet img.png` capture le menu à la fin (`--menu-ligne N`, `--menu-taille 1920x1080`, `--menu-statut texte` : ligne de la qualité automatique), `--scale N` rend en xN ; sans fenêtre, x1 par défaut ; `--no-subpixel` garde les sommets entiers, `--no-perspective` le placage affine, `--no-ciel` les fonds d'origine (pixels) ;
 `--savestate F:etat` prend une sauvegarde rapide juste après l'image F, `--loadstate etat` part d'une sauvegarde
 rapide et reprend à son image (`--hash` : même empreinte que la partie continue) ; `--passer-intro`, `--jauge`,
 `--trace-jauge` (état du saut et charges du rider à chaque image), `--ecran F:img.png` capture la fenêtre entière,

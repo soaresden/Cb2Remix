@@ -25,4 +25,13 @@ void journal_options(const char *txt);        /* réglages actifs, rappelés à 
 typedef struct { float fps, pire_ms, jeu_fps; int ok; } JournalFps;
 JournalFps journal_fps(void);                 /* images affichées par seconde (sur 0,5 s), pire image de la dernière
                                                * seconde (ms), images du jeu par seconde (25 ou 50 en PAL) */
+
+/* chien de garde (fenêtre) : un fil à part note « GEL » au journal quand la boucle principale ne progresse plus depuis
+ * plus de 3 s (étape en cours, dernier événement reçu, état donné par etat() : écran, pc, menu F1…), puis toutes les
+ * 10 s tant que ça dure, et la reprise ; il vide aussi le journal chaque seconde (rien de perdu si le processus est
+ * tué ou fermé de force). */
+void journal_chien(void (*etat)(char *buf, size_t n));
+void journal_progres(void);                   /* la boucle principale avance (à chaque tour) */
+void journal_etape(const char *etape);        /* où en est le fil principal (chaîne constante) */
+void journal_evenement(const char *fmt, ...); /* dernier événement reçu (touche, manette, menu, fenêtre) */
 #endif

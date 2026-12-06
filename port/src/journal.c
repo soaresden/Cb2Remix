@@ -147,3 +147,51 @@ void journal_ferme(void) {
     journal("fin : %.0f s, %u VBlank, %ld images affichées (%.1f par seconde en moyenne), %ld lags (> 33 ms)", s, P ? P->frames : 0, n_img, sv > 0 ? n_img / sv : 0.0, n_lag);
     lock(); fclose(jf); jf = 0; unlock();
 }
+
+/* ------------------------------------------------------------------ chien de garde (voir journal.h)
+ * La boucle principale (fenêtre : main.c, win_vblank) appelle journal_progres à chaque tour ; un fil à part regarde
+ * toutes les 250 ms si le compteur a bougé. Gel = plus de 3 s sans un tour : une ligne « GEL » (étape du fil principal,
+ * dernier événement, état de la fenêtre et du jeu), redite toutes les 10 s, puis « reprise » quand ça repart. Ce fil
+ * ne prend que le verrou du journal (tenu le temps d'un fprintf) : il écrit même si le fil principal est bloqué. */
+static volatile long j_prog;
+static const char *volatile j_etape = "démarrage";
+static char j_evt[2][240]; static double j_evt_t[2]; static volatile long j_evt_i = -1;
+static void (*j_etat)(char *, size_t);
+void journal_progres(void) { j_prog++; }
+void journal_etape(const char *e) { j_etape = e; }
+void journal_evenement(const char *fmt, ...) {
+    int i = j_evt_i < 0 ? 0 : !j_evt_i;           /* deux places : le chien lit l'une pendant qu'on écrit l'autre */
+    va_list ap; va_start(ap, fmt); vsnprintf(j_evt[i], sizeof j_evt[i], fmt, ap); va_end(ap);
+    j_evt_t[i] = now_ms(); j_evt_i = i;
+}
+#ifdef _WIN32
+static DWORD WINAPI chien(LPVOID arg) {
+    (void)arg;
+    long vu = j_prog; double t_vu = now_ms(), dit = 0;
+    for (;;) {
+        Sleep(250);
+        double t = now_ms(); long p = j_prog;
+        if (p != vu) {
+            if (dit) { journal("chien de garde : la boucle principale repart après %.1f s", (t - t_vu) / 1000); journal_vide(); }
+            vu = p; t_vu = t; dit = 0;
+        } else if (t - t_vu > 3000 && (!dit || t - dit >= 10000)) {
+            char e[700] = "", ev[300] = "aucun"; long i = j_evt_i;
+            if (i >= 0) snprintf(ev, sizeof ev, "%s, il y a %.1f s", j_evt[i], (t - j_evt_t[i]) / 1000);
+            if (j_etat) j_etat(e, sizeof e);
+            journal("GEL : la boucle principale ne progresse plus depuis %.1f s (étape : %s ; dernier événement : %s) ; %s",
+                    (t - t_vu) / 1000, j_etape ? j_etape : "?", ev, e);
+            journal_vide(); dit = t;
+        }
+        if (jf && t - j_flush > 1000) journal_vide();
+    }
+    return 0;
+}
+void journal_chien(void (*etat)(char *, size_t)) {
+    static int on; if (on || !jf) return;
+    j_etat = etat; lock(); unlock();               /* verrou créé ici, pas par deux fils à la fois */
+    HANDLE h = CreateThread(0, 0, chien, 0, 0, 0);
+    if (h) { CloseHandle(h); on = 1; }
+}
+#else
+void journal_chien(void (*etat)(char *, size_t)) { (void)etat; }
+#endif
