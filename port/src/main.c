@@ -42,7 +42,7 @@
  *   --scale N            résolution interne x1..x4 (sinon cb2native.ini ; x1 en test)
  *   --shot F:fichier     capture PNG à l'image F (répétable, mode headless)
  *   --menu-shot T img    à la fin : la fenêtre (960 x 720) avec le menu ouvert sur l'onglet T ; --menu-ligne N : ligne
- *                        choisie (aperçu « sans / avec » de l'onglet AFFICHAGE), --menu-taille LxH : taille de la fenêtre,
+ *                        choisie (aperçu « sans / avec » des onglets ÉCRAN et GRAPHISMES), --menu-taille LxH : taille de la fenêtre,
  *                        --format N : format de l'image (1 : 4:3, 2 : 16:9)
  *   --press F-G:BOUTONS  boutons tenus des images F à G (ex. 300-310:START ; noms : CROSS CIRCLE SQUARE TRIANGLE
  *                        START SELECT UP DOWN LEFT RIGHT L1 R1 L2 R2, séparés par +)
@@ -57,8 +57,8 @@
  *   --passer-intro       démarrage à l'écran titre (sans avertissement, présentation ni film d'ouverture)
  *   --jauge              jauge de charge des figures ; --trace-jauge : état du saut et charges du rider à chaque image
  *   --ecran F:fichier    capture de ce que montre la fenêtre (960 x 720 : jauge, bandeau) à l'image F
- *   --16-9               format 16:9 forcé (comme le menu AFFICHAGE) ; --large / --no-large : écrans 2D recomposés ou en 4:3 à bandes noires
- *   --sous-titres        sous-titres du commentateur (soustitres.c), comme le menu AFFICHAGE
+ *   --16-9               format 16:9 forcé (comme le menu ÉCRAN) ; --large / --no-large : écrans 2D recomposés ou en 4:3 à bandes noires
+ *   --sous-titres        sous-titres du commentateur (soustitres.c), comme le menu SON
  *                        (sinon recomposés à la largeur de l'écran, large.c) ; --ecart N : éléments 0 en place,
  *                        1 collés aux bords suivis (défaut), 2 écartés proportionnellement
  *   --musique-chargements 0|1  disque US : musique pendant les chargements comme le jeu PAL (regions.c ; 1 par défaut)
@@ -666,20 +666,37 @@ static void draw_menu(HDC dc, int cw, int ch) {
     /* onglets */
     SelectObject(dc, font_txt);
     int x = px + lh, y = py + lh * 2 + lh / 4;
-    for (int t = 0; t < menu_ntabs(); t++) {
-        const char *n = menu_tab_name(t);
-        if (t < 6 && !remix_present) continue;
-        SIZE sz = { txt_w(dc, n), ch / 30 };
-        if (t == menu_tab) { RECT r = { x - 6, y - 2, x + sz.cx + 6, y + sz.cy + 4 }; HBRUSH b = CreateSolidBrush(RGB(240, 200, 40)); FillRect(dc, &r, b); DeleteObject(b); SetTextColor(dc, RGB(16, 18, 30)); }
-        else SetTextColor(dc, RGB(150, 160, 190));
-        txt(dc, x, y, n);
-        x += sz.cx + lh;
+    {   /* tous les onglets sur la largeur du cadre : écart lh, resserré si besoin ; s'ils ne tiennent toujours pas, la
+         * barre défile pour garder l'onglet choisi visible (◀ ▶ aux bords). Un trait sépare ceux du Remix (écran REMIX
+         * du jeu) de ceux du portage. */
+        int t0 = remix_present ? 0 : 6, nt = menu_ntabs(), avail = pw - 2 * lh, tw = 0, gap = lh, w[24];
+        for (int t = t0; t < nt; t++) { w[t] = txt_w(dc, menu_tab_name(t)); tw += w[t]; }
+        int sep = remix_present ? lh : 0;
+        if (tw + gap * (nt - t0 - 1) + sep > avail) gap = lh / 3 > 8 ? lh / 3 : 8;
+        int first = t0;
+        for (;;) {                                     /* premier onglet montré : l'onglet choisi doit tenir */
+            int xx = 0; for (int t = first; t <= menu_tab && t < nt; t++) xx += w[t] + gap + (t == 5 && first <= 5 ? sep : 0);
+            if (xx - gap <= avail - (first > t0 ? lh : 0) - lh || first >= menu_tab) break;
+            first++;
+        }
+        SetTextColor(dc, RGB(240, 200, 40));
+        if (first > t0) { txt(dc, x, y, "◀"); x += lh; }
+        for (int t = first; t < nt; t++) {
+            const char *nm = menu_tab_name(t);
+            SIZE sz = { w[t], ch / 30 };
+            if (x + sz.cx > px + pw - lh) { SetTextColor(dc, RGB(240, 200, 40)); txt(dc, px + pw - lh - txt_w(dc, "▶"), y, "▶"); break; }
+            if (t == menu_tab) { RECT r = { x - 6, y - 2, x + sz.cx + 6, y + sz.cy + 4 }; HBRUSH b = CreateSolidBrush(RGB(240, 200, 40)); FillRect(dc, &r, b); DeleteObject(b); SetTextColor(dc, RGB(16, 18, 30)); }
+            else SetTextColor(dc, RGB(150, 160, 190));
+            txt(dc, x, y, nm);
+            x += sz.cx + gap;
+            if (t == 5 && remix_present) { fill_rgb(dc, x + sep / 2 - gap / 2 - 1, y, x + sep / 2 - gap / 2 + 1, y + sz.cy, RGB(90, 96, 130)); x += sep; }
+        }
     }
     MenuLine L[MENU_NL]; int n = menu_lines(L);
     int fh = lh * 3 / 5;                                /* police du pied */
-    /* onglet AFFICHAGE : aperçu « sans / avec » de la ligne choisie (apercu.c), dans la place laissée à droite des lignes */
+    /* onglets ÉCRAN et GRAPHISMES : aperçu « sans / avec » de la ligne choisie (apercu.c), dans la place laissée à droite des lignes */
     int perso = menu_tab == menu_tab_perso();      /* onglet PERSO : aperçu de la planche ou de la tenue (custom.c) */
-    int vx = px + pw - lh, apercu = menu_tab == 6 || perso, ax0 = 0, ax1 = 0;
+    int vx = px + pw - lh, apercu = menu_tab_apercu() || perso, ax0 = 0, ax1 = 0;
     if (apercu) {
         int maxw = 0; for (int i = 0; i < n; i++) { int w = txt_w(dc, L[i].label) + txt_w(dc, L[i].value); if (w > maxw) maxw = w; }
         int colw = pw - 2 * lh - maxw - lh; if (colw > pw / 2) colw = pw / 2;
@@ -715,8 +732,8 @@ static void draw_menu(HDC dc, int cw, int ch) {
     else if (apercu) {
         /* calcul de l'aperçu (deux rendus sur tous les cœurs) : sur le fil principal seulement (present). Fait ici par
          * le présentateur, il croisait les rendus du fil principal (grab) sur la même équipe de cœurs (gpu.c, run_job)
-         * et les deux fils s'attendaient pour toujours : gel au premier changement de ligne de l'onglet AFFICHAGE. */
-        if ((int)GetCurrentThreadId() == main_tid) apercu_maj(menu_cursor, want_wide(), race_now());
+         * et les deux fils s'attendaient pour toujours : gel au premier changement de ligne de l'onglet AFFICHAGE (aujourd'hui ÉCRAN, GRAPHISMES). */
+        if ((int)GetCurrentThreadId() == main_tid) apercu_maj(menu_option(), want_wide(), race_now());
         apercu_dessine(dc, ax0, ytop, ax1, py + ph - lh / 3 - fh * 2 - fh / 2 - lh / 2 - (menu_auto_status[0] ? fh * 2 : 0), font_txt, font_small, cfg.smooth);   /* au-dessus de la ligne de la qualité automatique */
     }
     SelectObject(dc, font_small); SetTextColor(dc, RGB(130, 140, 170));
@@ -724,18 +741,19 @@ static void draw_menu(HDC dc, int cw, int ch) {
                    : perso ? "Tenues : effet à la scène suivante. Planche : carte vue par le jeu (le fichier .mcd n'est pas modifié)."
                    : menu_tab == menu_tab_manettes() ? (manettes_capture() ? "Appuyez, sur la manette, sur la touche voulue pour le bouton indiqué    Échap : arrêter"
                                                     : "Entrée (Croix, A) sur un bouton : le changer seul    Touches gardées par type de manette (cb2native.ini)")
-                   : menu_tab == 8 ? "F5 (R3 + LB) : sauvegarde rapide    Maj+F5, F9 (R3 + RB) : la recharger    (carte mémoire non comprise)"
+                   : menu_tab == menu_tab_jeu() ? "F5 (R3 + LB) : sauvegarde rapide    Maj+F5, F9 (R3 + RB) : la recharger    (carte mémoire non comprise)"
+                                  : menu_tab == 7 ? "Visibles en résolution interne x2 à x4 (onglet ÉCRAN)    F2 (stick droit) : graphismes d'origine / nouveaux"
                                   : "F2 (stick droit) : graphismes d'origine / nouveaux    Alt+Entrée, F11 : plein écran    Tab : accéléré";
     const char *h2 = "Haut/Bas : choisir    Gauche/Droite, Entrée (A) : changer    Q/E (LB/RB) : onglet    Échap, F1 (L3+R3) : fermer";
     if (menu_auto_status[0]) {                    /* qualité automatique : ce qui est baissé en ce moment */
-        char a[200]; snprintf(a, sizeof a, "Réglage automatique en cours : %s   (CONFORT : Qualité automatique)", menu_auto_status);
+        char a[200]; snprintf(a, sizeof a, "Réglage automatique en cours : %s   (ÉCRAN : Qualité automatique)", menu_auto_status);
         SetTextColor(dc, RGB(240, 200, 40)); txt(dc, px + lh, py + ph - lh / 3 - fh * 4, a); SetTextColor(dc, RGB(130, 140, 170));
     }
     txt(dc, px + lh, py + ph - lh / 3 - fh * 2 - fh / 2, h1);
     txt(dc, px + lh, py + ph - lh / 3 - fh, h2);
 }
 
-/* compteur d'images (F3, menu AFFICHAGE) : en haut à droite de l'image, au-dessus de tout, en texte de la fenêtre (net à
+/* compteur d'images (F3, menu ÉCRAN) : en haut à droite de l'image, au-dessus de tout, en texte de la fenêtre (net à
  * toutes les tailles) : images affichées par seconde (sur 0,5 s), pire image de la dernière seconde, images du jeu par
  * seconde (25 ou 50 en PAL : lenteur du jeu ou du rendu). Vert à 59 et plus, jaune, orange sous 55, rouge sous 40. */
 static void draw_fps(HDC dc, int dx, int dy, int dw, int dh) {
@@ -810,16 +828,16 @@ static void present(void) {
     double t0 = now_ms();
     journal_etape("attente du présentateur (image précédente)");
     WaitForSingleObject(pr_idle, INFINITE);   /* l'image précédente est montrée (une image d'avance au plus) */
-    if (menu_open && menu_tab == 6) {         /* aperçu « sans / avec » du menu, calculé ici, présentateur à l'arrêt */
+    if (menu_open && menu_tab_apercu()) {         /* aperçu « sans / avec » du menu, calculé ici, présentateur à l'arrêt */
         journal_etape("menu F1 : aperçu sans / avec (apercu.c)");
-        apercu_maj(menu_cursor, want_wide(), race_now());
+        apercu_maj(menu_option(), want_wide(), race_now());
     }
     double t1 = now_ms(); aq_wait += t1 - t0; if (perf_on) pf[6] += t1 - t0;
     pr_job.img = fb; pr_job.w = fb_w; pr_job.h = fb_h;
     fb = fb == fb_bufs[0] ? fb_bufs[1] : fb_bufs[0];   /* le fil principal remplit l'autre image */
     SetEvent(pr_ready);
 }
-/* ------------------------------------------------------------------ qualité automatique (CONFORT, qualite_auto=1)
+/* ------------------------------------------------------------------ qualité automatique (ÉCRAN, qualite_auto=1)
  * Travail de chaque image affichée (mode fluide : le plus long du fil principal, émulation comprise, et du fil de rendu
  * qui la dessine) ou de chaque VBlank (sinon : émulation, dessin agrandi et affichage). Budget : 16,7 ms en mode
  * fluide, 90 % d'un VBlank (18 ms en PAL) sinon. Jugé chaque seconde sur les images les plus lentes (95e centile),
@@ -916,7 +934,7 @@ static void menu_shot(const char *path, int tab) {
     HDC sc = GetDC(0);
     if (tab >= 0) { menu_open = 1; menu_tab = tab; menu_cursor = ms_ligne; }
     render(sc, ms_w, ms_h, fb, fb_w, fb_h);
-    if (tab >= 0 && menu_tab == 6 && getenv("APERCU_BENCH")) {   /* coût de l'aperçu une fois les caches chauds (2e calcul) */
+    if (tab >= 0 && menu_tab_apercu() && getenv("APERCU_BENCH")) {   /* coût de l'aperçu une fois les caches chauds (2e calcul) */
         fprintf(stderr, "aperçu du menu (1er calcul) : %.1f ms\n", apercu_ms()); apercu_oublie(); render(sc, ms_w, ms_h, fb, fb_w, fb_h);
     }
     u32 *px = malloc((size_t)ms_w * ms_h * 4);
@@ -927,7 +945,7 @@ static void menu_shot(const char *path, int tab) {
     ReleaseDC(0, sc);
     if (px) save_png_buf(path, px, ms_w, ms_h);
     free(px);
-    if (tab >= 0 && menu_tab == 6) fprintf(stderr, "aperçu du menu : %.1f ms\n", apercu_ms());
+    if (tab >= 0 && menu_tab_apercu()) fprintf(stderr, "aperçu du menu : %.1f ms\n", apercu_ms());
     menu_open = 0;
 }
 
@@ -1204,14 +1222,14 @@ static void w_etat(char *b, size_t n) {
     snprintf(b, n, "écran %s, image %u, pc %08x, ra %08x, fonction lisible : %s ; menu F1 : %s%s%s%s%s ; présentateur : %s ; "
              "fenêtre %ldx%ld%s, rendu x%d%s%s", journal_ecran(), P->frames, P->cpu.pc, P->cpu.r[31], game_cur ? game_cur : "aucune",
              menu_open ? "ouvert, onglet " : "fermé", menu_open ? menu_tab_name(menu_tab) : "", menu_open ? ", ligne " : "",
-             menu_open && menu_cursor < nl ? L[menu_cursor].label : "", menu_open && menu_tab == 6 ? " (aperçu sans / avec)" : "",
+             menu_open && menu_cursor < nl ? L[menu_cursor].label : "", menu_open && menu_tab_apercu() ? " (aperçu sans / avec)" : "",
              !pr_on ? "aucun" : pb ? "occupé" : "libre", cr.right, cr.bottom, is_full ? " plein écran" : "", gpu_scale,
              menu_auto_status[0] ? ", réglage auto : " : "", menu_auto_status);
     if (pb) { size_t l = strlen(b); snprintf(b + l, n - l, " (présentateur sur la même image depuis %.1f s)", (now_ms() - pb) / 1000); }
 }
 
 /* test en fenêtre (--fenetre-menu F:ms:touches, avec --fenetre-test) : à partir de l'image F du test, une touche du
- * menu toutes les ms millisecondes : F ouvre le menu (onglet AFFICHAGE, 1re ligne), U D L R haut bas gauche droite,
+ * menu toutes les ms millisecondes : F ouvre le menu (onglet ÉCRAN, 1re ligne), U D L R haut bas gauche droite,
  * O choisir, B fermer (le jeu reprend), Q E onglet précédent / suivant, P plein écran, . attendre */
 static const char *wm_seq; static int wm_f, wm_i; static double wm_ms = 150, wm_next;
 static void wm_tick(void) {

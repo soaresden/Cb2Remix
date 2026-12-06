@@ -1,4 +1,4 @@
-/* Sous-titres du commentateur (menu F1, onglet AFFICHAGE, ligne « Sous-titres du commentateur » ; désactivés par
+/* Sous-titres du commentateur (menu F1, onglet SON, ligne « Sous-titres du commentateur » ; désactivés par
  * défaut ; .ini : sous_titres_commentateur=1 ; test : --sous-titres).
  *
  * Le commentateur parle toujours sur la voix 17 du SPU : les overlays passent par cmdq_add_bank1(0x20000, n)

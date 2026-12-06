@@ -591,7 +591,7 @@ void cd_music_enable(int on) {
     if (playing) { sub_t = 0; sub_begin(); }              /* tout de suite, à la même place dans la piste */
 }
 
-/* ---- option « musique des menus continue » (cfg.menu_cont, onglet CONFORT, clé musique_menus_continue)
+/* ---- option « musique des menus continue » (cfg.menu_cont, onglet SON, clé musique_menus_continue)
  * Le jeu lance ses musiques par Setloc sur le début de la piste puis Play, et relance celle d'un menu depuis le début à
  * chaque changement d'écran : piste 2 au menu des modes, piste 3 sur les écrans du rider, de la tenue, de la planche et
  * du parcours (mêmes numéros sur les deux disques), à chaque retour d'une course, après chaque écoute à la radio…
