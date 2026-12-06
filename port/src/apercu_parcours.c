@@ -374,7 +374,7 @@ static void apc_lance(int k) {
     snprintf(cmd, sizeof cmd, "\"%s\" --bios \"%s\" --fabrique-apercu %s%s --apercu-cache \"%s\" \"%s\"", exe, apc_bios,
              APC_VUES[k].fichier, apc_mode == 2 ? ":survol" : "", apc_dir, apc_disque);
     STARTUPINFOA si; PROCESS_INFORMATION pi; memset(&si, 0, sizeof si); si.cb = sizeof si; memset(&pi, 0, sizeof pi);
-    if (!CreateProcessA(0, cmd, 0, 0, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, 0, 0, &si, &pi)) {
+    if (!CreateProcessA(0, cmd, 0, 0, FALSE, CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS, 0, 0, &si, &pi)) {   /* au ralenti : le jeu d'abord */
         journal("aperçu des parcours : processus de fabrication impossible à lancer (erreur %lu)", (unsigned long)GetLastError());
         apc[k].echec = 1; return;
     }

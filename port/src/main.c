@@ -224,7 +224,7 @@ static u32 fb_bufs[2][FB_MAX]; static u32 *fb = fb_bufs[0]; static int fb_w, fb_
 static int fb_wide;                   /* fb est un écran 2D recomposé en 16:9 (large.c) */
 static int classic;                   /* graphismes d'origine (F2) */
 #ifdef _WIN32
-static int want_wide(void), scene_wide(void);
+static int want_wide(void), scene_wide(void); static void mode_econome(int eco);
 /* écran 2D à recomposer en 16:9 : format 16:9 voulu, nouveaux graphismes, et pas une image 3D de course */
 static int large_want(void) { return large_on && !classic && want_wide() && !scene_wide(); }
 #endif
@@ -824,8 +824,11 @@ static void present(void) {
  * qui la dessine) ou de chaque VBlank (sinon : émulation, dessin agrandi et affichage). Budget : 16,7 ms en mode
  * fluide, 90 % d'un VBlank (18 ms en PAL) sinon. Jugé chaque seconde sur les images les plus lentes (95e centile),
  * pas sur la moyenne : une image sur deux trop lente (le jeu dessine une image tous les 2 VBlank) fait une saccade
- * qu'une moyenne cachait. Au-dessus pendant 2 s : un cran de moins, dans l'ordre éclairage, rendu x4 -> x3, sensation
- * de vitesse, images intermédiaires, neige (seuls les réglages activés comptent). Nettement en dessous (95e centile
+ * qu'une moyenne cachait. Jugé seulement en course, à partir de 3 s après son début (chargement, premières images) :
+ * tous les crans sont des effets de course, et un menu lent (écran du rider pendant la fabrication d'un aperçu des
+ * parcours en arrière-plan) coupait la neige, la poudre et les images fluides de toute la course suivante.
+ * Au-dessus pendant 2 s : un cran de moins, dans l'ordre éclairage, rendu x4 -> x3, neige du sol, images
+ * intermédiaires, sensation de vitesse (seuls les réglages activés comptent). Nettement en dessous (95e centile
  * sous 60 % du budget) pendant 5 s : un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus
  * 5 min) et revient à 10 s quand un cran rétabli tient 30 s ; jamais pendant une course : un cran coupé l'était parce
  * que la course est trop lourde, et le rétablir au milieu (moins de travail une fois coupé) faisait un va-et-vient
@@ -838,10 +841,10 @@ static double aq_t0, aq_bad, aq_good, aq_up_t, aq_cool = 10000, aq_cool_until;
 static double aq_s[512]; static int aq_ns; static double aq_last, aq_w0;   /* travail de chaque image de la seconde en cours */
 static const char *aq_name(int b) { return b == AQ_INTERP ? "images intermédiaires coupées" : b == AQ_LIGHT ? "éclairage coupé" : b == AQ_SNOW ? "neige coupée" : b == AQ_SPEED ? "sensation de vitesse coupée" : "rendu x3"; }
 static int aq_next(int down) {                /* cran suivant à appliquer (down) ou le dernier appliqué, 0 si aucun */
-    /* ordre des coupes : éclairage, x4 -> x3 (peu visible, et allège tout le reste), sensation de vitesse (un effet,
-     * avant la cadence de 60 images par seconde des images intermédiaires), images intermédiaires, neige en dernier
-     * (l'effet le plus visible) */
-    static const int order[5] = { AQ_LIGHT, AQ_RES, AQ_SPEED, AQ_INTERP, AQ_SNOW };
+    /* ordre des coupes : éclairage, x4 -> x3 (peu visible, et allège tout le reste), neige du sol (texture), images
+     * intermédiaires, sensation de vitesse en dernier (flocons et poudre soulevée par la planche : l'effet le plus
+     * visible, celui que le propriétaire veut garder) */
+    static const int order[5] = { AQ_LIGHT, AQ_RES, AQ_SNOW, AQ_INTERP, AQ_SPEED };
     int avail = (cfg.interp ? AQ_INTERP : 0) | (cfg.light ? AQ_LIGHT : 0) | (cfg.snow ? AQ_SNOW : 0) | (cfg.res == 3 ? AQ_RES : 0) | (cfg.speed ? AQ_SPEED : 0);
     if (down) { for (int i = 0; i < 5; i++) if ((avail & order[i]) && !(aq_mask & order[i])) return order[i]; }
     else for (int i = 4; i >= 0; i--) if (aq_mask & order[i]) return order[i];
@@ -871,8 +874,12 @@ static void aq_tick(void) {                   /* une fois par image affichée (f
     double busy = aq_s[aq_ns * 95 / 100], budget = w_smooth ? 16.7 : 900.0 / hw_hz;
     aq_t0 = now; aq_wait = aq_w0 = 0; aq_ns = 0;
     if (!cfg.autoq || classic) { aq_bad = aq_good = 0; return; }
+    { static double race_t0; int r = race_now();          /* course : jugée 3 s après son début */
+      if (!r) race_t0 = 0; else if (!race_t0) race_t0 = now;
+      if (r && now - race_t0 < 3000) { aq_bad = aq_good = 0; return; }
+      if (!r) aq_bad = 0; }
     if (aq_up_t && now - aq_up_t > 30000) { aq_cool = 10000; aq_up_t = 0; }
-    if (busy > budget) {
+    if (busy > budget && race_now()) {
         aq_good = 0; if (!aq_bad) aq_bad = now;
         if (now - aq_bad >= 2000) {
             int b = aq_next(1);
@@ -1236,7 +1243,7 @@ static int run_window(void) {
                        CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, 0, 0, hi, 0);
     apply_window();
     manettes_demarre(manette_note);              /* détection des manettes (fil à part, toutes les 2 s) */
-    timeBeginPeriod(1);
+    timeBeginPeriod(1); mode_econome(0);
     audio_open();
     QueryPerformanceFrequency(&w_freq); QueryPerformanceCounter(&w_t0);
     HMODULE dwm = LoadLibraryA("dwmapi.dll");
@@ -1259,6 +1266,19 @@ typedef struct { int frame; char path[260]; } Shot;
 
 /* options du mode test (--headless) */
 static int fab_ok, apc_auto;                                    /* --fabrique-apercu : vue écrite */
+#ifdef _WIN32
+/* Processeurs hybrides (cœurs rapides et cœurs économes : Intel 12e génération et suivantes) : Windows peut mettre un
+ * processus en mode économe (EcoQoS : cœurs lents, fréquence basse), surtout quand sa fenêtre n'est pas devant. Le jeu
+ * le refuse (eco = 0 : saccades en course sur un i5-13500H sinon) ; la fabrication d'un aperçu des parcours, en
+ * arrière-plan, le demande (eco = 1 : elle laisse les cœurs rapides au jeu). Sans effet avant Windows 10 1709. */
+static void mode_econome(int eco) {
+    typedef struct { ULONG Version, ControlMask, StateMask; } PPTS;
+    typedef BOOL (WINAPI *SPI)(HANDLE, int, LPVOID, DWORD);
+    SPI f = (SPI)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetProcessInformation");
+    PPTS st = { 1, 0x1 | 0x4, eco ? 0x1 : 0 };   /* EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION ; ProcessPowerThrottling = 4 */
+    if (f) f(GetCurrentProcess(), 4, &st, sizeof st);
+}
+#endif
 static const char *fab_arg, *journalf, *hashf, *wav, *music_cli, *perso_dir, *perso_dump; static int headless = -1, ibench, toc, vbench;
 static struct { int f, t; double a; char path[260]; } ishots[256]; static int nishots;   /* test : --ishot F:alpha:img.png, --tshot F:retard:img.png */
 static Press press[256]; static int npress, hz_from, hz_to = -1; static u32 hz_seed = 1; static Shot shots[256]; static int nshots; static Shot d2f[64]; static int nd2;
@@ -1606,6 +1626,9 @@ int main(int argc, char **argv) {
     }
     version_detect(cue); version_set_exe_dir(dir);
     if (fab_arg && !apercu_fab_debut(fab_arg, &headless)) return 2;   /* processus enfant de l'aperçu des parcours */
+#ifdef _WIN32
+    if (fab_arg) mode_econome(1);
+#endif
     if (toc) { cd_print_toc(stdout); return 0; }
     if (headless < 0 || P->trace) fprintf(stderr, "disque : %s\n", cd_disc_kind());
     if (cd_disc_info()[0]) fprintf(stderr, "attention : %s\n", cd_disc_info());
