@@ -637,8 +637,15 @@ static void gl_bouge(Prim *p, int d) {
     p->minx += d; p->maxx += d;
 }
 static int gl_vide(const Prim *q) {                  /* case de police entièrement transparente (un blanc dessiné) */
-    if (q->kind != 1 || q->flipx || q->flipy) return 0;
     const RState *s = &q->st; int cx = s->pg_depth >= 2 ? 0 : s->clut_x, cy = s->pg_depth >= 2 ? 0 : s->clut_y;
+    if (q->kind == 0) {                               /* triangle (moitié de quadrilatère) : rectangle de ses coordonnées */
+        int u0 = q->v[0].u, u1 = u0, v0 = q->v[0].v, v1 = v0;
+        for (int k = 1; k < 3; k++) { if (q->v[k].u < u0) u0 = q->v[k].u; if (q->v[k].u > u1) u1 = q->v[k].u; if (q->v[k].v < v0) v0 = q->v[k].v; if (q->v[k].v > v1) v1 = q->v[k].v; }
+        for (int v = v0; v <= v1; v++) for (int u = u0; u <= u1; u++)
+            if (hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, u & 255, v & 255)) return 0;
+        return 1;
+    }
+    if (q->kind != 1 || q->flipx || q->flipy) return 0;
     for (int j = 0; j < q->h; j++) for (int i = 0; i < q->w; i++)
         if (hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (q->v[0].u + i) & 255, (q->v[0].v + j) & 255)) return 0;
     return 1;
@@ -706,6 +713,7 @@ static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
         for (int j = 0; j < n && !dessus; j++) {
             const Prim *q = &list[j];
             if (!q->textured || q->kind > 1) continue;
+            if (q->kind == 0 && (q->v[0].z > 0 || q->v[1].z > 0 || q->v[2].z > 0)) continue;   /* décor 3D (un triangle du parcours sous « Exit » du menu de pause) */
             int qx = q->kind ? q->v[0].x : q->minx, qy = q->kind ? q->v[0].y : q->miny, qw = q->kind ? q->w : q->maxx - q->minx, qh = q->kind ? q->h : q->maxy - q->miny;
             if (qy != y || qw < 4 || qh > 16 || qx + qw <= x0 - 8 || qx >= x1 + 8) continue;
             int k = cg[a]; while (k < cg[b] && gl[k].i != j && gl[k].i2 != j) k++;
