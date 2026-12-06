@@ -1,0 +1,99 @@
+# Galerie communautaire du Remix : une tenue (Costume Editor) ou une planche (Board Editor) proposée par un joueur.
+# Traité par .github/workflows/creation.yml (vérification, vignette, pull request vers `remix`). Les libellés des champs
+# sont relus par .github/galerie/creation.py (TITRES) : les changer ici = les changer là-bas.
+name: "Partager une création / Share a creation"
+description: "Tenue (Costume Editor) ou planche (Board Editor) pour la galerie du Remix / Outfit or board for the Remix gallery"
+title: "[Création] "
+labels: ["creation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **FR** — Le plus simple : dans l'éditeur, bouton **« Partager ma création »** : il télécharge ton fichier
+        `.cb2calque.png` et ouvre ce formulaire déjà rempli. Il ne reste qu'à **glisser le fichier** dans le champ
+        « Fichier du calque », cocher la case et envoyer. Le fichier ne contient **que ce que tu as peint** (aucune image
+        du jeu) ; chaque joueur le recompose avec la texture lue sur **son** disque. Une vérification automatique répond
+        ici en quelques minutes ; la création n'est publiée qu'après l'accord du propriétaire.
+
+        **EN** — Easiest way: in the editor, click **"Share my creation"**: it downloads your `.cb2calque.png` file and
+        opens this form already filled in. Just **drop the file** into the "Layer file" field, tick the box and submit.
+        The file holds **only what you painted** (no game image); every player rebuilds it with the texture read from
+        **their own** disc. An automatic check answers here within minutes; the creation is published only once the
+        owner accepts it.
+  - type: dropdown
+    id: type
+    attributes:
+      label: "Type de création / Creation type"
+      options:
+        - "Tenue / Outfit"
+        - "Planche / Board"
+    validations:
+      required: true
+  - type: dropdown
+    id: rider
+    attributes:
+      label: "Rider (tenue) / Rider (outfit)"
+      options:
+        - "— (planche / board)"
+        - "Yaggi"
+        - "Jin"
+        - "Cindy"
+        - "Irin"
+        - "Boss"
+        - "Gray"
+        - "Snowman"
+    validations:
+      required: true
+  - type: dropdown
+    id: partie
+    attributes:
+      label: "Emplacement / Part"
+      options:
+        - "— (planche / board)"
+        - "Haut (veste) / Top (jacket)"
+        - "Bas (pantalon) / Bottom (pants)"
+        - "Haut + bas / Top + bottom"
+    validations:
+      required: true
+  - type: input
+    id: code
+    attributes:
+      label: "Code technique (rempli par l'éditeur) / Technical code (filled in by the editor)"
+      description: "Tenue : code de l'emplacement (ex. FRM1_00). Planche : style-type (ex. FS-1). Ne pas modifier. / Outfit: slot code; board: style-type. Do not change."
+    validations:
+      required: false
+  - type: input
+    id: base
+    attributes:
+      label: "Base (remplie par l'éditeur) / Base (filled in by the editor)"
+      description: "vierge (blank) ou original:<n>. Ne pas modifier. / Do not change."
+    validations:
+      required: false
+  - type: input
+    id: nom
+    attributes:
+      label: "Nom de la création / Creation name"
+      description: "2 à 40 caractères : lettres, chiffres, espaces, - . ' ! , & + / 2 to 40 characters"
+    validations:
+      required: true
+  - type: input
+    id: auteur
+    attributes:
+      label: "Auteur (pseudo) / Author (nickname)"
+      description: "Le nom affiché dans la galerie (2 à 30 caractères) / The name shown in the gallery (2 to 30 characters)"
+    validations:
+      required: true
+  - type: textarea
+    id: fichier
+    attributes:
+      label: "Fichier du calque / Layer file"
+      description: "Glisse ici le fichier .cb2calque.png exporté par l'éditeur (un seul). / Drop the .cb2calque.png file exported by the editor here (only one)."
+    validations:
+      required: true
+  - type: checkboxes
+    id: licence
+    attributes:
+      label: "Licence / License"
+      options:
+        - label: "J'ai créé ceci moi-même et j'accepte qu'il soit publié sous licence CC BY 4.0 (avec mon pseudo). / I made this myself and agree to it being published under the CC BY 4.0 license (credited with my nickname)."
+          required: true

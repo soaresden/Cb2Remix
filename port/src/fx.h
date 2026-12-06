@@ -21,6 +21,7 @@ typedef struct {
     int has3d;                         /* tous les sommets ont une profondeur et des coordonnées dans le modèle */
 } FxPoly;
 int fx_classify(const FxPoly *p);      /* 1 : neige, 0 : autre */
+extern u16 fx_snow_moy;                /* après fx_classify : teinte moyenne de la texture de neige (15 bits, bit 15 mis ; 0 : aucune) */
 /* triangle de neige (sommets connus), dans l'ordre où le jeu les envoie ; tag : image du jeu. Un triangle cohérent
  * (même repère du modèle pour ses trois sommets) note le passage caméra -> modèle de son morceau de décor ; un triangle
  * à cheval sur deux morceaux voit ses coordonnées du modèle refaites dans le repère de l'un d'eux. */

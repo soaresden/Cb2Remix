@@ -622,7 +622,7 @@ static void hd_prepass(Prim *list, int n) {
             const u16 *im = F ? costumes_find(tex_src, s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y, u0, v0, u1, v1, F, &ru0, &rv0, &rw, &rh) : 0;
             if (im) { p->rep[0] = im; p->rbg[0] = 0; p->ru0[0] = (short)ru0; p->rv0[0] = (short)rv0; p->rw[0] = (short)rw; p->rh[0] = (short)rh; p->rf = F; p->nrep = 1; p->tissu = 1; continue; }
         }
-        if (!gpu_hdtex) continue;
+        if (!gpu_hdtex || p->neige || p->mat) continue;   /* neige : pas de lissage (il en ferait des nuages gris flous) */
         int tu0 = u0 >> 5, tu1 = u1 >> 5, tv0 = v0 >> 5, tv1 = v1 >> 5, nt = (tu1 - tu0 + 1) * (tv1 - tv0 + 1);
         if (hd_np + nt > hd_cap) {
             int nc = hd_cap ? hd_cap * 2 : 16384; while (nc < hd_np + nt) nc *= 2;
@@ -750,6 +750,11 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
                         if (hd) got = p->ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
                     }
                     if (textured && !got) tx = texel(s, u, v);
+                    if (p->mat && p->neige > 0x8000 && tx) {   /* neige : taches grises de la texture atténuées (le relief de fx.c les remplace) */
+                        int m = p->neige, r5 = m & 31, g5 = m >> 5 & 31, b5 = m >> 10 & 31;
+                        r5 += ((tx & 31) - r5) >> 2; g5 += ((tx >> 5 & 31) - g5) >> 2; b5 += ((tx >> 10 & 31) - b5) >> 2;
+                        tx = (u16)((tx & 0x8000) | r5 | g5 << 5 | b5 << 10);
+                    }
                     u16 c; int sm;
                     if (shade_t(s, p->mat ? X : nx, p->mat ? Y : ny, r, g, b, tx, textured, raw, semi, dth, &c, &sm)) {
                         u16 old = *d;
@@ -865,17 +870,27 @@ static void threads_start(void) {
 static void threads_start(void) {}
 #endif
 
-/* fait job sur tous les cœurs */
+/* fait job sur tous les cœurs. Un seul fil à la fois : deux appels croisés (l'aperçu du menu calculé par le présentateur
+ * pendant un grab du fil principal) se volaient les signaux des aides (événements à réarmement automatique) et
+ * attendaient chacun pour toujours (gel du 6 décembre 2026) ; le verrou fait attendre le second. */
+#ifdef _WIN32
+static CRITICAL_SECTION run_cs; static INIT_ONCE run_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK run_cs_init(PINIT_ONCE o, PVOID p, PVOID *c) { (void)o; (void)p; (void)c; InitializeCriticalSection(&run_cs); return TRUE; }
+#endif
 static void run_job(void (*f)(int, int)) {
-    job = f;
 #ifdef _WIN32
     if (nthreads > 1) {
+        InitOnceExecuteOnce(&run_once, run_cs_init, 0, 0);
+        EnterCriticalSection(&run_cs);
+        job = f;
         for (int i = 1; i < nthreads; i++) SetEvent(wk_go[i]);
         f(0, nthreads);
         WaitForMultipleObjects(nthreads - 1, wk_done + 1, TRUE, INFINITE);
+        LeaveCriticalSection(&run_cs);
         return;
     }
 #endif
+    job = f;
     f(0, 1);
 }
 
@@ -1244,6 +1259,7 @@ static int rr_apply(Prim *q) {
         f.has3d = 1;
         for (int i = 0; i < 3; i++) { const Vtx *v = &q->v[i]; f.u[i] = v->u; f.v[i] = v->v; f.r[i] = v->r; f.g[i] = v->g; f.b[i] = v->b; if (!(v->z > 0 && v->fe.ok)) f.has3d = 0; }
         q->mat = fx_classify(&f);
+        q->neige = q->mat ? fx_snow_moy : 0;
         if (q->mat) fx_fix(&q->v[0].fe, &q->v[1].fe, &q->v[2].fe, rr_tag);
     }
     return 1;
@@ -1377,13 +1393,15 @@ static void tri(Vtx v0, Vtx v1, Vtx v2, int gouraud, int textured, int raw, int 
     p.dth = dither && (gouraud || (textured && !raw));
     p.persp = textured && gpu_perspective && v0.z > 0 && v1.z > 0 && v2.z > 0;
     rstate(&p.st);
-    p.mat = 0;
+    p.mat = 0; p.neige = 0;
     p.spray = gpu_scale > 1 && spray_check(&p);
-    if (fx_snow && gpu_scale > 1) {                   /* effets : la neige est reconnue à ses texels et ses couleurs */
+    if ((fx_snow || gpu_hdtex) && gpu_scale > 1) {    /* effets : la neige est reconnue à ses texels et ses couleurs */
         FxPoly f = { textured, raw, semi, gouraud, pg_x, pg_y, pg_depth, clut_x, clut_y, (int)(tw_mask_x | tw_mask_y) };
         f.has3d = 1;
         for (int i = 0; i < 3; i++) { const Vtx *q = &p.v[i]; f.u[i] = q->u; f.v[i] = q->v; f.r[i] = q->r; f.g[i] = q->g; f.b[i] = q->b; if (!(q->z > 0 && q->fe.ok)) f.has3d = 0; }
-        p.mat = fx_classify(&f);
+        int sn = fx_classify(&f);
+        p.neige = sn ? fx_snow_moy : 0;
+        p.mat = fx_snow ? sn : 0;
         if (p.mat) fx_fix(&p.v[0].fe, &p.v[1].fe, &p.v[2].fe, gpu_flips);
     }
     submit(&p);

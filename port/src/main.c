@@ -367,6 +367,8 @@ static void apply_window(void) {
 static void aq_reset(void), j_opts_maj(void);
 static void menu_key(int k) {                 /* changements de réglage notés au journal (ancienne -> nouvelle valeur) */
     static MenuLine a[MENU_NL], b[MENU_NL]; int t = menu_tab, na = menu_lines(a);
+    static const char *const MKN[] = { "haut", "bas", "gauche", "droite", "choisir", "fermer", "onglet précédent", "onglet suivant" };
+    journal_evenement("menu F1 : %s (onglet %s, ligne %d : %s)", k >= 0 && k < 8 ? MKN[k] : "?", menu_tab_name(t), menu_cursor, menu_cursor < na ? a[menu_cursor].label : "-");
     if (menu_input(k)) { apply_window(); aq_reset(); }
     j_opts_maj();
     if (menu_tab == t) { int nb = menu_lines(b); for (int i = 0; i < na && i < nb; i++) if (strcmp(a[i].value, b[i].value)) journal("menu F1 : %s : %s -> %s", a[i].label, a[i].value, b[i].value); }
@@ -378,11 +380,15 @@ static char etat_path[700];                   /* cb2native_rapide.etat à côté
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CLOSE: running = 0; return 0;
+    case WM_SIZE: journal_evenement("fenêtre : taille %dx%d%s", (int)LOWORD(l), (int)HIWORD(l), w == SIZE_MINIMIZED ? " (réduite)" : ""); break;
+    case WM_ACTIVATE: journal_evenement("fenêtre : %s", LOWORD(w) == WA_INACTIVE ? "quittée (autre programme)" : "reprise"); break;
     case WM_SYSKEYDOWN:
+        { char kn[48] = "?"; GetKeyNameTextA((LONG)l, kn, sizeof kn); journal_evenement("touche Alt+%s", kn); }
         if (w == VK_RETURN) { cfg.fullscreen ^= 1; apply_window(); settings_save(); return 0; }   /* Alt+Entrée */
         break;
     case WM_KEYDOWN: case WM_KEYUP: {
         int down = m == WM_KEYDOWN, vk = (int)w;
+        if (down && !(l & (1 << 30))) { char kn[48] = "?"; GetKeyNameTextA((LONG)l, kn, sizeof kn); journal_evenement("touche %s%s", kn, menu_open ? " (menu F1 ouvert)" : ""); }
         if (vk == VK_SHIFT) vk = MapVirtualKey((l >> 16) & 0xff, MAPVK_VSC_TO_VK_EX);
         if (vk == VK_TAB) { turbo = down; return 0; }
         if (vk == VK_F2 && down) { classic_toggle(); return 0; }
@@ -556,6 +562,7 @@ static void draw_jauge(HDC dc, int dx, int dy, int dw, int dh) {
     fill_rgb(dc, cx - h, cy - h, cx + h + 1, cy + h + 1, jg_live ? on : edge);
 }
 
+static int main_tid;                          /* fil principal (GetCurrentThreadId) : seul à calculer l'aperçu du menu */
 static void draw_menu(HDC dc, int cw, int ch) {
     int pw = cw * 86 / 100, ph = ch * 82 / 100, px = (cw - pw) / 2, py = (ch - ph) / 2;
     HBRUSH bg = CreateSolidBrush(RGB(16, 18, 30)); RECT pr = { px, py, px + pw, py + ph }; FillRect(dc, &pr, bg); DeleteObject(bg);
@@ -589,8 +596,21 @@ static void draw_menu(HDC dc, int cw, int ch) {
     y = py + lh * 3 + lh / 3;
     int ytop = y;
     int ybas = py + ph - lh / 3 - fh * 2 - fh / 2 - lh / 3 - (menu_auto_status[0] ? fh * 2 : 0);   /* haut du pied du menu */
-    int ls = n > 0 && (ybas - ytop) / n < lh ? (ybas - ytop) / n : lh;    /* interligne : les lignes tiennent toujours au-dessus du pied */
-    for (int i = 0; i < n; i++, y += ls) {
+    /* interligne : lh si tout tient au-dessus du pied ; sinon resserré, mais jamais moins que la hauteur du texte (les
+     * lignes se recouvraient en plein écran 1920 x 1080 avec la ligne de la qualité automatique : 19 lignes dans
+     * 560 pixels) ; au-delà, la liste défile autour de la ligne choisie, flèches en marge */
+    TEXTMETRICW tm; GetTextMetricsW(dc, &tm);
+    int ls_min = tm.tmHeight + tm.tmHeight / 8 + 4, haut = ybas - ytop;
+    int ls = n > 0 && haut / n < lh ? haut / n : lh; if (ls < ls_min) ls = ls_min;
+    int rows = ls > 0 ? haut / ls : n; if (rows < 1) rows = 1; if (rows > n) rows = n;
+    int first = 0;
+    if (rows < n) { first = menu_cursor - rows / 2; if (first > n - rows) first = n - rows; if (first < 0) first = 0; }
+    if (first > 0 || first + rows < n) {          /* lignes cachées au-dessus / en dessous */
+        SetTextColor(dc, RGB(240, 200, 40)); int ax = px + lh / 4;
+        if (first > 0) txt(dc, ax, y, "▲");
+        if (first + rows < n) txt(dc, ax, y + (rows - 1) * ls, "▼");
+    }
+    for (int i = first; i < first + rows; i++, y += ls) {
         int sel = i == menu_cursor;
         if (sel) { RECT r = { px + lh / 2, y - 2, vx + lh / 2, y + ls - 4 }; HBRUSH b = CreateSolidBrush(RGB(50, 56, 90)); FillRect(dc, &r, b); DeleteObject(b); }
         SetTextColor(dc, sel ? RGB(255, 255, 255) : RGB(200, 205, 220));
@@ -601,7 +621,10 @@ static void draw_menu(HDC dc, int cw, int ch) {
     }
     if (apercu && perso) custom_dessine(dc, ax0, ytop, ax1, ybas, menu_cursor);
     else if (apercu) {
-        apercu_maj(menu_cursor, want_wide(), race_now());
+        /* calcul de l'aperçu (deux rendus sur tous les cœurs) : sur le fil principal seulement (present). Fait ici par
+         * le présentateur, il croisait les rendus du fil principal (grab) sur la même équipe de cœurs (gpu.c, run_job)
+         * et les deux fils s'attendaient pour toujours : gel au premier changement de ligne de l'onglet AFFICHAGE. */
+        if ((int)GetCurrentThreadId() == main_tid) apercu_maj(menu_cursor, want_wide(), race_now());
         apercu_dessine(dc, ax0, ytop, ax1, py + ph - lh / 3 - fh * 2 - fh / 2 - lh / 2 - (menu_auto_status[0] ? fh * 2 : 0), font_txt, font_small, cfg.smooth);   /* au-dessus de la ligne de la qualité automatique */
     }
     SelectObject(dc, font_small); SetTextColor(dc, RGB(130, 140, 170));
@@ -684,15 +707,21 @@ static void present_now(const u32 *img, int w, int h) {
     if (w_dwm_flush && FAILED(w_dwm_flush())) Sleep(4);   /* pas plus vite que l'écran */
     if (perf_on) pf[9] += now_ms() - t0;
 }
+static volatile double pr_busy;               /* présentateur : instant où il a commencé l'image en cours (0 : libre) */
 static DWORD WINAPI presenter(LPVOID a) {
     (void)a;
-    for (;;) { WaitForSingleObject(pr_ready, INFINITE); present_now(pr_job.img, pr_job.w, pr_job.h); SetEvent(pr_idle); }
+    for (;;) { WaitForSingleObject(pr_ready, INFINITE); pr_busy = now_ms(); present_now(pr_job.img, pr_job.w, pr_job.h); pr_busy = 0; SetEvent(pr_idle); }
     return 0;
 }
 static void present(void) {
-    if (!pr_on) { present_now(fb, fb_w, fb_h); return; }
+    if (!pr_on) { journal_etape("affichage (fil principal)"); present_now(fb, fb_w, fb_h); return; }
     double t0 = now_ms();
+    journal_etape("attente du présentateur (image précédente)");
     WaitForSingleObject(pr_idle, INFINITE);   /* l'image précédente est montrée (une image d'avance au plus) */
+    if (menu_open && menu_tab == 6) {         /* aperçu « sans / avec » du menu, calculé ici, présentateur à l'arrêt */
+        journal_etape("menu F1 : aperçu sans / avec (apercu.c)");
+        apercu_maj(menu_cursor, want_wide(), race_now());
+    }
     double t1 = now_ms(); aq_wait += t1 - t0; if (perf_on) pf[6] += t1 - t0;
     pr_job.img = fb; pr_job.w = fb_w; pr_job.h = fb_h;
     fb = fb == fb_bufs[0] ? fb_bufs[1] : fb_bufs[0];   /* le fil principal remplit l'autre image */
@@ -700,8 +729,8 @@ static void present(void) {
 }
 /* ------------------------------------------------------------------ qualité automatique (CONFORT, qualite_auto=1)
  * Budget du fil principal : 16,7 ms par image affichée (émulation comprise) en mode fluide, 90 % d'un VBlank (18 ms en
- * PAL) sinon. Au-dessus pendant 2 s : un cran de moins, dans l'ordre éclairage, images intermédiaires, neige, rendu
- * x4 -> x3 (seuls les réglages activés comptent). Nettement en dessous (moitié du budget) pendant 5 s : un cran de
+ * PAL) sinon. Au-dessus pendant 2 s : un cran de moins, dans l'ordre éclairage, rendu x4 -> x3, images
+ * intermédiaires, neige (seuls les réglages activés comptent). Nettement en dessous (moitié du budget) pendant 5 s : un cran de
  * plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min) et revient à 10 s quand un cran rétabli
  * tient 30 s ; jamais pendant une course : un cran coupé l'était parce que la course est trop lourde, et le rétablir
  * au milieu (moins de travail une fois coupé) faisait un va-et-vient visible (neige qui disparaît et revient, cadence
@@ -712,7 +741,9 @@ static int aq_mask;                           /* crans appliqués */
 static double aq_t0, aq_bad, aq_good, aq_up_t, aq_cool = 10000, aq_cool_until; static int aq_units;
 static const char *aq_name(int b) { return b == AQ_INTERP ? "images intermédiaires coupées" : b == AQ_LIGHT ? "éclairage coupé" : b == AQ_SNOW ? "neige coupée" : "rendu x3"; }
 static int aq_next(int down) {                /* cran suivant à appliquer (down) ou le dernier appliqué, 0 si aucun */
-    static const int order[4] = { AQ_LIGHT, AQ_INTERP, AQ_SNOW, AQ_RES };
+    /* ordre des coupes : éclairage, x4 -> x3 (peu visible, et allège tout le reste), images intermédiaires, neige en
+     * dernier (l'effet le plus visible) */
+    static const int order[4] = { AQ_LIGHT, AQ_RES, AQ_INTERP, AQ_SNOW };
     int avail = (cfg.interp ? AQ_INTERP : 0) | (cfg.light ? AQ_LIGHT : 0) | (cfg.snow ? AQ_SNOW : 0) | (cfg.res == 3 ? AQ_RES : 0);
     if (down) { for (int i = 0; i < 4; i++) if ((avail & order[i]) && !(aq_mask & order[i])) return order[i]; }
     else for (int i = 3; i >= 0; i--) if (aq_mask & order[i]) return order[i];
@@ -800,9 +831,14 @@ static u64 w_frame;                           /* VBlank émulés depuis w_t0 */
 static int wt_n, wt_step = 25, wt_f, wt_saved; static char wt_dir[260]; static u16 wt_pad;
 static u16 script_pad(int f);
 static void save_png(const char *path);
+static void wm_tick(void);
 static void win_poll(void) {                  /* messages, manette, réglages du menu */
+    journal_etape("messages de Windows (fenêtre déplacée ou redimensionnée ?)");
     MSG m; while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }
+    journal_etape("manettes");
     PadFrame pf; manettes_lit(&pf, menu_open);
+    { static u16 p1; if (pf.p1 != p1) { p1 = pf.p1; journal_evenement("manette : boutons %04x", p1); } }
+    if (pf.menu) journal_evenement("manette : L3+R3 (menu F1 %s)", menu_open ? "fermé" : "ouvert");
     if (pf.menu) { if (menu_open) menu_key(MK_BACK); else menu_open = 1; }   /* L3 + R3 */
     for (int k = 0; k < pf.nkeys; k++) menu_key(pf.keys[k]);
     if (pf.classic && !menu_open) classic_toggle();                         /* R3 seul */
@@ -827,6 +863,17 @@ static void win_poll(void) {                  /* messages, manette, réglages du
     int smooth = interp && !turbo && !intro_ff && !menu_open && w_dwm_flush;
     if (smooth != w_smooth) { QueryPerformanceCounter(&w_t0); w_frame = 0; w_smooth = smooth; }
     if (!smooth) gpu_interp_display = 0;
+    wm_tick();                                    /* test : --fenetre-menu */
+    {   /* ouverture / fermeture du menu F1 (clavier, manette, menu lui-même) : au journal */
+        static int prev; static double t_open;
+        if (menu_open != prev) {
+            prev = menu_open;
+            if (menu_open) { MenuLine L[MENU_NL]; int n = menu_lines(L); t_open = now_ms();
+                             journal("menu F1 : ouvert (onglet %s, ligne %d : %s ; écran %s)", menu_tab_name(menu_tab), menu_cursor, menu_cursor < n ? L[menu_cursor].label : "-", journal_ecran()); }
+            else journal("menu F1 : fermé après %.1f s", (now_ms() - t_open) / 1000);
+        }
+    }
+    journal_etape("boucle de la fenêtre");
 }
 static void wt_dump(void) {
     if (!wt_dir[0] || wt_f % wt_step || wt_saved == wt_f) return;
@@ -844,6 +891,7 @@ static void wt_dump(void) {
  * (plus de 100 ms entre deux images du jeu), et blocages vus par une surveillance à part (plus de 2 s sans image :
  * adresse du processeur émulé, fonction lisible en cours). */
 static volatile LONG64 wl_last;               /* instant de la dernière image (compteur de performance) */
+static int wl_menu;                           /* le menu F1 a été ouvert depuis la dernière image (pas une saccade) */
 static double wl_show; static int wl_n, wl_shown; static double wl_worst; static u32 wl_worst_f; static LONG64 wl_t5;
 extern const char *volatile game_cur;
 static double wl_ms(LONG64 a, LONG64 b) { return (double)(b - a) * 1000.0 / w_freq.QuadPart; }
@@ -854,7 +902,8 @@ static void wl_note(void) {                           /* une image du jeu vient 
     double d = wl_ms(last, now.QuadPart);
     wl_n++; if (d > wl_worst) { wl_worst = d; wl_worst_f = P->frames; }
     extern unsigned chd_hunks; static unsigned hk0; static u64 mi0; static double sh0;
-    if (d > 100 && !menu_open)
+    int menu_vu = wl_menu; wl_menu = 0;
+    if (d > 100 && !menu_open && !menu_vu)
         journal("saccade : %.0f ms depuis l'image du jeu précédente (écran %s, fonction lisible : %s, pc %08x ; pendant ce temps : "
                 "%llu blocs interprétés, %u blocs du disque décodés, %.0f ms d'affichage)", d, journal_ecran(), game_cur ? game_cur : "aucune",
                 P->cpu.pc, (unsigned long long)(rc_misses - mi0), chd_hunks - hk0, wl_show - sh0);
@@ -949,10 +998,13 @@ static void win_vblank(void) {
         if (wt_f == 2 && st_load_path) { snprintf(etat_path, sizeof etat_path, "%s", st_load_path); etat_req = 2; }
     }
     for (;;) {
+        journal_progres();                        /* chien de garde (journal.c) : la boucle avance */
         win_poll();
         if (!running) quit_now();
         if (menu_open) {                          /* menu ouvert : le jeu attend ; l'image réelle (réglages changés) sous le menu */
+            journal_etape("menu F1 : image du jeu (grab)"); wl_menu = 1;
             grab(); present(); journal_image(0, 1);
+            journal_etape("menu F1 : attente");
             Sleep(20);
             QueryPerformanceCounter(&w_t0); w_frame = 0; aq_t0 = 0;
             continue;
@@ -961,7 +1013,7 @@ static void win_vblank(void) {
             QueryPerformanceCounter(&now);
             double want = (double)(now.QuadPart - w_t0.QuadPart) / w_freq.QuadPart * hw_hz;   /* VBlank voulus depuis t0 */
             if (want - w_frame > 12) { w_t0 = now; w_frame = 0; want = 0; }                 /* trop de retard : on repart */
-            if ((double)w_frame < want) { if (perf_on) pf_out = now_ms(); return; }           /* en retard : émuler encore */
+            if ((double)w_frame < want) { if (perf_on) pf_out = now_ms(); journal_etape("émulation"); return; }   /* en retard : émuler encore */
             grab_at(P->frames - ((double)w_frame - want), -1);
             wt_dump(); present();                 /* le présentateur montre l'image au prochain rafraîchissement */
             journal_image(now_ms(), 0);
@@ -973,7 +1025,7 @@ static void win_vblank(void) {
         }
         { LARGE_INTEGER t1, t2; QueryPerformanceCounter(&t1); double tg = perf_on ? now_ms() : 0; grab(); if (perf_on) { pf[7] += now_ms() - tg; pf_shown++; } wt_dump(); present(); QueryPerformanceCounter(&t2);
           wl_show += wl_ms(t1.QuadPart, t2.QuadPart); wl_shown++; journal_image(now_ms(), turbo || intro_ff); }
-        if (turbo || intro_ff) { QueryPerformanceCounter(&w_t0); w_frame = 0; aq_t0 = 0; if (perf_on) pf_out = now_ms(); return; }
+        if (turbo || intro_ff) { QueryPerformanceCounter(&w_t0); w_frame = 0; aq_t0 = 0; if (perf_on) pf_out = now_ms(); journal_etape("émulation"); return; }
         /* cadence : 50 images par seconde (PAL), 60 (NTSC) */
         double tw = now_ms();
         for (;;) {
@@ -984,6 +1036,7 @@ static void win_vblank(void) {
         }
         { double t = now_ms(); aq_wait += t - tw; if (perf_on) { pf[6] += t - tw; pf_out = t; } }
         aq_tick();
+        journal_etape("émulation");
         return;
     }
 }
@@ -1011,6 +1064,36 @@ static void etat_do(void) {
     journal("%s", msg); journal_image(0, 1);
 }
 
+/* chien de garde (journal.c) : état noté avec chaque ligne « GEL » (lu depuis son fil : valeurs du moment) */
+static void w_etat(char *b, size_t n) {
+    MenuLine L[MENU_NL]; int nl = menu_open ? menu_lines(L) : 0; double pb = pr_busy;
+    RECT cr = { 0, 0, 0, 0 }; if (wnd) GetClientRect(wnd, &cr);
+    snprintf(b, n, "écran %s, image %u, pc %08x, ra %08x, fonction lisible : %s ; menu F1 : %s%s%s%s%s ; présentateur : %s ; "
+             "fenêtre %ldx%ld%s, rendu x%d%s%s", journal_ecran(), P->frames, P->cpu.pc, P->cpu.r[31], game_cur ? game_cur : "aucune",
+             menu_open ? "ouvert, onglet " : "fermé", menu_open ? menu_tab_name(menu_tab) : "", menu_open ? ", ligne " : "",
+             menu_open && menu_cursor < nl ? L[menu_cursor].label : "", menu_open && menu_tab == 6 ? " (aperçu sans / avec)" : "",
+             !pr_on ? "aucun" : pb ? "occupé" : "libre", cr.right, cr.bottom, is_full ? " plein écran" : "", gpu_scale,
+             menu_auto_status[0] ? ", réglage auto : " : "", menu_auto_status);
+    if (pb) { size_t l = strlen(b); snprintf(b + l, n - l, " (présentateur sur la même image depuis %.1f s)", (now_ms() - pb) / 1000); }
+}
+
+/* test en fenêtre (--fenetre-menu F:ms:touches, avec --fenetre-test) : à partir de l'image F du test, une touche du
+ * menu toutes les ms millisecondes : F ouvre le menu (onglet AFFICHAGE, 1re ligne), U D L R haut bas gauche droite,
+ * O choisir, B fermer (le jeu reprend), Q E onglet précédent / suivant, P plein écran, . attendre */
+static const char *wm_seq; static int wm_f, wm_i; static double wm_ms = 150, wm_next;
+static void wm_tick(void) {
+    if (!wm_seq || !wm_seq[wm_i] || wt_f < wm_f) return;
+    double t = now_ms(); if (t < wm_next) return;
+    wm_next = t + wm_ms;
+    char c = wm_seq[wm_i++];
+    journal_evenement("test : touche %c", c);
+    static const char K[] = "UDLROBQE"; const char *k = strchr(K, c);
+    if (c == 'F') { if (!menu_open) { menu_open = 1; menu_tab = 6; menu_cursor = 0; } }
+    else if (c == 'P') { cfg.fullscreen ^= 1; apply_window(); }
+    else if (k && c && menu_open) menu_key((int)(k - K));
+    if (!wm_seq[wm_i]) fprintf(stderr, "--fenetre-menu : %d touches jouées\n", wm_i);
+}
+
 static int run_window(void) {
     HINSTANCE hi = GetModuleHandle(0);
     { /* pixels réels de l'écran (sans ce réglage, Windows dessine la fenêtre en petit et l'agrandit lui-même, flou,
@@ -1035,6 +1118,7 @@ static int run_window(void) {
     pr_ready = CreateEvent(0, FALSE, FALSE, 0); pr_idle = CreateEvent(0, FALSE, TRUE, 0);
     pr_on = pr_ready && pr_idle && CreateThread(0, 0, presenter, 0, 0, 0) != 0;
     aq_status();
+    journal_chien(w_etat);                       /* chien de garde : gel de la boucle principale noté au journal */
     win_poll();
     game_vblank_hook = win_vblank;
     while (running) { run_frame(); win_vblank(); etat_do(); }
@@ -1160,6 +1244,9 @@ static void hl_vblank(void) {
 
 int main(int argc, char **argv) {
     P = &machine;
+#ifdef _WIN32
+    main_tid = (int)GetCurrentThreadId();
+#endif
     const char *collectf = 0, *gendir = 0, *proff = 0, *coverf = 0;
     const char *bios = 0, *cue = 0, *cardf = 0, *mshot = 0; int mtab = 0, scale_opt = 0, fx_on = 0, nosub = 0, nopersp = 0, interp_opt = 0, nohd = 0, nohd2d = 0, arbres_opt = 0, tissus_opt = 0;
     int skip_opt = 0, jauge_opt = 0, format_opt = -1, wide_opt = 0; (void)jauge_opt;
@@ -1175,6 +1262,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--menu-shot") && i + 2 < argc) { mtab = atoi(argv[++i]); mshot = argv[++i]; }
 #ifdef _WIN32
         else if (!strcmp(argv[i], "--menu-ligne") && i + 1 < argc) ms_ligne = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--menu-statut") && i + 1 < argc) snprintf(menu_auto_status, sizeof menu_auto_status, "%s", argv[++i]);   /* test : ligne de la qualité automatique */
         else if (!strcmp(argv[i], "--menu-taille") && i + 1 < argc) { if (sscanf(argv[++i], "%dx%d", &ms_w, &ms_h) != 2 || ms_w < 320 || ms_h < 240) { ms_w = 960; ms_h = 720; } }
 #endif
         else if (!strcmp(argv[i], "--format") && i + 1 < argc) { int v = atoi(argv[++i]); format_opt = v >= 0 && v < 3 ? v : 0; }
@@ -1201,6 +1289,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--record") && i + 1 < argc) { if (!record_parse(argv[++i])) fprintf(stderr, "--record : attendu F-G:dossier[:LxH]\n"); }
 #ifdef _WIN32
         else if (!strcmp(argv[i], "--client") && i + 1 < argc) { if (sscanf(argv[++i], "%dx%d", &cli_w, &cli_h) != 2) cli_w = cli_h = 0; }   /* test : zone d'affichage imposée */
+        else if (!strcmp(argv[i], "--fenetre-menu") && i + 1 < argc) { char *t = argv[++i], *c = strchr(t, ':'), *d = c ? strchr(c + 1, ':') : 0;
+            if (d) { wm_f = atoi(t); wm_ms = atof(c + 1); wm_seq = d + 1; } }
         else if (!strcmp(argv[i], "--fenetre-test") && i + 1 < argc) { char *t = argv[++i], *c = strchr(t, ':'); wt_n = atoi(t);
             if (c) { snprintf(wt_dir, sizeof wt_dir, "%s", c + 1); char *e = strrchr(wt_dir, ':'); if (e && e > wt_dir + 2) { *e = 0; wt_step = atoi(e + 1); } } }
 #endif

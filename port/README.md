@@ -45,11 +45,15 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   *Neige* : polygones reconnus à leurs texels (blancs, gris ou bleutés, peu saturés) et à leurs couleurs de sommets ;
   grands triangles seulement (pas le casque du rider), le ciel (dôme centré sur la caméra) écarté. Par triangle, la
   normale, la caméra et le soleil sont ramenés dans les coordonnées du modèle ; en chaque pixel, la position exacte
-  sur la surface donne un relief (bruit de gradient, 3 tailles tournées : mottes, grains, grain fin) éclairé par le
-  soleil et le ciel, un grain de blancheur et des paillettes (un cristal par cellule, avec sa facette au hasard : il
+  sur la surface donne un relief de poudreuse (bruit de gradient, 2 tailles tournées : grains, grain fin ; pentes
+  faibles, ombrage borné à 0,94..1,05 : jamais de vagues ni de taches grises) éclairé par le soleil et le ciel, un
+  grain de blancheur et des paillettes (un cristal par cellule, avec sa facette au hasard : il
   brille quand elle renvoie le soleil vers l'œil, donc selon le regard, pas au hasard). L'ombrage *module la couleur
   du jeu* (neige blanche du White Resort, bleu-gris de Freezing Point… : la teinte moyenne d'une zone reste la même à
-  1 ou 2 près sur 255) ; un creux tire à peine vers le bleu ; paillettes au-dessus du blanc avec un petit halo. Le
+  1 ou 2 près sur 255, exposition 1,05 : blanc lumineux) ; les taches grises de la texture d'origine (gros carrés
+  gris) sont ramenées au quart de leur écart à la teinte moyenne de la texture (`fx_snow_moy`, gpu.c) : le relief les
+  remplace ; un creux tire à peine vers le bleu ; paillettes au-dessus du blanc avec un petit halo (calculé avec
+  elles, pas dans la retouche). Le
   bruit est collé à la surface (pas de « nage » quand la caméra bouge) ; chaque détail s'efface avant d'être plus fin
   que 2 pixels (pas de scintillement) ; le tramage de la neige est fait au pixel agrandi (la grille 4 x 4 de la console
   disparaît). Les morceaux du décor ont chacun leur repère : un triangle à cheval sur deux morceaux (sommets dans deux
@@ -122,8 +126,8 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   x2 69 / 76 / 123. Le dessin logiciel x4
   (1 200 primitives, 1,3 million de pixels) reste le mur sur ce processeur chargé, d'où la **qualité automatique**
   (onglet CONFORT, clé `qualite_auto`, activée par défaut) : quand le fil principal dépasse son budget (16,7 ms par image
-  affichée en mode fluide, 90 % d'un VBlank sinon) pendant 2 s, un cran de moins dans l'ordre éclairage, images
-  intermédiaires, neige, rendu x4 → x3 (seuls les réglages activés comptent) ; nettement en dessous (moitié du budget)
+  affichée en mode fluide, 90 % d'un VBlank sinon) pendant 2 s, un cran de moins dans l'ordre éclairage, rendu
+  x4 → x3, images intermédiaires, neige en dernier (l'effet le plus visible) (seuls les réglages activés comptent) ; nettement en dessous (moitié du budget)
   pendant 5 s, un cran de plus, après un délai de 10 s qui double à chaque rechute (au plus 5 min), et **jamais pendant
   une course** : le rétablir au milieu (moins de travail une fois coupé) faisait un va-et-vient visible, la neige qui
   disparaît et revient, la cadence qui passe de 60 à 25 images/s et retour (« ça disparaît tout le temps et ça saute
@@ -251,6 +255,11 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   remplacé par les particules de `vitesse.c`, qui reprennent sa teinte (moyenne de sa texture : neige blanche, terre
   brune) et son rythme lissé sur un quart de seconde (débit régulier, plus de clignotement). La mémoire vidéo d'origine
   n'est pas touchée (`--hash` identique) ;
+- **pas de lissage sur la neige** : « Textures lissées (essai) » (`textures_hd`) laisse les textures de neige
+  reconnues (même classement que la neige poudreuse, fait dès que l'un des deux réglages est actif) telles qu'à
+  l'origine : lissées, leurs carrés gris devenaient de grosses taches grises floues (surtout quand la qualité
+  automatique avait coupé la neige). Coût de la neige en x4 (piste 1, machine chargée, mesure `FX_PROF=2` : neige
+  coupée une image sur deux dans le même processus) : environ 2 ms de dessin et 1,3 ms de retouche par image ;
 - **parois** (`src/fx.c`, réglage `wall` de `FX_TUNE`) : la neige poudreuse ne s'applique qu'aux surfaces dont la normale
   a une composante verticale d'au moins 0,5 (pente de 60 degrés au plus) : la roche grise des canyons, prise pour de
   la neige à ses texels, n'a plus ni relief ni paillettes ;
@@ -262,7 +271,13 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   chargé : `INIT.BIN`, `MODE_SEL.BIN`, `FREE.BIN`…) et mode de jeu quand ils changent, réglages changés dans le menu F1
   (ancienne → nouvelle valeur), manettes (`journal("manette : ...")`), qualité automatique, sauvegardes rapides,
   **lags** (image affichée plus de 33 ms après la précédente, avec l'écran et les réglages actifs ; 5 lignes par
-  seconde au plus), et à la sortie un résumé (durée, images, FPS moyen, nombre de lags). `journal=0` dans
+  seconde au plus), ouverture et fermeture du menu F1 (onglet, ligne, durée), et à la sortie un résumé (durée, images, FPS
+  moyen, nombre de lags). **Chien de garde** (fil à part, `journal_chien`) : si la boucle principale ne fait plus un
+  tour depuis plus de 3 s, une ligne « GEL » (étape du fil principal — émulation, messages de Windows, attente du
+  présentateur, aperçu du menu… —, dernier événement reçu — touche, bouton de manette, touche du menu, taille de la
+  fenêtre —, écran, image, pc, ra, fonction lisible, état du menu F1, présentateur occupé ou libre, taille de la
+  fenêtre, rendu, réglage automatique), redite toutes les 10 s, puis « repart après » ; il vide aussi le journal chaque
+  seconde (rien de perdu si le jeu est fermé de force). `journal=0` dans
   `cb2native.ini` le coupe ; en test, `--journal fichier` ;
 - **compteur d'images** (F3, ou « Compteur d'images (FPS) » dans l'onglet AFFICHAGE, coupé par défaut, clé
   `compteur_fps`) : en haut à droite de l'image, en texte de la fenêtre (net à toutes les tailles), les images
@@ -273,7 +288,16 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   jeu et affichées par seconde, pire écart, temps d'affichage, taille de la fenêtre), saccades de plus de 100 ms, et
   blocages (plus de 2 s sans image : adresse du processeur émulé, fonction lisible en cours), notés par une
   surveillance à part. Test en fenêtre : `--fenetre-test N:dossier:pas` (boutons de `--press` / `--hasard`, image
-  affichée enregistrée toutes les « pas » images avec une ligne dans `dossier/info.txt`, sortie à l'image N).
+  affichée enregistrée toutes les « pas » images avec une ligne dans `dossier/info.txt`, sortie à l'image N) ; avec
+  `--fenetre-menu F:ms:touches`, le menu F1 joué au clavier à partir de l'image F, une touche toutes les ms
+  millisecondes (F ouvrir sur AFFICHAGE, U D L R, O choisir, B fermer, Q E onglets, P plein écran, . attendre).
+  Gel corrigé le 6 décembre 2026 : l'aperçu « sans / avec » de l'onglet AFFICHAGE était calculé par le fil de
+  présentation pendant que le fil principal redessinait l'image sous le menu ; les deux lançaient en même temps un
+  travail sur l'équipe de cœurs de `gpu.c` (`run_job`, événements à réarmement automatique) et s'attendaient pour
+  toujours, au premier changement de ligne. L'aperçu est maintenant calculé par le fil principal (`present`, le
+  présentateur à l'arrêt) et `run_job` ne sert qu'un fil à la fois (verrou). Reproduit et vérifié avec
+  `--loadstate` (Board Park en pause, disque américain) et `--fenetre-menu`. La liste du menu ne se resserre plus en
+  dessous de la hauteur du texte : au-delà, elle défile autour de la ligne choisie (flèches ▲ ▼ en marge).
 
 Vérifié : BIOS → logo UEP → film d'intro → écran titre du Remix → menus → descente du Big Air en Compétition.
 
@@ -499,7 +523,7 @@ rapide (stick droit enfoncé + LB) ; Maj+F5 ou F9 : la recharger (stick droit en
 Tests sans fenêtre : `cb2native.exe --headless 3000 --press 2200-2206:START --shot 2300:titre.png --wav son.wav disque.chd`
 (`--toc` : format et table des pistes du disque, puis sortie ; `--no-cd-audio` coupe la musique pour n'écouter que les voix du SPU, `--trace` journalise CD / SPU / carte,
 `--card f.mcd` branche une carte, `--perso dossier/` lit ses tenues et planches perso, `--musiques-de autre.chd` joue les musiques de l'autre version, `--menu-key F:onglet:ligne` actionne une ligne du menu à l'image F,
-`--menu-shot onglet img.png` capture le menu à la fin, `--scale N` rend en xN ; sans fenêtre, x1 par défaut ; `--no-subpixel` garde les sommets entiers, `--no-perspective` le placage affine, `--no-ciel` les fonds d'origine (pixels) ;
+`--menu-shot onglet img.png` capture le menu à la fin (`--menu-ligne N`, `--menu-taille 1920x1080`, `--menu-statut texte` : ligne de la qualité automatique), `--scale N` rend en xN ; sans fenêtre, x1 par défaut ; `--no-subpixel` garde les sommets entiers, `--no-perspective` le placage affine, `--no-ciel` les fonds d'origine (pixels) ;
 `--savestate F:etat` prend une sauvegarde rapide juste après l'image F, `--loadstate etat` part d'une sauvegarde
 rapide et reprend à son image (`--hash` : même empreinte que la partie continue) ; `--passer-intro`, `--jauge`,
 `--trace-jauge` (état du saut et charges du rider à chaque image), `--ecran F:img.png` capture la fenêtre entière,
