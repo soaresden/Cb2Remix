@@ -1250,3 +1250,39 @@ faudrait que la barre de boost tombe un peu »). Une chute du rider se lit dans 
 remplis (instruction suivante, sans effet quand le saut va à `bout`). Paquet : seules les ops `w` des images de
 `boost` (SBC1, SBC2, FREE, VS) changent. Vérifié dans le portage (Free Style) : chute forcée (+0x740 = 2), jauge 480 →
 375 ; chute naturelle contre un mur, jauge 73 → 0 ; jauge inchangée hors des chutes.
+
+v105 : **Planches en tableau** (mod `boardlist`, même bit 22). Retour du propriétaire sur la mosaïque de la v100 (« c'est
+pas clair là […] je verrais bien un tableau », colonnes FreeStyle / All Around / Alpine, lignes type 1, type 2, type 3,
+Special, Max ; « ensuite on choisit le design, et là tu fais une mosaïque de planches qui tournent »). L'écran BOARD a
+maintenant deux étapes :
+- **Tableau** style × type : en-têtes FREESTYLE / ALL AROUND / ALPINE (police 1, centres x 112 + 82 × style, y 67),
+  étiquettes du jeu à gauche (x 6 : func_8007021C TYPE-n / SPECIAL, func_80070704 ORIGINAL en 1re ligne si la planche
+  perso existe, msp du mod max pour MAX ; « choisie » sur la ligne du curseur), lignes à y 79 + 21 × rang. Chaque case
+  montre ses trois stats en petites barres empilées (MAXSPEED cyan, RESPONSE vert, STABILITY rouge ; TILE de 3 px,
+  7 px par point sur un fond sombre de 70 px ; pleine couleur dans la case du curseur, moitié ailleurs) ; cadre jaune
+  (4 TILE) autour de la case du curseur ; SPECIAL verrouillée = « LOCKED ». En haut, la bannière du style
+  (func_80070450) et l'étiquette du genre de la case ; en bas, ses stats en grand avec les routines du jeu
+  (func_8005CC78 + func_8005C6F4, x 18 + 100 n, y 215). Haut / Bas, Gauche / Droite comme en v100 (genre gardé, Half-pipe
+  sur une colonne) ; X ouvre le design (son 4), Triangle / Rond annule (son 5). Le motif n'est plus choisi par L1 / R1.
+- **Design** : mosaïque de tous les motifs de la case (TYPE-1..3 : les 6 du style, 2 × 3 en 128 × 32 ; MAX : les 21,
+  3 × 7 en 88 × 22 ; SPECIAL et planche perso : le motif seul en 192 × 48), qui **tournent sur leur longueur** : une
+  POLY_FT4 par planche, demi-hauteur × cos (table COS de 33 octets, 64 cos(2πk/128), un tour en 128 VBlank, décalé de
+  6 VBlank d'une planche à l'autre) ; demi-hauteur négative = face du dessous (lignes 32..63 de l'image), à l'envers,
+  par les sommets eux-mêmes. Le curseur part du motif actuel, la planche du curseur est plus grande (+12 × +4) et pleine
+  lumière (0x808080, les autres 0x404040). Flèches en boucle (Haut / Bas d'une ligne, Gauche / Droite d'une planche,
+  son 3), X valide planche et motif (mêmes règles qu'avant, drapeau MAX compris), Triangle / Rond revient au tableau.
+- Code : 1 125 mots (étape PH = 0x68(sp), cadre de pile 0xB0), feuilles `tile`, `quad`, `link` (chaîne une primitive en
+  tête de l'entrée 10 de l'OT, longueur << 24 dans t8), `cosv`, `glab` (étiquette du jeu d'un genre, ra gardé dans le
+  cadre) ; données 124 octets (4 chaînes, COS, 3 mises en page). Toujours dans les deux fonctions mortes, entre les mots
+  de max et special.
+- Pièges : diviser une couleur de TILE par 2 avec son code (0x60 → 0x30 = POLY_F3) cassait tout l'écran : couleur
+  divisée seule, code ajouté après. Le paramètre « surligné » de la police 1 ne change rien de visible, et un trait
+  sous l'en-tête passe sous le bas des lettres : la colonne du curseur est montrée par le cadre et la bannière.
+- Banc d'essai rapide : état Beetle pris dans le hub *avant* d'ouvrir BOARD (le code de blist n'a jamais tourné, rien
+  dans le cache d'instructions), puis ops de `boardlist` écrites en RAM (`lr.ram_write`) : quelques secondes par essai.
+- Vérifié dans Beetle PSX sur le .chd v105 fait par le patcheur PC (configuration par défaut), depuis le démarrage :
+  « v105 » sur l'écran titre ; tableau, déplacements dans les 4 sens (bouclages), mosaïques à 6 et 21 motifs, retour,
+  validation TYPE (ALPINE TYPE-2 motif 15 : hub « ALP t-2 »), MAX (planche 3 ou 7 + motif, hub « SP »), SPECIAL (3 / 18),
+  annulation (rien changé), puis course Free Style lancée. Par écriture en RAM : planche perso (ligne ORIGINAL dans la
+  seule colonne de son style), SPECIAL verrouillées (LOCKED), sans le mod max (pas de ligne MAX), Half-pipe (une
+  colonne). Non vérifié : la texture d'une vraie planche perso (carte sans planche perso), le 2 joueurs.
