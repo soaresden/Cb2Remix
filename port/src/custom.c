@@ -30,6 +30,9 @@
  * devient la planche du joueur (CUSTOM sur l'écran BOARD, voir remix/boardlist.py). Le jeu ne lit la carte qu'à ces
  * moments-là (au démarrage : répertoire et SAVE0) : changer de planche dans le menu vaut pour le prochain Load.
  *
+ * Planche posée : un PNG avec le tEXt cb2slot (place 0..20) remplace un des 21 designs du jeu dans BOARD.DAT et
+ * MAIN_SEL.FBD (board.js placeBoards / placeMenu, voir plus bas) ; sans carte mémoire, toutes actives.
+ *
  * Dossiers vides ou absents : rien n'est préparé, le jeu lit exactement le disque et la carte (même --hash). */
 #pragma clang fp contract(off)
 #include "custom.h"
@@ -53,6 +56,7 @@ void card_view(const u8 *view);              /* sio.c : carte vue par le jeu (0 
 #define BW 128
 #define BH 64
 #define BSIZE 0x4000
+#define NPLACES 21                                  /* places des planches de BOARD.DAT */
 
 /* ------------------------------------------------------------------ messages */
 static char *jr; static size_t jr_n, jr_cap;
@@ -675,7 +679,7 @@ static void menu_apply(const int *map, u8 *up, u8 *lo, const u8 *over, const u8 
 }
 
 /* ------------------------------------------------------------------ PNG (8 bits, non entrelacé ; comme skins/cb2skins.js) */
-typedef struct { int w, h; u8 *rgba; char name[96], style[48], type[48]; } Png;
+typedef struct { int w, h; u8 *rgba; char name[96], style[48], type[48], slot[48]; } Png;
 static void latin1_utf8(const u8 *s, size_t n, char *o, size_t on) {
     size_t k = 0; for (size_t i = 0; i < n && k + 3 < on; i++) { if (s[i] < 0x80) o[k++] = (char)s[i]; else { o[k++] = (char)(0xc0 | s[i] >> 6); o[k++] = (char)(0x80 | (s[i] & 0x3f)); } } o[k] = 0;
 }
@@ -696,7 +700,7 @@ static const char *png_decode(const u8 *b, size_t n, Png *P) {
             const u8 *v = d + kl + 1; size_t vl = len - kl - 1; int utf = ty[0] == 'i';
             if (utf) { if (vl < 2 || v[0]) goto next; v += 2; vl -= 2; for (int z = 0; z < 2; z++) { size_t l = strnlen((const char *)v, vl); if (l >= vl) goto next; v += l + 1; vl -= l + 1; } }
             char *dst = !strncmp((const char *)d, "cb2name", kl) && kl == 7 ? P->name : !strncmp((const char *)d, "cb2style", kl) && kl == 8 ? P->style
-                      : !strncmp((const char *)d, "cb2type", kl) && kl == 7 ? P->type : 0;
+                      : !strncmp((const char *)d, "cb2type", kl) && kl == 7 ? P->type : !strncmp((const char *)d, "cb2slot", kl) && kl == 7 ? P->slot : 0;
             size_t cap = dst == P->name ? sizeof P->name : sizeof P->style;
             if (dst) { if (utf) { size_t l = vl < cap - 1 ? vl : cap - 1; memcpy(dst, v, l); dst[l] = 0; } else latin1_utf8(v, vl, dst, cap); }
         }
@@ -800,8 +804,9 @@ static int jtruthy(const Js *v) { return v && (v->t == 2 || (v->t == 3 && v->num
 #define MAXF 64
 typedef struct { char file[200]; char name[96]; int r, s, on; Recipe rc; int is_recipe; u8 *over; } Costume;
 static Costume cos_[MAXF]; static int ncos, cos_err;
-typedef struct { char file[200]; char name[96]; u8 *data; int style, type; u8 rgba[BW * BH * 4]; } BoardF;
+typedef struct { char file[200]; char name[96]; u8 *data; int style, type, slot; u8 rgba[BW * BH * 4]; } BoardF;   /* slot : -1 = carte */
 static BoardF brd[MAXF]; static int nbrd, brd_err, brd_sel = -1;     /* brd_sel : -1 aucune */
+static BoardF pla[MAXF]; static int npla;                            /* posées sur une place (cb2slot) */
 static char ini_board[200]; static int ini_board_set;            /* planche_perso= du .ini */
 static char ini_off[MAXF][200]; static int nini_off;              /* tenue_coupee= */
 static int ready;
@@ -939,9 +944,18 @@ static const char *load_board(const char *file, const u8 *b, size_t n, BoardF *B
     const char *ext = strrchr(file, '.');
     char lext[8] = { 0 }; if (ext) for (int i = 0; i < 7 && ext[i + 1]; i++) lext[i] = (char)tolower((unsigned char)ext[i + 1]);
     B->data = malloc(BSIZE);
+    B->slot = -1;
     if (!strcmp(lext, "png")) {
-        if (!board_header) return "en-tête de sauvegarde introuvable dans l'exécutable du disque";
         Png P; const char *e = png_decode(b, n, &P); if (e) return e;
+        if (P.slot[0]) {                                         /* cb2slot : posée sur une des 21 places de BOARD.DAT */
+            char *end; long v = strtol(P.slot, &end, 10); while (isspace((unsigned char)*end)) end++;
+            if (end == P.slot || *end || v < 0 || v >= NPLACES) { free(P.rgba); return "cb2slot inconnu (place 0 à 20)"; }
+            if (P.w == BW && P.h == BH) memcpy(B->rgba, P.rgba, BW * BH * 4); else cover(&P, B->rgba);
+            for (int i = 0; i < BW * BH; i++) B->rgba[i * 4 + 3] = 255;
+            B->slot = (int)v; if (P.name[0]) set_name(B->name, sizeof B->name, P.name);
+            free(P.rgba); return 0;
+        }
+        if (!board_header) { free(P.rgba); return "en-tête de sauvegarde introuvable dans l'exécutable du disque"; }
         int st = parse_style(P.style), ty = parse_type(P.type);
         if (st < 0) { free(P.rgba); return "cb2style inconnu (Free Style, All-Around ou Alpine)"; }
         if (ty < 0) { free(P.rgba); return "cb2type inconnu (Type-1, Type-2 ou Type-3)"; }
@@ -960,6 +974,95 @@ static const char *load_board(const char *file, const u8 *b, size_t n, BoardF *B
     if (memcmp(B->data + 0x200, "ORGBOARD", 8)) return "planche illisible (pas de ORGBOARD)";
     board_preview(B);
     return 0;
+}
+
+/* ------------------------------------------------------------------ planches posées sur les places (board.js placeBoards / placeMenu)
+ * Une planche dont le PNG porte cb2slot (0..20 : style * 6 + design, 18-20 : SPECIAL de chaque style) remplace le design
+ * de cette place : dans /DATA/CHR/BOARD.DAT (courses : 42 TIM, les 21 designs 8 bpp 128 x 64 puis 9 paires de faces 4 bpp
+ * 128 x 32 qui copient les designs 1-3 de chaque style) et dans /TITLE/MAIN_SEL.FBD (image de la VRAM des menus, qui
+ * contient les mêmes designs aux mêmes places). Le contour reste celui d'origine (texels de couleur 0x0000 transparents),
+ * le noir s'écrit 0x0400 ; couleurs exactes si elles tiennent (255, ou 15 pour une face), sinon médiane + k-moyennes. */
+typedef struct { int bpp, cn, cx, cy, x, y, w, h; u32 cat, at; } TimB;
+static int tims_b(const u8 *d, u32 n, TimB *out, int max) {
+    int k = 0; if (n < 8) return 0;
+    u32 o = le32(d + 4) * 4;
+    while (k < max && o + 20 <= n && le32(d + o) == 0x10) {
+        u32 fl = le32(d + o + 4), p = o + 8; TimB *t = &out[k]; memset(t, 0, sizeof *t);
+        if (fl & 8) { u32 cl = le32(d + p); t->cat = p + 12; t->cn = (int)(le16(d + p + 8) * le16(d + p + 10)); t->cx = (int)le16(d + p + 4); t->cy = (int)le16(d + p + 6);
+                      if (t->cat + (u32)t->cn * 2 > n || cl < 12) return k; p += cl; }
+        if (p + 12 > n) return k;
+        u32 il = le32(d + p); t->bpp = fl & 7 ? 8 : 4; t->at = p + 12; t->x = (int)le16(d + p + 4); t->y = (int)le16(d + p + 6);
+        t->w = (int)le16(d + p + 8) * (fl & 7 ? 2 : 4); t->h = (int)le16(d + p + 10);
+        if (il < 12 || t->at + (u32)t->w * t->h * t->bpp / 8 > n) return k;
+        o = p + il; k++;
+    }
+    return k;
+}
+static int c15(const int *c) { int v = (c[0] >> 3) | ((c[1] >> 3) << 5) | ((c[2] >> 3) << 10); return v ? v : 0x0400; }
+static void repaint(u8 *d, const TimB *t, const u8 *rgba, int y0) {     /* board.js repaint (+ indexed) */
+    int n = t->cn - 1, np = 0, (*cols)[3] = malloc(256 * sizeof *cols), nc = 0;
+    int *where = malloc((size_t)t->w * t->h * sizeof(int)), *idx = malloc((size_t)t->w * t->h * sizeof(int));
+    u8 (*px)[3] = malloc((size_t)t->w * t->h * 3);
+    for (int y = 0; y < t->h; y++) for (int x = 0; x < t->w; x++) {
+        int a = t->bpp == 8 ? d[t->at + y * t->w + x] : (d[t->at + ((y * t->w + x) >> 1)] >> ((x & 1) * 4)) & 15;
+        if (!le16(d + t->cat + a * 2)) continue;
+        const u8 *q = rgba + ((y0 + y) * BW + x) * 4; where[np] = y * t->w + x; px[np][0] = q[0]; px[np][1] = q[1]; px[np][2] = q[2]; np++;
+    }
+    int keys[257], nu = 0;
+    for (int i = 0; i < np && nu <= n; i++) {
+        int c[3] = { px[i][0], px[i][1], px[i][2] }, k = c15(c), f = 0;
+        for (int j = 0; j < nu && !f; j++) f = keys[j] == k;
+        if (!f) { if (nu < n) for (int z = 0; z < 3; z++) cols[nu][z] = c[z]; keys[nu++] = k; }
+    }
+    nc = nu <= n ? nu : quant((const u8 (*)[3])px, np, n, 4, cols);
+    for (int k = 0; k < nc; k++) for (int z = 0; z < 3; z++) cols[k][z] = cols[k][z] < 0 ? 0 : cols[k][z] > 255 ? 255 : cols[k][z];
+    for (int i = 0; i < np; i++) idx[i] = nearest_w((const int (*)[3])cols, nc, px[i][0], px[i][1], px[i][2]);
+    for (int k = 0; k <= n; k++) { int v = k == 0 ? 0 : k - 1 < nc ? c15(cols[k - 1]) : 0x0400; d[t->cat + k * 2] = (u8)v; d[t->cat + k * 2 + 1] = (u8)(v >> 8); }
+    if (t->bpp == 8) { memset(d + t->at, 0, (size_t)t->w * t->h); for (int j = 0; j < np; j++) d[t->at + where[j]] = (u8)(idx[j] + 1); }
+    else { memset(d + t->at, 0, (size_t)t->w * t->h / 2); for (int j = 0; j < np; j++) { int x = where[j] % t->w; d[t->at + (where[j] >> 1)] |= (u8)((idx[j] + 1) << ((x & 1) * 4)); } }
+    free(cols); free(where); free(idx); free(px);
+}
+static int designs(const u8 *d, u32 n, TimB *D, TimB *L) {                 /* les 21 designs et les 18 faces ; 0 : fichier inattendu */
+    TimB T[64]; int nt = tims_b(d, n, T, 64), nd = 0, nl = 0; TimB Lall[64];
+    for (int i = 0; i < nt; i++) {
+        if (T[i].bpp == 8 && T[i].w == BW && T[i].h == BH && T[i].cn == 256) { if (nd < NPLACES) D[nd] = T[i]; nd++; }
+        if (T[i].bpp == 4 && T[i].w == BW && T[i].h == BH / 2 && T[i].cn == 16) Lall[nl++] = T[i];
+    }
+    if (nd != NPLACES || nl < 18) return 0;
+    if (L) memcpy(L, Lall + nl - 18, 18 * sizeof *L);
+    return 1;
+}
+static u8 *place_dat, *place_fbd; static u32 place_dat_n, place_dat_lba, place_fbd_n, place_fbd_lba;
+static void places_prepare(void) {                                       /* placeBoards puis placeMenu, une fois */
+    static const char *ST[3] = { "FREESTYLE", "ALL AROUND", "ALPINE" };
+    int last[NPLACES]; for (int k = 0; k < NPLACES; k++) last[k] = -1;
+    for (int i = 0; i < npla; i++) {                                     /* même place : la dernière (ordre des fichiers) */
+        if (last[pla[i].slot] >= 0) say("planche perso %s : place %d déjà prise par %s, remplacée", pla[i].file, pla[i].slot, pla[last[pla[i].slot]].file);
+        last[pla[i].slot] = i;
+    }
+    u8 *dat = disc_file("/DATA/CHR/BOARD.DAT", &place_dat_n, &place_dat_lba); TimB D[NPLACES], L[18];
+    if (!dat || !designs(dat, place_dat_n, D, L)) { say("planches perso : DATA/CHR/BOARD.DAT illisible ou inattendu, planches posées ignorées"); free(dat); return; }
+    int slots[NPLACES], ns = 0;
+    for (int k = 0; k < NPLACES; k++) {
+        if (last[k] < 0) continue;
+        const u8 *rgba = pla[last[k]].rgba; slots[ns++] = k;
+        repaint(dat, &D[k], rgba, 0);
+        if (k < 18 && k % 6 < 3) { int q = k / 6 * 3 + k % 6; repaint(dat, &L[2 * q], rgba, 0); repaint(dat, &L[2 * q + 1], rgba, BH / 2); }
+        if (k < 18) say("planche perso %s -> %s %d", pla[last[k]].file, ST[k / 6], k % 6 + 1); else say("planche perso %s -> SPECIAL %s", pla[last[k]].file, ST[k - 18]);
+    }
+    place_dat = dat;
+    u8 *f = disc_file("/TITLE/MAIN_SEL.FBD", &place_fbd_n, &place_fbd_lba);
+    if (!f || place_fbd_n < 20 || f[0] != 'F' || f[1] != 'B') { say("planches perso : TITLE/MAIN_SEL.FBD illisible, menus non modifiés"); free(f); return; }
+    u32 ix = le16(f + 12), iy = le16(f + 14), iw = le16(f + 16), ih = le16(f + 18), img0 = 20 + le16(f + 8) * le16(f + 10) * 2;
+    for (int j = 0; j < ns; j++) {
+        const TimB *t = &D[slots[j]];
+        const u32 rx[2] = { (u32)t->x, (u32)t->cx }, ry[2] = { (u32)t->y, (u32)t->cy }, rw[2] = { BW / 2, 256 }, rh[2] = { BH, 1 }, src[2] = { t->at, t->cat };
+        for (int z = 0; z < 2; z++) {
+            if (rx[z] < ix || ry[z] < iy || rx[z] + rw[z] > ix + iw || ry[z] + rh[z] > iy + ih) continue;
+            for (u32 r = 0; r < rh[z]; r++) { u32 o = img0 + ((ry[z] - iy + r) * iw + rx[z] - ix) * 2; if (o + rw[z] * 2 <= place_fbd_n) memcpy(f + o, dat + src[z] + r * rw[z] * 2, rw[z] * 2); }
+        }
+    }
+    place_fbd = f;
 }
 
 /* ------------------------------------------------------------------ préparation */
@@ -1018,6 +1121,8 @@ static void build(void) {
         free(chr);
     }
     for (int k = 0; k < NRIDERS * 12; k++) if (tab[k]) { free(tab[k]->raw); free(tab[k]); }
+    if (place_dat) put_file(place_dat_lba, place_dat, place_dat_n);         /* planches posées (cb2slot) */
+    if (place_fbd) put_file(place_fbd_lba, place_fbd, place_fbd_n);
     /* tri par secteur, puis échange (le jeu est arrêté pendant le menu) */
     for (int i = 1; i < nb; i++) { Sec t = bsec[i]; int j = i - 1; while (j >= 0 && bsec[j].lba > t.lba) { bsec[j + 1] = bsec[j]; j--; } bsec[j + 1] = t; }
     Sec *old = subs; Sec *nw = nb ? malloc((size_t)nb * sizeof *nw) : 0; if (nb) memcpy(nw, bsec, (size_t)nb * sizeof *nw);
@@ -1116,7 +1221,6 @@ void custom_init(const char *dir) {
         chr0 = disc_file("/TITLE/CHR.DAT", &chr_len, &chr_lba);
         menu_ok = chr0 && menu_scan(chr0, chr_len, mrid);
         if (!menu_ok) say("tenues perso : TITLE/CHR.DAT illisible, écran WEAR non modifié");
-        build();
     }
     memset(F, 0, MAXF * sizeof *F);
     int nbf = list_dir(d, "customboards", F, MAXF);
@@ -1132,6 +1236,7 @@ void custom_init(const char *dir) {
             const char *e = load_board(F[i].name, F[i].data, F[i].n, B);
             if (e) { say("planche perso %s : %s", F[i].name, e); brd_err++; free(B->data); continue; }
             if (!B->name[0]) base_name(F[i].name, B->name, sizeof B->name);
+            if (B->slot >= 0) { free(B->data); B->data = 0; if (npla < MAXF) pla[npla++] = *B; continue; }
             static const char *ST[3] = { "Free Style", "All-Around", "Alpine" };
             say("planche perso %s : « %s » (%s, Type-%d)", F[i].name, B->name, B->style < 3 ? ST[B->style] : "?", B->type + 1);
             nbrd++;
@@ -1140,10 +1245,12 @@ void custom_init(const char *dir) {
         brd_sel = nbrd ? 0 : -1;
         if (ini_board_set) { brd_sel = -1; for (int i = 0; i < nbrd; i++) if (!strcmp(brd[i].file, ini_board)) brd_sel = i; if (!ini_board[0] || brd_sel < 0) brd_sel = ini_board[0] && nbrd ? 0 : -1; }
         if (nbrd && !card_player()) say("planches perso : pas de carte mémoire (en test : --card fichier.mcd)");
-        board_apply();
+        if (nbrd) board_apply();
+        if (npla) places_prepare();
     }
     free(F);
-    if (ncos || nbrd || cos_err || brd_err) say("perso : %d tenue(s), %d planche(s) chargée(s) ; %d fichier(s) en erreur", ncos, nbrd, cos_err + brd_err);
+    if (ncos || place_dat) build();
+    if (ncos || nbrd || npla || cos_err || brd_err) say("perso : %d tenue(s), %d planche(s) chargée(s), %d posée(s) ; %d fichier(s) en erreur", ncos, nbrd, npla, cos_err + brd_err);
     ready = 1;
 }
 
@@ -1156,7 +1263,7 @@ int custom_menu_lines(MenuLine *out) {
     else if (brd_sel < 0) snprintf(out[n].value, 40, "non (celle de la carte)");
     else { char v[40]; set_name(v, 30, brd[brd_sel].name); snprintf(out[n].value, 40, "%s (%d/%d)", v, brd_sel + 1, nbrd); }
     n++;
-    snprintf(out[n].label, 64, "Planches perso"); snprintf(out[n].value, 40, "%d chargée%s%s", nbrd, nbrd > 1 ? "s" : "", brd_err ? ", erreurs : voir le journal" : ""); n++;
+    snprintf(out[n].label, 64, "Planches perso"); snprintf(out[n].value, 40, "%d carte, %d posée%s%s", nbrd, npla, npla > 1 ? "s" : "", brd_err ? ", erreurs : journal" : ""); n++;
     snprintf(out[n].label, 64, "Costumes perso (tenues)"); snprintf(out[n].value, 40, "%d chargé%s%s", ncos, ncos > 1 ? "s" : "", cos_err ? ", erreurs : voir le journal" : ""); n++;
     for (int i = 0; i < ncos && n < 3 + NCOSL; i++) {
         if (i == NCOSL - 1 && ncos > NCOSL) { snprintf(out[n].label, 64, "  … et %d autres", ncos - i); snprintf(out[n].value, 40, "-"); n++; break; }

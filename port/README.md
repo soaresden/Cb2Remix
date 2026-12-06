@@ -509,6 +509,13 @@ lus et les erreurs vont dans `cb2native.log`) :
   copie de la carte du joueur que voit le jeu (`sio.c`) : c'est la planche « Original » (`BESCES-00992BOARD1`,
   `BASCUS-94358BOARD1` sur le disque américain). Les secteurs qui diffèrent de la carte du joueur ne sont jamais
   écrits dans son `.mcd`. Dans le jeu : OPTIONS > BOARD EDIT, puis l'outil Load de l'éditeur.
+  **Planche posée** : un PNG avec le tEXt `cb2slot` = place 0..20 (0-5 FREESTYLE 1-6, 6-11 ALL AROUND 1-6, 12-17
+  ALPINE 1-6, 18-20 SPECIAL de chaque style) remplace ce design du jeu, comme le site du Remix (`board.js`
+  `placeBoards` / `placeMenu`, branche `planches`) : `DATA/CHR/BOARD.DAT` (le design 8 bpp et, pour les designs 1-3,
+  sa paire de faces 4 bpp ; contour d'origine gardé, couleurs exactes si elles tiennent, sinon médiane + k-moyennes)
+  et `TITLE/MAIN_SEL.FBD` (image de la VRAM des menus) servis à la place du disque. Toutes les planches posées sont
+  actives (même place : la dernière dans l'ordre des fichiers). Vérifié : 6 planches (palette exacte et quantifiée,
+  faces, SPECIAL), 465 secteurs identiques à `board.js` (node), planche visible dans le hub et en course.
 
 Dossiers vides ou absents : même `--hash` qu'avant. En test (`--headless`), les dossiers ne sont lus qu'avec
 `--perso dossier/` ; `--perso-dump f` écrit les secteurs servis (`[u32 lba][2048 octets]`, triés) et la carte vue par
