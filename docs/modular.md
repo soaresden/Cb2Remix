@@ -1286,3 +1286,30 @@ maintenant deux étapes :
   annulation (rien changé), puis course Free Style lancée. Par écriture en RAM : planche perso (ligne ORIGINAL dans la
   seule colonne de son style), SPECIAL verrouillées (LOCKED), sans le mod max (pas de ligne MAX), Half-pipe (une
   colonne). Non vérifié : la texture d'une vraie planche perso (carte sans planche perso), le 2 joueurs.
+
+v106 : **Boost : gain selon la figure, moins pour une figure répétée, et un son au départ** (`radar` / `boost`, demandes
+du propriétaire : « placer un shuffle c'est plus compliqué, ça devrait donner plus. faut que ce soit comme tony hawks !
+et pas abuser de tjs la même figure » ; « un petit son de boost aussi quand on l'active »).
+- Le jeu note chaque saut à la réception dans une fiche du rider (+2132 en FREE et VS, +2140 en SBC2 ; 52 octets) :
+  +4 points de la figure (table TRICK_POINTS, 50 à 150 : L1 seul 50, deux touches 80-100, trois touches 125-150),
+  +5 la figure enchaînée (1,5 fois ses points), +10 / +12 points des rotations (avant / de côté), +28 le rang k de la
+  figure dans la table du rider (-1 : aucune). La fiche reste lisible après la réception (vérifié : 10 images plus
+  tard, au moment où `bmain` crédite la jauge).
+- Gain à la réception = images en l'air (+1 par image, comme avant ; les +2 « figure en cours » et +1 « touche
+  tenue » de la v43 sont retirés) + BONUS (25, saut de 15 images ou plus) + points des deux figures + un quart des
+  points de rotation. Rien de la fiche après une chute (+0x738 non nul).
+- Répétition : HISTW (0x801F3FF4, mot libre ; partagé entre les deux joueurs en VS) garde les 4 dernières figures
+  (k + 1, un octet chacune, la plus récente en bas) ; les points des figures sont divisés par deux pour chaque
+  présence de la même figure parmi les 4 dernières. Remis à 0 au départ d'une course (`breset`).
+- Son : quand R2 lance un boost qui ne tournait pas (BFR à 0 : aucun boost depuis TRAILF images), `bmain` appelle la
+  file des sons du jeu, cmdq_add(3, rider + 18719 / 18727 en SBC2) : le bruit de la planche au départ d'un saut.
+- Place : l'image commence maintenant à 0x801F30B0, juste après l'aide de `snowtod` (0x801F3000..0x801F30B0, vérifié
+  par une assertion) au lieu de 0x801F3100 (+20 mots) ; `fill_slots` remplit les créneaux de retard d'un `nop` avec
+  l'instruction d'avant quand c'est sans effet (pas de chargement, de saut, de mult / div ni d'accès HI / LO ; pas
+  d'étiquette entre les deux ; le saut ne lit pas ce qu'elle écrit, ni le chargement juste avant) : 16 mots de moins
+  en SBC2. La boucle d'effacement de l'installeur prend un mot de moins (les grottes de SBC1 manquaient d'un mot).
+  SBC2 : 927 mots sur 932 ; FREE 860, VS 863 (sur 884).
+- Vérifié dans le portage (Free Style) : saut sans figure +41, L1 +91, L1 déjà fait une fois +66, deux fois +53,
+  autres figures dans l'historique +91 ; le son du boost part au premier appui sur R2 (enregistrement avec et sans R2
+  comparés). Pas vérifié en Boarder Cross ni à deux joueurs (les offsets de SBC2 et VS ont été lus dans leur code :
+  `addiu x, sN, 2140` / `lbu x, 18727(sN)` en SBC2, 2132 / 18719 en VS comme FREE).
