@@ -1106,3 +1106,43 @@ propriétaire : « la musique saccade puis redémarre depuis le début » en pas
   X ensuite → WEAR. Portage (`natif/cb2native.exe`, même disque) : 9 x Droite sans aucune commande CD, Bas sur un
   alias : une lecture, coupure ~0,2 s, piste continue. JS = Python (paquet : ops `w` de crew, options et ridersel
   reprises du paquet reconstruit sous Windows, lettres de crew gardées ; VERSION inchangée).
+
+v98 : **Corrections de la recette du 6 décembre** (`recette/remix.md`, rapports des testeurs ; `remix/VERSION` non monté).
+- **Écran REMIX, avertissements** (`options`) : les notes d'UNLOCK EVERYTHING et de WIDESCREEN 16:9 s'écrivaient sans
+  fond à y 64..100, sur les trois dernières lignes de l'onglet GAME (11 lignes depuis TRICK NAMES). Elles sont
+  maintenant dans un panneau noir à bord doré (`dwn`, deux TILE ; `NOTE_BOX` = x -142, y 27, 284 x 56) posé sur les
+  lignes 6 à 9 de l'onglet, liées avant la liste dans la table d'ordre (donc dessinées par-dessus) : la ligne du curseur
+  reste visible (16:9 = ligne 5, UNLOCK = ligne 10). X encore sur UNLOCK débloque toujours (vérifié : 0x80057438 = 0x80040000).
+- **LIVE HALF PIPE MARKS** (`options`) : le « - » de la police du menu est dessiné en haut de la case ; la ligne s'écrit
+  sans tiret.
+- **SIGNATURE ON TITLE SCREEN** (`options`, `sgn`) : `sgn` testait un seul pixel (x 93 de la ligne 229), calculé avec la
+  police telle que rendue là où `options` était construit ; la signature du paquet (rendue ailleurs) commence en x 96 :
+  `sgn` voyait « pas de signature » et ne l'enlevait jamais. Maintenant il regarde une boîte (`SIGN_BOX` : x 64..255,
+  y 226..241 ; noire dans l'image du jeu) : signée = un pixel diffère du pixel à gauche de sa ligne ; coupée : la boîte
+  est sauvée (2 x 3 Ko à 0x801E4000) puis vidée ; rallumée : restaurée. `options.check_sign_box` vérifie à la
+  construction que les ops `sign` du paquet tombent dans la boîte et que la boîte d'origine est unie. Vérifié dans
+  Beetle PSX : OFF → titre sans signature (0 pixel clair), ON → signature revenue.
+- **skipq : START RANK** : l'écran « 2nd STAGE » lit `0x80057460` (place de la qualification, voir
+  `docs/competition.md`), que seule une qualification jouée écrit ; `skq` y met maintenant 3 : « START RANK 4th », comme
+  la place de départ (vérifié : 4TH au départ). Ops de `skq` régénérées par `skipq.skip_ops` (avant : celles du paquet v25).
+- **Télé de l'écran des modes** (ops de `hardmirror`, calculées par `touches.tv_hint_ops`) : « MIRRORR1+ » (l'image
+  du jeu n'a qu'un pixel entre MIRROR et R1) : « R1+ » et son bouton décalés de 3 pixels ; « H+M L1+R1+X » (v17 :
+  rectangles des bulles HARD / MIRROR copiés depuis u 0x50 + 2, 75 pixels de large, bord gauche caché par le coin
+  arrondi de la télé, le M avec le I de MIRROR, le R sans sa jambe gauche) refait lettre par lettre : l'encre de chaque
+  lettre (gris 0, 4..8 dans ses colonnes) et son contour, posées à un contour d'écart comme dans les mots du jeu, en
+  suivant la pente des bulles, depuis u 0x50 + 6 jusqu'à 0x50 + 75. Toujours des `px4` (rangées de pixels copiées de
+  l'image du joueur, aucune donnée du jeu), appliqués après `touches` (sa Croix bleue est recopiée). `remix.HM_LABEL`
+  (ancien générateur) n'est plus celui du paquet.
+- **Modèle de Jicchi / Nick / Kelly** (`crew`, `mstart`) : mesuré dans Beetle PSX (Bas sur Nick, images à 50 Hz) :
+  demande à l'image 5, fin de l'attente anti-traversée (WAIT = 6 pas, 10 images) à 15, lecture demandée à 22, premier
+  secteur à 45, 32 secteurs lus à 56, modèle visible à 60 ; musique coupée 1,27 s. Le délai vient surtout du CD de
+  l'émulateur : ~23 images entre la commande de lecture et le premier secteur (19 si le modèle était au bout de la
+  piste de données, près de la musique : le déplacer ne vaudrait pas le risque), puis 2x (3 secteurs par image).
+  Gagné : `mstart` met le mode données (CdlSetmode) **avant** la pause de la musique (avant : après, et l'acquittement
+  de Setmode attendait la fin de la pause, 5 images) : lecture demandée à 17, modèle visible à 56, musique coupée
+  1,19 s et reprise au même endroit (corrélation avec un enregistrement sans alias : la reprise correspond à 0,37 s, le
+  point de coupure). WAIT gardé à 6 : à 5, des appuis toutes les 10 images sur la rangée lanceraient des lectures.
+  Traversée (Bas puis 9 x Droite, 9 x Gauche, un appui toutes les 8 images) : aucune autre coupure.
+- Paquet : ops de `hardmirror`, `skipq`, `options` et les 2 mots changés de `crew` repris de la reconstruction sous
+  Windows (lettres de `crew`, `max`, `sign` gardées) ; `options` recalculé sur ce paquet. JS = Python vérifié.
+  Captures avant / après : `recette/remix/0N_*_v98.png`.

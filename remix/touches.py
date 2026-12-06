@@ -25,6 +25,7 @@
 #   EDIT/EDIT.FBD (board editor): Circle x 332, Cross x 336, y 160 (page 320,0, u 48 / 64, v 160); palettes 848 / 864,
 #     460.
 #   + the title screen's "Press X Button or Start Button" (v90): blue Cross button and START button, see title_ops.
+#   + v98: the TV's hint lines relaid letter by letter (tv_hint_ops: ops of the mod hardmirror, see below).
 #   + v91: every other "press a button" prompt of the game: the pink PRESS START sprite (Competition's stage screen and
 #     results) becomes a START button, and the demo's "Press X Button or Start Button" shows a Cross and a START button
 #     (see start_ops, demo_ops).
@@ -474,6 +475,91 @@ def demo_ops(disc):
         for k, ((x, y), _) in enumerate(F1_CROSS): out += cells_ops(f, F, x, y, g[:, 8 * k:8 * k + 8])
     for f in RACE_OVL: out += str_ops(f, disc.read_file(f), STR_OLD, DEMO_STR)
     return out
+
+
+
+# ---- v98: the TV's hint lines (ops of the mod `hardmirror`, built here; they replace its v17 'px4' label). Testers:
+# "MIRRORR1+" (the game's own image has one pixel between MIRROR and R1) and the 3rd line "H+M L1+R1+X" cut on the
+# left by the TV's rounded corner (v17: whole rectangles of the HARD / MIRROR hints copied from u 0x50 + 2, 75 pixels
+# wide, the M with the I of MIRROR, the R of R1 without its left leg). Now each letter is taken alone (its ink: grey
+# levels 0, 4..8 in its columns, plus the outline pixels around it), the letters are set one outline apart (as in the
+# game's words) following the hints' tilt, from u 0x50 + 6 like the other lines; MIRROR's "R1+" and button move 3
+# pixels right. Still only coordinates of the player's own image ('px4': rows of pixels copied); applied after
+# `touches` (its blue Cross is copied).
+HINT_U, HINT_V = 0x50, 0x60                    # the three hints: page 704,256, u 0x50.., v 0x60 / 0x78 / 0x90, 80 x 24
+HINT_PX0 = (704 - 512) * 4 + HINT_U            # their u 0x50 in MODE_SEL.FBD's 4-bit image (x from VRAM 512)
+HINT_INK = (0, 4, 5, 6, 7, 8)                  # the letters' light greys (1..3: outline, 12: transparent)
+# letters: (hint 0 HARD / 1 MIRROR, first and last column of the ink, extra space before)
+HM_LETTERS = [(0, 9, 15, 0), (0, 52, 58, 0), (1, 5, 11, 0),                       # H + M
+              (0, 40, 46, 3), (0, 47, 51, 0), (0, 52, 58, 0),                     # L 1 +
+              (1, 38, 45, 0), (1, 46, 50, 0), (0, 52, 58, 0)]                     # R 1 +
+HM_BUTTON = (59, 75)                           # the HARD hint's button (columns)
+HM_START = 6                                   # the label's first ink column
+MIRROR_R = 38                                  # first column of "R1+" in the MIRROR hint (MIRROR's outline ends at 37)
+MIRROR_SHIFT = 3
+
+
+def hint_image(d):
+    """the three hints of MODE_SEL.FBD: 72 x 80 array of 4-bit indices"""
+    F = Fbd(d)
+    def px(u, v): o = F.off(704 + u // 4, 256 + v); return (d[o + (u % 4) // 2] >> (4 * (u & 1))) & 15
+    return np.array([[px(u, v) for u in range(HINT_U, HINT_U + 80)] for v in range(HINT_V, HINT_V + 72)])
+
+
+def _letter(img, line, a, b):
+    """-> (ink, ink + outline) masks (24 x 80) of the letter whose ink is in columns a..b of a hint"""
+    blk = img[24 * line:24 * line + 24]; ink = np.isin(blk, HINT_INK); ink[:, :a] = False; ink[:, b + 1:] = False
+    near = ink.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            sh = np.zeros_like(ink); sh[max(0, dy):24 + min(0, dy), max(0, dx):80 + min(0, dx)] = ink[max(0, -dy):24 - max(0, dy), max(0, -dx):80 - max(0, dx)]
+            near |= sh
+    return ink, near & (blk != HINT_BG)
+
+
+def _row_blits(mask, sline, dline, dx, dy):
+    """px4 blits (one per run of a row) copying mask's pixels of hint sline to hint dline, moved by dx, dy"""
+    out = []
+    for y in range(24):
+        cs = np.where(mask[y])[0]; k = 0
+        while k < len(cs):
+            e = k
+            while e + 1 < len(cs) and cs[e + 1] == cs[e] + 1: e += 1
+            assert 0 <= y + dy < 24 and 0 <= cs[k] + dx and cs[e] + dx < 80, (sline, y, dx, dy)
+            out.append([HINT_PX0 + int(cs[k]), 256 + HINT_V + 24 * sline + y, int(cs[e] - cs[k] + 1), 1,
+                        HINT_PX0 + int(cs[k]) + dx, 256 + HINT_V + 24 * dline + y + dy])
+            k = e + 1
+    return out
+
+
+def tv_hint_ops(disc):
+    d = disc.read_file('/TITLE/MODE_SEL.FBD'); img = hint_image(d)
+    fit = []                                   # each hint's tilt: ink row = slope * column + offset
+    for line in (0, 1):
+        ys, xs = np.where(np.isin(img[24 * line:24 * line + 24], HINT_INK)); fit.append(np.polyfit(xs, ys, 1))
+    row = lambda line, c: fit[line][0] * c + fit[line][1]
+    blits = []; occ = set(); x = HM_START
+    bm = np.zeros((24, 80), bool); bm[:, HM_BUTTON[0]:HM_BUTTON[1] + 1] = img[:24, HM_BUTTON[0]:HM_BUTTON[1] + 1] != HINT_BG
+    for line, a, b, sp in HM_LETTERS + [(0, None, None, 0)]:
+        ink, near = (bm, bm) if a is None else _letter(img, line, a, b)
+        ys, xs = np.where(ink); c0 = int(xs.min())
+        dy = int(round(row(0, x) - row(line, c0)))         # onto the HARD hint's line, at the new place
+        pts = [(int(y) + dy, int(c)) for y, c in zip(ys, xs)]
+        if not occ: dx = x - c0
+        else:                                  # one outline column between the inks (8 neighbours), + the space
+            near_occ = {(y + i, c + j) for y, c in occ for i in (-1, 0, 1) for j in (-1, 0, 1)}
+            dx = x - c0 - 3
+            while any((y, c + dx) in near_occ for y, c in pts): dx += 1
+            dx += sp
+        occ |= {(y, c + dx) for y, c in pts}
+        blits += _row_blits(near, line, 2, dx, dy); x = max(c for _, c in occ) + 1
+    assert x <= 76, x                          # (the button's outline included)
+    label = ['px4', '/TITLE/MODE_SEL.FBD', 20, 512, [HINT_PX0, 256 + HINT_V + 48, 80, 24, HINT_BG], HINT_BG, blits]
+    rest = img[24:48, MIRROR_R:] != HINT_BG
+    assert not rest[:, 80 - MIRROR_R - MIRROR_SHIFT:].any()
+    mirror = ['px4', '/TITLE/MODE_SEL.FBD', 20, 512, [HINT_PX0 + MIRROR_R, 256 + HINT_V + 24, 80 - MIRROR_R, 24, HINT_BG], HINT_BG,
+              [[HINT_PX0 + MIRROR_R, 256 + HINT_V + 24, 80 - MIRROR_R - MIRROR_SHIFT, 24, HINT_PX0 + MIRROR_R + MIRROR_SHIFT, 256 + HINT_V + 24]]]
+    return [label, mirror]                     # in this order: the label copies R1 from its original place
 
 
 def preview(scale=8):
