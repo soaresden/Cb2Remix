@@ -467,7 +467,49 @@
       if (p.head) d.headMerge(chunk, p.img_off, p.clut_off, fbd2, p.head);
       if (p.recolor) for (let i = 0; i < 256; i++) cv.setUint16(p.clut2_off + 2 * i, d.recolor(cv.getUint16(p.clut_off + 2 * i, true), p.recolor), true);   // 2nd outfit (v78)
       cv.setUint32(p.magic_off, p.magic >>> 0, true);
-      return chunk;
+      return p.lz ? d.lzBlob(chunk, p.lz) : chunk;
+    };
+    // v100 (mod crew): LZSS of the menu models, decoded by crew's lzd (see modular.lzss: same bytes)
+    d.lzss = (dd, depth = 256) => {
+      const n = dd.length, out = [], head = new Map(), prev = new Int32Array(n).fill(-1);
+      let i = 0, fp = 0, bit = 8;
+      while (i < n) {
+        let best = 0, bo = 0;
+        if (i + 3 <= n) {
+          let j = head.has(dd[i] | dd[i + 1] << 8 | dd[i + 2] << 16) ? head.get(dd[i] | dd[i + 1] << 8 | dd[i + 2] << 16) : -1, c = 0;
+          while (j >= 0 && i - j <= 4096 && c < depth) {
+            let m = 0;
+            while (m < 18 && i + m < n && dd[j + m] === dd[i + m]) m++;
+            if (m > best) { best = m; bo = i - j; if (m === 18) break; }
+            j = prev[j]; c++;
+          }
+        }
+        if (bit === 8) { fp = out.length; out.push(0); bit = 0; }
+        let step;
+        if (best >= 3) { const v = (bo - 1) << 4 | (best - 3); out.push(v & 255, v >> 8); step = best; }
+        else { out[fp] |= 1 << bit; out.push(dd[i]); step = 1; }
+        bit++;
+        for (let q = i; q < Math.min(i + step, n - 2); q++) {
+          const k = dd[q] | dd[q + 1] << 8 | dd[q + 2] << 16; prev[q] = head.has(k) ? head.get(k) : -1; head.set(k, q);
+        }
+        i += step;
+      }
+      return Uint8Array.from(out);
+    };
+    // v100: LZSS, zeros, u32 z.magic at the end (z.size bytes); in-place decoding checked (see modular.lz_blob)
+    d.lzBlob = (chunk, z) => {
+      const c = d.lzss(chunk), n = chunk.length, size = z.size;
+      let i = 0, o = 0, need = 0;
+      while (o < n) {
+        let f = c[i] | 0x100; i++;
+        while (f >= 2 && o < n) {
+          if (f & 1) { i++; o++; } else { o += ((c[i] | c[i + 1] << 8) & 15) + 3; i += 2; }
+          f >>= 1; need = Math.max(need, o - i);
+        }
+      }
+      if (!(c.length + 4 <= size && size % 64 === 0 && need <= z.span - size)) throw new Error('lz ' + c.length + ' ' + size + ' ' + need);
+      const b = new Uint8Array(size); b.set(c); new DataView(b.buffer).setUint32(size - 4, z.magic >>> 0, true);
+      return b;
     };
     // v93 (Boss in black, mod crew): texels of the rects [u, v, w, h] from fbd2's 8-bit texture, merged into the palette (see modular.head_merge)
     d.headMerge = (chunk, io, co, fbd2, h) => {

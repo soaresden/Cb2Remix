@@ -697,7 +697,53 @@ def crew_menu_chunk(archive, fbd, p, fbd2=None):
             c = struct.unpack_from('<H', chunk, p['clut_off'] + 2 * i)[0]
             struct.pack_into('<H', chunk, p['clut2_off'] + 2 * i, recolor(c, p['recolor']))
     struct.pack_into('<I', chunk, p['magic_off'], p['magic'])
+    if 'lz' in p: return lz_blob(bytes(chunk), p['lz'])
     return bytes(chunk)
+
+
+def lzss(d, depth=256):
+    """v100 (mod crew): LZSS of the menu models, decoded by crew's lzd. Groups of 8 tokens after a flag byte (bit i,
+    from bit 0: 1 = literal byte, 0 = match: u16 (distance - 1) << 4 | (length - 3), distance 1..4096, length 3..18).
+    Greedy, the longest match from the nearest candidate (hash chains on 3 bytes, at most `depth` candidates):
+    disc.js does the same, byte for byte."""
+    n = len(d); out = bytearray(); head = {}; prev = [-1] * n; i = 0; fp = 0; bit = 8
+    while i < n:
+        best = 0; bo = 0
+        if i + 3 <= n:
+            j = head.get(d[i] | d[i + 1] << 8 | d[i + 2] << 16, -1); c = 0
+            while j >= 0 and i - j <= 4096 and c < depth:
+                m = 0
+                while m < 18 and i + m < n and d[j + m] == d[i + m]: m += 1
+                if m > best:
+                    best = m; bo = i - j
+                    if m == 18: break
+                j = prev[j]; c += 1
+        if bit == 8: fp = len(out); out.append(0); bit = 0
+        if best >= 3:
+            v = (bo - 1) << 4 | (best - 3); out += bytes((v & 255, v >> 8)); step = best
+        else:
+            out[fp] |= 1 << bit; out.append(d[i]); step = 1
+        bit += 1
+        for q in range(i, min(i + step, n - 2)):
+            k = d[q] | d[q + 1] << 8 | d[q + 2] << 16; prev[q] = head.get(k, -1); head[k] = q
+        i += step
+    return bytes(out)
+
+
+def lz_blob(chunk, z):
+    """v100: the model as crew reads it: LZSS, zeros, u32 z['magic'] at the end (z['size'] bytes, a multiple of 64). crew
+    decodes it in place: the blob ends at the end of a z['span']-byte buffer, the model is written from its start, so
+    no byte of the model may land on a byte of the blob not read yet (checked here)"""
+    c = lzss(chunk); n = len(chunk); size = z['size']
+    i = 0; o = 0; need = 0
+    while o < n:
+        f = c[i] | 0x100; i += 1
+        while f >= 2 and o < n:
+            if f & 1: i += 1; o += 1
+            else: o += ((c[i] | c[i + 1] << 8) & 15) + 3; i += 2
+            f >>= 1; need = max(need, o - i)
+    assert len(c) + 4 <= size and size % 64 == 0 and need <= z['span'] - size, ('lz', len(c), size, need)
+    return c + bytes(size - 4 - len(c)) + struct.pack('<I', z['magic'])
 
 
 def head_merge(chunk, io, co, fbd2, h):

@@ -85,22 +85,27 @@ import bossout
 EXE_BASE = 0x8000F800; OVL = 0x8005AEA8; G_FILES = 0x800583E8
 # dead functions of the exe (never called, no pointer to them anywhere); 0x8001E630..0x8001E7C4: mod news
 CAVES = [(0x80028D04, 0x80028D3C),          # (v68: 0x80013940..0x80013A34 given to skipq's text)
-          (0x8002A14C, 0x8002A184), (0x8002022C, 0x80020250), (0x800203BC, 0x800203E0),   # v58
-         (0x80028F6C, 0x80029014), (0x80028F1C, 0x80028F58), (0x80044AC4, 0x80044AE8), (0x80040F88, 0x80040FA8), (0x8002F5E0, 0x8002F644),   # v57: unused PsyQ functions
+          (0x8002A14C, 0x8002A184), (0x8002022C, 0x8002026C), (0x800203BC, 0x80020400),   # v58
+         (0x80028F6C, 0x80029014), (0x80028F1C, 0x80028F58), (0x80044AC4, 0x80044AE8), (0x80040F88, 0x80040FA8), (0x8002F5E0, 0x8002F6D8),   # v57: unused PsyQ functions
          (0x800169B4, 0x80016AB0), (0x800238E0, 0x80023998),
          (0x80029AE0, 0x80029B7C), (0x80021DA0, 0x80021E38), (0x80022B70, 0x80022C08), (0x80021BB0, 0x80021C38),
          (0x8001FA0C, 0x8001FA98),   # (0x800280B8, 0x8002E7D0: mod rear)
          (0x800404E4, 0x80040640), (0x8001B680, 0x8001B718),
-         (0x8002DE10, 0x8002DE88), (0x8002E96C, 0x8002EA10), (0x80027E9C, 0x80027F04), (0x8002C49C, 0x8002C504),
+         (0x8002DE10, 0x8002DE88), (0x8002E96C, 0x8002EA10), (0x80027E9C, 0x80027F04), (0x8002C48C, 0x8002C504),
          (0x800290C8, 0x80029128), (0x8003F028, 0x8003F088), (0x800439C4, 0x80043A24),
-         (0x80017BF8, 0x80017C9C), (0x8002043C, 0x8002050C), (0x80021A88, 0x80021B28), (0x800312C4, 0x80031374), (0x80028078, 0x800280B8),
-         (0x8001829C, 0x80018320), (0x80031180, 0x8003120C),   # v54: given by remix/options.py (unused there)
+         (0x80017BF8, 0x80017C9C), (0x8002043C, 0x8002050C), (0x80021A88, 0x80021B28), (0x80028078, 0x800280B8),
+         (0x8001829C, 0x80018320), (0x80031180, 0x80031374),   # v54: given by remix/options.py (unused there)
          # v26 (2 players): small unreferenced functions, checked against every jump, branch and pointer of every file
          # (0x80031180, 0x8003BD98, 0x80040AA4, 0x8001829C, 0x8003EAC4, 0x800123C8: mod options)
          (0x80013BA0, 0x80013BD0), (0x80020288, 0x800202C4), (0x80020394, 0x800203BC), (0x80028D78, 0x80028DD8), (0x80028E18, 0x80028E40),
          (0x80029194, 0x800291CC), (0x8002A62C, 0x8002A694), (0x8002A798, 0x8002A7C4), (0x8002E6A4, 0x8002E6D0), (0x8002E79C, 0x8002E7D0),
-         (0x80031230, 0x80031280), (0x8003C0A4, 0x8003C108), (0x8003C138, 0x8003C168),
-         (0x8003EFEC, 0x8003F028), (0x800435B4, 0x80043604)]
+         (0x8003C0A4, 0x8003C108), (0x8003C138, 0x8003C168),
+         (0x8003EFEC, 0x8003F028), (0x800435B4, 0x80043604),
+         # v100: small unreferenced functions (same check)
+         (0x8001ED20, 0x8001ED38), (0x8003C178, 0x8003C190), (0x80028E90, 0x80028EA4), (0x80028EB8, 0x80028ECC), (0x80028EF4, 0x80028F08),
+         (0x80042720, 0x80042730), (0x800409E0, 0x800409F0), (0x8003CCCC, 0x8003CCDC), (0x8002ED70, 0x8002ED80)]
+# v100: grown with their unreferenced neighbours (small libgte / libgs functions, same check): 0x8002024C..0x8002026C,
+# 0x800203E0..0x80020400, 0x8002F644..0x8002F6D8, 0x8002C48C..0x8002C49C, 0x8003120C..0x80031230, 0x80031280..0x800312C4
 DATA2 = 0x8003EE98; DATA2_END = 0x8003EF00             # menu models: file entries, rectangles, state
 # 5 menu models: Jicchi, Nick, Kelly, Boss in black (v57), Cindy's unused ending outfit (ED_CHRCG, v58). Rectangles
 # kept short (texture column x, y; palette row y, height), RECT built from them for LoadImage / StoreImage
@@ -291,21 +296,73 @@ def routines(race_regs):
     # stayed WAIT frames on the alias: passing over Jicchi / Nick / Kelly no longer cuts the music), unless already asked;
     # while another model is being read (PENDING = 1..0xFF, music already paused) the read is asked at once, as before
     S += ['mreq:', f'lui at, {H(PENDING)}', f'lw t0, {L(PENDING)}(at)', 'nop', 'andi t1, t0, 0xff', 'beq t1, a0, mr9',
-          'sltiu t1, t0, 0x100', 'beqz t1, mrw', 'nop', 'beqz t0, mrw', 'nop', f'sw a0, {L(PENDING)}(at)', 'j mstart', 'nop',
+          'sltiu t1, t0, 0x100', 'beqz t1, mrw', 'nop', 'beqz t0, mrw', 'nop', f'sw a0, {L(PENDING)}(at)', 'j mstart', 'addiu a1, zero, 1',
           'mrw:', f'ori t1, a0, {WAIT << 8:#x}', f'sw t1, {L(PENDING)}(at)', 'mr9:', 'jr ra', 'nop']
     # mstart(a0 = k): read the model of alias k into MENU_BUF (CD queue), the music paused at its place (v72: the
     # game's pause of the races, func_800173F0, keeps the position). v97: the music's CD callback (CB_MUSIC: end-of-track
     # loop, and its own pause code, which falls back on the track's start when CdlGetlocP fails) is taken off first: it
     # no longer runs during the pause and the read; mpoll puts it back with the music
-    S += ['mstart:', 'addiu sp, sp, -0x20', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'move s0, a0',
+    # v100: a1 = 1: from the CD in any case (another read runs). The model's blob goes to the end of the buffer
+    # (s1 = MENU_BUF + LZ_SPAN - its size s2, the size of its file entry). Models 1..3 kept in SPU RAM by mpre (mspu):
+    # a DMA (_spu_t: address, direction SPU -> RAM, start; SpuIsTransferCompleted waits for its event), the blob's last
+    # word checked, decoded at once (mdec): nothing pending, the music goes on. Else (Boss in black, Cindy's 2nd, or
+    # not in SPU RAM) the CD read as before, decoded by mpq once the blob's last word has arrived.
+    S += ['mstart:', 'addiu sp, sp, -0x28', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'sw s1, 0x18(sp)', 'sw s2, 0x1c(sp)', 'move s0, a0',
+          f'lui at, {H(MM)}', f'sw zero, {L(MM)}(at)', f'lui at, {H(BLOB_END)}', f'sw zero, {L(BLOB_END)}(at)',
+          'sll t0, s0, 3', f'lui at, {H(ENT2 - 4)}', 'addu at, at, t0', f'lw s2, {L(ENT2 - 4)}(at)',
+          f'lui s1, {H(MENU_BUF + LZ_SPAN)}', f'addiu s1, s1, {L(MENU_BUF + LZ_SPAN)}', 'subu s1, s1, s2',
+          'bnez a1, mscd', f'sltiu t0, s0, {NSPU + 1}', 'beqz t0, mscd', 'nop',
+          'jal mspu', 'nop', 'beqz v0, mst9', 'nop',
           # v98: the data mode first, then the pause (v97: pause, then CdlSetmode, whose acknowledge waited for the end
           # of the pause: the read was asked 5 VBlanks later; Beetle PSX: model shown 3 VBlanks sooner, music back sooner)
-          f'lui at, {H(MM)}', f'sw zero, {L(MM)}(at)', f'jal {CDREADY:#x}', 'move a0, zero', f'jal {CDMODE}', 'nop',
+          'mscd:', f'jal {CDREADY:#x}', 'move a0, zero', f'jal {CDMODE}', 'nop',
           f'jal {MUS_PAUSE:#x}', 'nop',
-          'sll t0, s0, 1', f'lui at, {H(IDX2 - 2)}', 'addu at, at, t0', f'lh a0, {L(IDX2 - 2)}(at)',
-          f'lui a1, {H(MENU_BUF)}', f'addiu a1, a1, {L(MENU_BUF)}', f'lui a2, {H(DUMMY)}', f'addiu a2, a2, {L(DUMMY)}',
-          f'jal {ENQ}', 'addiu a3, zero, 1',
-          'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'jr ra', 'addiu sp, sp, 0x20']
+          'move a1, s1', 'jal mrd', 'move a0, s0',
+          'mst9:', 'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'lw s1, 0x18(sp)', 'lw s2, 0x1c(sp)', 'jr ra', 'addiu sp, sp, 0x28']
+    # mspu (from mstart: s0 = k, s1 = blob, s2 = its size) -> v0 = 0: read from SPU RAM and decoded, 1: not there
+    # (mstart returns it; its CD path returns ENQ's v0, the file's size or -1, never 0: mpoll shows the model at once)
+    S += ['mspu:', 'addiu sp, sp, -0x18', 'sw ra, 0x10(sp)',
+          f'sll a1, s0, 15', f'lui t0, {(SPU_BASE - SPU_SLOT) >> 16}', 'addu a1, a1, t0', f'jal {SPU_T:#x}', 'addiu a0, zero, 2', f'jal {SPU_T:#x}', 'move a0, zero',
+          f'lui at, {H(SPU_XDONE)}', f'sw zero, {L(SPU_XDONE)}(at)', f'jal {SPU_DONE:#x}', 'move a0, zero',
+          f'lui at, {H(SPU_XDONE)}', f'sw zero, {L(SPU_XDONE)}(at)', 'move a1, s1', 'move a2, s2', f'jal {SPU_T:#x}', 'addiu a0, zero, 3',
+          f'jal {SPU_DONE:#x}', 'addiu a0, zero, 1',
+          f'lui at, {H(BLOB_END)}', f'lw t0, {L(BLOB_END)}(at)', f'lui t1, {H(BLOB_MAGIC)}', f'addiu t1, t1, {L(BLOB_MAGIC)}', 'addu t1, t1, s0', 'bne t0, t1, msu9', 'addiu v0, zero, 1',
+          'jal mdec', 'move a0, s0', f'lui at, {H(PENDING)}', f'sw zero, {L(PENDING)}(at)', 'move v0, zero',
+          'msu9:', 'lw ra, 0x10(sp)', 'nop', 'jr ra', 'addiu sp, sp, 0x18']   # nop: load delay (jr would use the old ra)
+    # mdec(a0 = k): its blob (at the end of the buffer) decoded into MENU_BUF
+    S += ['mdec:', 'sll t0, a0, 3', f'lui at, {H(ENT2 - 4)}', 'addu at, at, t0', f'lw t1, {L(ENT2 - 4)}(at)',
+          f'lui a0, {H(MENU_BUF + LZ_SPAN)}', f'addiu a0, a0, {L(MENU_BUF + LZ_SPAN)}', 'subu a0, a0, t1',
+          f'lui a1, {H(MENU_BUF)}', f'addiu a1, a1, {L(MENU_BUF)}', f'lui a2, {H(MENU_BUF + M_SIZE)}', 'j lzd', f'addiu a2, a2, {L(MENU_BUF + M_SIZE)}']
+    # lzd(a0 = LZSS data, a1 = output, a2 = its end): modular.lzss's format; in place (the data ends after the output,
+    # modular.lz_blob checks that the output never reaches data not read yet). Uses t0..t4.
+    S += ['lzd:', 'lbu t0, 0(a0)', 'addiu a0, a0, 1', 'ori t0, t0, 0x100',
+          'lz2:', 'sltu t3, a1, a2', 'beqz t3, lz9', 'sltiu t3, t0, 2', 'bnez t3, lzd', 'andi t1, t0, 1', 'srl t0, t0, 1', 'beqz t1, lzm', 'nop',
+          'lbu t2, 0(a0)', 'addiu a0, a0, 1', 'sb t2, 0(a1)', 'j lz2', 'addiu a1, a1, 1',
+          'lzm:', 'lbu t2, 0(a0)', 'lbu t3, 1(a0)', 'addiu a0, a0, 2', 'sll t3, t3, 8', 'or t2, t2, t3', 'andi t3, t2, 15', 'addiu t3, t3, 3',
+          'srl t2, t2, 4', 'addiu t2, t2, 1', 'subu t2, a1, t2',
+          'lzc:', 'lbu t4, 0(t2)', 'addiu t2, t2, 1', 'sb t4, 0(a1)', 'addiu t3, t3, -1', 'bnez t3, lzc', 'addiu a1, a1, 1', 'j lz2', 'nop',
+          'lz9:', 'jr ra', 'nop']
+    # mpre: MAIN_SEL's start (PRE_SITE, instead of its jal MUSIC; a0 = 3, a1 = 2 kept for it): the blobs of models 1..3
+    # read one after the other from the CD (queue, QPOLL until the blob's last word is there) into a block of the heap
+    # (malloc, given back at once: the heap is as before), each one sent to SPU RAM (SpuWritePartly, waited for). No
+    # block (never seen): nothing kept, mspu finds no blob there and mstart reads it from the CD as before v100.
+    # SpuIsTransferCompleted(1) returns at the first 'DMA done' event: the game leaves one pending (seen in Beetle
+    # PSX: each wait then ended one transfer early and the next blob's end word was cleared in the previous one's
+    # data), so mpre and mspu first take it with SpuIsTransferCompleted(0), the 'done' flag cleared.
+    MAXS = max(LZ_SIZES[:NSPU])
+    S += ['mpre:', 'addiu sp, sp, -0x20', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'sw s1, 0x18(sp)', 'sw s2, 0x1c(sp)',
+          f'jal {MALLOC:#x}', f'addiu a0, zero, {MAXS}', 'beqz v0, pr9', 'move s1, v0', f'lui at, {H(SPU_XDONE)}', f'sw zero, {L(SPU_XDONE)}(at)', f'jal {SPU_DONE:#x}', 'move a0, zero',
+          f'jal {CDMODE:#x}', 'addiu s0, zero, 1',
+          'pr1:', 'sll t0, s0, 3', f'lui at, {H(ENT2 - 4)}', 'addu at, at, t0', f'lw s2, {L(ENT2 - 4)}(at)', 'move a1, s1', 'addu t1, s1, s2', 'sw zero, -4(t1)',
+          'jal mrd', 'move a0, s0',
+          'pr2:', f'jal {QPOLL:#x}', 'nop', 'addu t1, s1, s2', 'lw t0, -4(t1)', f'lui t2, {H(BLOB_MAGIC)}', f'addiu t2, t2, {L(BLOB_MAGIC)}', 'addu t2, t2, s0', 'bne t0, t2, pr2', 'nop',
+          f'sll a1, s0, 15', f'lui t0, {(SPU_BASE - SPU_SLOT) >> 16}', 'addu a1, a1, t0', f'jal {SPU_TADDR:#x}', 'move a0, a1', 'move a0, s1', f'jal {SPU_WRP:#x}', 'move a1, s2',
+          f'jal {SPU_DONE:#x}', 'addiu a0, zero, 1', 'addiu s0, s0, 1', f'sltiu t0, s0, {NSPU + 1}', 'bnez t0, pr1', 'nop',
+          f'jal {FREE:#x}', 'move a0, s1',
+          'pr9:', 'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'lw s1, 0x18(sp)', 'lw s2, 0x1c(sp)', 'addiu a0, zero, 3', 'addiu a1, zero, 2', f'j {MUSIC:#x}', 'addiu sp, sp, 0x20']
+    # mrd(a0 = k, a1 = where): the CD queue reads model k's blob
+    S += ['mrd:', 'sll t0, a0, 1', f'lui at, {H(IDX2 - 2)}', 'addu at, at, t0', f'lh a0, {L(IDX2 - 2)}(at)', f'lui a2, {H(DUMMY)}', f'addiu a2, a2, {L(DUMMY)}',
+          f'j {ENQ:#x}', 'addiu a3, zero, 1']
     # mcan(): a model asked but not read yet (PENDING >= 0x100) is forgotten (the cursor left the alias)
     S += ['mcan:', f'lui at, {H(PENDING)}', f'lw t0, {L(PENDING)}(at)', 'nop', 'sltiu t0, t0, 0x100', 'bnez t0, mc9', 'nop',
           f'sw zero, {L(PENDING)}(at)', 'mc9:', 'jr ra', 'nop']
@@ -346,18 +403,22 @@ def routines(race_regs):
           'md9:', 'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'lw s1, 0x18(sp)', 'lw s2, 0x1c(sp)', 'jr ra', 'addiu sp, sp, 0x28']
     # mpoll(): every frame of the BOARDER screen while a model is asked or being loaded (keeps a0-a3); v97: first the
     # countdown of an asked model (PENDING >= 0x100), the read started when it ends
-    S += ['mpoll:', f'lui at, {H(PENDING)}', f'lw t0, {L(PENDING)}(at)', 'nop', 'bnez t0, mp1', 'nop', 'jr ra', 'nop',
+    S += ['mpoll:', f'lui at, {H(PENDING)}', f'lw t0, {L(PENDING)}(at)', 'nop', 'beqz t0, mpr', 'nop', 'j mp1', 'nop', 'mpr:', 'jr ra', 'nop',
           'mp1:', 'addiu sp, sp, -0x30', 'sw ra, 0x10(sp)', 'sw s0, 0x14(sp)', 'sw a0, 0x18(sp)', 'sw a1, 0x1c(sp)', 'sw a2, 0x20(sp)', 'sw a3, 0x24(sp)', 'move s0, t0',
           'sltiu t1, s0, 0x100', 'beqz t1, mpw', 'nop', 'j mpq', 'nop',
           'mpw:', 'addiu s0, s0, -0x100', f'sw s0, {L(PENDING)}(at)', 'sltiu t1, s0, 0x100', 'beqz t1, mpx', 'nop',
-          'jal mstart', 'move a0, s0', 'mpx:', 'j mp9', 'nop']
-    S += ['mpq:', f'jal {QPOLL}', 'nop', f'lui at, {H(MM)}', f'lw t0, {L(MM)}(at)', f'lui t1, {H(MENU_MAGIC)}', f'addiu t1, t1, {L(MENU_MAGIC)}', 'addu t1, t1, s0', 'bne t0, t1, mp9',
+          'move a1, zero', 'jal mstart', 'move a0, s0',
+          # v100: v0 = 0: read from SPU RAM at once (nothing pending): the model shown now, as mpq does after a CD read
+          'bnez v0, mpx', 'nop', 'j mpsh', 'nop', 'mpx:', 'j mp9', 'nop']
+    # v100: read once the blob's last word is there, then decoded
+    S += ['mpq:', f'jal {QPOLL}', 'nop', f'lui at, {H(BLOB_END)}', f'lw t0, {L(BLOB_END)}(at)', f'lui t1, {H(BLOB_MAGIC)}', f'addiu t1, t1, {L(BLOB_MAGIC)}', 'addu t1, t1, s0', 'bne t0, t1, mp9', 'nop',
+          'jal mdec', 'move a0, s0',
           f'lui at, {H(PENDING)}', f'sw zero, {L(PENDING)}(at)',
           # the read stopped the menu's CD music (data mode): v72 it goes on where it was (the game's own pause / resume
           # of the races: func_800173F0 keeps the position, func_800174F8 plays from it), after the report mode again
           'addiu t0, zero, 4', 'sb t0, 0x28(sp)', 'addiu a0, zero, 0xe', 'addiu a1, sp, 0x28', f'jal {CDCTL:#x}', 'move a2, zero',
           f'jal {MUS_RESUME:#x}', 'nop', f'lui a0, {H(CB_MUSIC)}', f'jal {CDREADY:#x}', f'addiu a0, a0, {L(CB_MUSIC)}',   # v97: callback back
-          f'lui at, {H(ACUR)}', f'lw t0, {L(ACUR)}(at)', 'nop', 'bne t0, s0, mp9', f'lui at, {H(BASEV)}',
+          'mpsh:', f'lui at, {H(ACUR)}', f'lw t0, {L(ACUR)}(at)', 'nop', 'bne t0, s0, mp9', f'lui at, {H(BASEV)}',
           'addu at, at, s0', 'jal mdl', f'lbu a0, {L(BASEV)}(at)',
           'mp9:', 'lw ra, 0x10(sp)', 'lw s0, 0x14(sp)', 'lw a0, 0x18(sp)', 'lw a1, 0x1c(sp)', 'lw a2, 0x20(sp)', 'lw a3, 0x24(sp)', 'jr ra', 'addiu sp, sp, 0x30']
     # strip(a0 = primitive buffer, a1 = rider under the cursor, a2 = the name tag's primitive) -> v0 = buffer after the
@@ -411,8 +472,11 @@ def place(S):
     def size(b): return 4 * sum(1 for l in b if not l.endswith(':'))
     caves = [[lo, lo, hi, []] for lo, hi in CAVES]
     order = sorted(blocks, key=lambda b: -size(b))            # best fit, largest first; backtracking when stuck (v54)
+    failed = set()     # v100: states (block, rooms left) already known to fail: same search, same result, much faster
     def fit_all(i):
         if i == len(order): return True
+        key = (i, tuple(sorted(c[2] - c[1] for c in caves)))
+        if key in failed: return False
         b = order[i]; tried = set()
         for c in sorted((c for c in caves if c[1] + size(b) <= c[2]), key=lambda c: c[2] - c[1]):
             room = c[2] - c[1]
@@ -420,6 +484,7 @@ def place(S):
             tried.add(room); c[3].append(b); c[1] += size(b)
             if fit_all(i + 1): return True
             c[3].pop(); c[1] -= size(b)
+        failed.add(key)
         return False
     import sys; sys.setrecursionlimit(10000)
     if not fit_all(0): raise ValueError('plus de place pour les routines de crew')
@@ -447,7 +512,7 @@ def place(S):
 
 
 # block starts for place(); nx and mdq are not fallen into (an unconditional jump comes before them)
-TOP = bossout.TOP | {'ldg', 'ldq', 'rcol', 'rclut', 'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'mstart', 'mcan', 'mpq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'vp16', 'vpm', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
+TOP = bossout.TOP | {'ldg', 'ldq', 'rcol', 'rclut', 'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'mstart', 'mspu', 'mdec', 'lzd', 'mpre', 'mrd', 'mcan', 'mpq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'mp1', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'vp16', 'vpm', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
 
 
 # ---------------------------------------------------------------------------------------------------- disc layout
@@ -485,6 +550,7 @@ def patches(fs_read, placed):
         d = fs_read(f); sll = struct.unpack_from('<I', d, a - 12 - OVL)[0]
         assert sll & 0xffe0ffff == 0x00001100 and struct.unpack_from('<I', d, a - OVL)[0] == 0x00431021, f
         race_regs[f] = 'zero at v0 v1 a0 a1 a2 a3 t0 t1 t2 t3 t4 t5 t6 t7 s0 s1 s2 s3 s4 s5 s6 s7'.split()[(sll >> 16) & 31]
+    lz_sizes(fs_read)
     words, lb = place(routines(race_regs.values()) + bossout.routines(MENU_BUF + M_MAGIC, MENU_MAGIC, MENU_SAVE, MENU_SHOWN, ACUR))
     global LABELS; LABELS = lb
     P = [('/SCES_009.92', a, w) for a, w in words]
@@ -508,7 +574,7 @@ def patches(fs_read, placed):
     data += bytes((-len(data)) % 4)
     P += [('/SCES_009.92', DATA + i, struct.unpack_from('<I', data, i)[0]) for i in range(0, len(data), 4)]
     # menu models: their files, VRAM rectangles of the base riders (texture column, palette row), state
-    d2 = b''.join(msf_bcd(l) + struct.pack('<I', len(b)) for l, b in placed[6:9] + placed[12:14])
+    d2 = b''.join(msf_bcd(l) + struct.pack('<I', lz_sizes(fs_read)[k]) for k, (l, b) in enumerate(placed[6:9] + placed[12:14]))   # v100: blob sizes
     d2 += struct.pack('<5h', *[(ENT2 + 8 * k - G_FILES) // 8 for k in range(NMENU)]) + bytes(2)
     d2 += b''.join(struct.pack('<2h', *MENU_RECT[k]) for k in range(NMENU))
     d2 += b''.join(struct.pack('<2h', MENU_CLUT_Y[k], MENU_CLUT_H[k]) for k in range(NMENU)) + bytes(8)
@@ -532,6 +598,8 @@ def patches(fs_read, placed):
           ('/MAIN_SEL.BIN', CCOM, J(2, lb['ccom'])), ('/MAIN_SEL.BIN', CCOM + 4, 0x3c018005)]
     for f, a in RACE.items(): P.append((f, a - 12, J(3, lb['rpv' if f == '/VS.BIN' else 'rp_' + race_regs[f]])))
     for a in MDL_SITES: assert w_ms(a) == J(3, FN_MDL), hex(a); P.append(('/MAIN_SEL.BIN', a, J(3, lb['mdl'])))
+    assert w_ms(PRE_SITE) == J(3, MUSIC) and w_ms(PRE_SITE - 4) == 0x24040003 and w_ms(PRE_SITE + 4) == 0x24050002   # a0 = 3, a1 = 2
+    P.append(('/MAIN_SEL.BIN', PRE_SITE, J(3, lb['mpre'])))   # v100: models kept in SPU RAM
     for a in WEAR_UPLOADS: assert w_ms(a) == J(3, UPLOAD), hex(a); P.append(('/MAIN_SEL.BIN', a, J(3, lb['wup'])))
     # cmdq_process: lui v1, 0x8006 / lhu v1, SFX_PITCH (k in v1, already at 0x10(sp)) -> jal vp16 / nop
     assert w_ex(VOICE_AT) == 0x3C038006 and w_ex(VOICE_AT + 4) == 0x94638300 and w_ex(VOICE_AT - 4) == 0xAFA30010
@@ -604,7 +672,7 @@ def ops(disc):
         if j == 15: out.append(['cgfbd', lba, cgrider.FS_CG, cgrider.FS_FBD, CG_HEADER, cg_params(rd)]); continue   # and texture
         if 6 <= j < 9 or 12 <= j < 14:     # menu model: built by the patcher from the ending model and ENDING.FBD (12: Boss in black, 13: Cindy's)
             k = j - 9 if j >= 12 else j - 6
-            out.append(['crewmenu', lba, ENDING_MODELS[k], ENDING_FBD, menu_params(k)]); continue
+            out.append(['crewmenu', lba, ENDING_MODELS[k], ENDING_FBD, {**menu_params(k), 'lz': {'size': lz_sizes(rd)[k], 'span': LZ_SPAN, 'magic': BLOB_MAGIC + k + 1}}]); continue
         if j % 2 == 0 or 9 <= j < 12:     # model (player 1, or player 2's copy): from the CPU model in PLAYER0.DAT, recomputed bytes only
             src = bundle.parse(p0)[cpurider.CPU[NAMES[j // 2 if j < 9 else j - 9]][0]]; o = p0.find(src); assert o >= 0 and len(src) == len(b)
             segs = []; i = 0
@@ -674,6 +742,36 @@ def cg_files(rd):
     if not bossout.CG_ON: return []
     p = cg_params(rd)
     return [bytes(len(modular.cg_pmd(rd(cgrider.FS_CG), rd(cgrider.FS_CINDY_RACE), p))), bytes(17428)]
+
+
+# v100: the menu models are LZSS blobs on the disc (modular.lzss / lz_blob: 30..33 KB instead of 63 KB). Jicchi's, Nick's
+# and Kelly's are read once when MAIN_SEL starts (mpre: before its music, the menu's sound banks just loaded) and kept
+# in SPU RAM above those banks (sets 2 or 4, and 3: 0x1010..0x624A0 at most; reverb off, its area 0x7FFF0..): picking
+# them is a DMA from SPU RAM and a decoding (lzd), the CD-DA music goes on. Boss in black and Cindy's outfit (and
+# the three if mpre could not keep them) are still read from the CD, music paused, then decoded.
+LZ_SPAN = 0x10000                       # a blob ends at MENU_BUF + LZ_SPAN (= MENU_SAVE), the model decoded from MENU_BUF
+BLOB_END = MENU_BUF + LZ_SPAN - 4; BLOB_MAGIC = 0x5A575243   # 'CRWZ' (+ 1..5): the blob's last word
+SPU_BASE, SPU_SLOT, SPU_TOP, NSPU = 0x68000, 0x8000, 0x7FFF0, 3   # model k at SPU_BASE + (k - 1) * SPU_SLOT (free from 0x62800;
+assert (SPU_BASE - SPU_SLOT) & 0xFFFF == 0                         # SPU_BASE - SPU_SLOT: one lui in mspu / mpre)
+SPU_T, SPU_TADDR, SPU_WRP, SPU_DONE, SPU_XDONE = 0x8003EB80, 0x8003F808, 0x8003F894, 0x8003F920, 0x8004FC3C   # libspu: _spu_t, SpuSetTransferStartAddr, SpuWritePartly, SpuIsTransferCompleted, its 'done' flag
+MALLOC, FREE, VSYNC = 0x8001F270, 0x8001F448, 0x8003BE30
+PRE_SITE = 0x8005AF5C                   # MAIN_SEL's start: jal MUSIC (a0 = 3, a1 = 2), once its sound banks are in SPU RAM
+LZ_SIZES = None                         # blob sizes of the 5 models (lz_sizes)
+
+
+def lz_sizes(rd):
+    """blob size of each menu model: its LZSS + the magic, rounded up to 64 bytes, + 128 bytes of margin"""
+    global LZ_SIZES
+    if LZ_SIZES is None:
+        import modular
+        out = []
+        for k in range(NMENU):
+            p = menu_params(k)
+            ch = modular.crew_menu_chunk(rd(ENDING_MODELS[k]), rd(ENDING_FBD), p, rd(p['head'][0]) if 'head' in p else None)
+            out.append(-(-(len(modular.lzss(ch)) + 4) // 64) * 64 + 128)
+        assert max(out[:NSPU]) <= SPU_SLOT and SPU_BASE + (NSPU - 1) * SPU_SLOT + out[NSPU - 1] <= SPU_TOP
+        LZ_SIZES = out
+    return LZ_SIZES
 
 
 def menu_params(k, dest=MENU_BUF):
