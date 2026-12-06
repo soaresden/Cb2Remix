@@ -299,7 +299,9 @@ void game_cover_save(const char *path) {
 
 /* au début d'un bloc (recomp.c) : 1 si une fonction lisible a pris l'appel */
 static u8 gbits[8192];                       /* filtre rapide : adresses qui ont peut-être une fonction lisible */
+extern int regions_us_watch; void regions_us_call(u32 pc);   /* musique pendant les chargements, disque US (regions.c) */
 int game_try(u32 pc) {
+    if (regions_us_watch && (pc >> 12) == 0x8001C) regions_us_call(pc);
     if (cov_g) cov_mark(pc);
     if (game_covering && !rc_no_override) cover(pc);
     if (!game_on || rc_no_override) return 0;
