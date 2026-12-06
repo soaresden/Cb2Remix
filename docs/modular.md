@@ -1193,3 +1193,11 @@ image.
   garde l'overlay du menu (0x8006B2D0) déjà chargé : refaire l'état après chaque changement du code.
 - Vérifié dans le portage : Free Style (déplacements dans les 4 sens, MAX, SPECIAL, X valide : le hub montre ALL / SP),
   Half-pipe (une colonne). Non vérifié : la case de la planche perso (carte sans planche perso).
+
+v101 : **Numéro de version sur l'écran titre** (demandé par le propriétaire, pour savoir quel Remix tourne). « v101 »
+en petit (Liberation Sans 8, gris 130), aligné à droite à x 312, y 242 de l'image du titre (CB2T1E/CB2T2E.FBD), dessiné
+avec la signature (`title.sign`, ops `sign` / `sign_r`, appliqués avec n'importe quel mod) depuis `remix/VERSION` au
+moment du paquet. Hors de `options.SIGN_BOX` : il reste quand l'interrupteur SIGNATURE ON TITLE SCREEN est coupé.
+- **À chaque nouvelle version : refaire les ops `sign` et `sign_r`** après avoir monté `remix/VERSION`
+  (`titlesign.ops(disc, pkg)` ; `build_package.py` le fait, et sous Windows ne reprendre que ces deux-là en plus des
+  mods modifiés). Le champ `version` du paquet reste 26.

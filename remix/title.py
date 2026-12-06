@@ -55,10 +55,20 @@ SIGN_FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts', 'L
 SIGN_TEXT, SIGN_SIZE, SIGN_Y, SIGN_RGB = 'Mod by soaresden - 11-2026', 10, 229, (200, 200, 200)
 
 
-def sign_mask():
-    f = ImageFont.truetype(SIGN_FONT, SIGN_SIZE)
-    m = Image.new('L', (W, 24), 0); ImageDraw.Draw(m).text((0, 0), SIGN_TEXT, font=f, fill=255)
+# v101: the Remix's version ("v101", remix/VERSION when the package is built) in small, bottom right, darker grey; out
+# of options.SIGN_BOX, so it stays when the in-game switch takes the signature out. Rebuild the sign ops at each version.
+VER_SIZE, VER_RIGHT, VER_Y, VER_RGB = 8, 312, 242, (130, 130, 130)
+VERSION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'VERSION')
+
+
+def sign_mask(text=SIGN_TEXT, size=SIGN_SIZE):
+    f = ImageFont.truetype(SIGN_FONT, size)
+    m = Image.new('L', (W, 24), 0); ImageDraw.Draw(m).text((0, 0), text, font=f, fill=255)
     m = m.crop(m.getbbox()); return np.array(m)
+
+
+def version_text():
+    return 'v' + open(VERSION_FILE).read().strip()
 
 
 def sign(d):
@@ -68,12 +78,14 @@ def sign(d):
     pal = np.stack([(clut & 31) << 3, ((clut >> 5) & 31) << 3, ((clut >> 10) & 31) << 3], -1).astype(int)
     ok = np.array([i for i in range(1, 256) if clut[i] != 0]); P = pal[ok]
     pix = np.frombuffer(bytes(d[HDR:HDR + W * H]), np.uint8).reshape(H, W).copy()
-    m = sign_mask(); h, w = m.shape; x0 = (W - w) // 2
-    for y in range(h):
-        for x in range(w):
-            a = int(m[y, x])
-            if a < 40: continue
-            c = np.array(SIGN_RGB) * a // 255
-            pix[SIGN_Y + y, x0 + x] = ok[((P - c) ** 2).sum(1).argmin()]
+    m = sign_mask(); h, w = m.shape
+    v = sign_mask(version_text(), VER_SIZE); vh, vw = v.shape
+    for m, x0, y0, rgb in ((m, (W - w) // 2, SIGN_Y, SIGN_RGB), (v, VER_RIGHT - vw, VER_Y, VER_RGB)):
+        for y in range(m.shape[0]):
+            for x in range(m.shape[1]):
+                a = int(m[y, x])
+                if a < 40: continue
+                c = np.array(rgb) * a // 255
+                pix[y0 + y, x0 + x] = ok[((P - c) ** 2).sum(1).argmin()]
     d[HDR:HDR + W * H] = pix.tobytes()
     return bytes(d)
