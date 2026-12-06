@@ -662,6 +662,23 @@
     $('#bClear').onclick = () => { endPlace(false); hist.push(img.slice()); fillAll(col()); draw(); };
     // ready-made examples, drawn on the spot (top = rows 0-31, bottom = rows 32-63, nose on the left)
     const EX = {
+      // the Remix's own: night peak with its ski track; the logo on the bottom (Bungee, free font of the site)
+      peak(x) {
+        let g = x.createLinearGradient(0, 0, 0, 32); g.addColorStop(0, '#071222'); g.addColorStop(1, '#1f4f86'); x.fillStyle = g; x.fillRect(0, 0, W, 32);
+        x.fillStyle = '#fff'; for (const [a, b] of [[8, 4], [20, 10], [33, 3], [95, 5], [108, 12], [120, 4], [70, 3], [44, 9]]) x.fillRect(a, b, 1, 1);
+        x.fillStyle = '#fdf3c8'; x.beginPath(); x.arc(112, 8, 4, 0, 7); x.fill(); x.fillStyle = '#0b1b33'; x.beginPath(); x.arc(114, 7, 3.4, 0, 7); x.fill();
+        x.fillStyle = '#3d6a9c'; x.beginPath(); x.moveTo(0, 32); x.lineTo(0, 22); x.lineTo(14, 14); x.lineTo(26, 20); x.lineTo(40, 11); x.lineTo(58, 22); x.lineTo(76, 13); x.lineTo(92, 21); x.lineTo(106, 15); x.lineTo(128, 24); x.lineTo(128, 32); x.fill();
+        x.fillStyle = '#e8f4ff'; x.beginPath(); x.moveTo(30, 32); x.lineTo(58, 5); x.lineTo(66, 12); x.lineTo(74, 7); x.lineTo(104, 32); x.fill();
+        x.fillStyle = '#9db8d4'; x.beginPath(); x.moveTo(58, 5); x.lineTo(62, 18); x.lineTo(56, 32); x.lineTo(44, 32); x.fill(); x.beginPath(); x.moveTo(74, 7); x.lineTo(80, 20); x.lineTo(76, 32); x.lineTo(68, 32); x.fill();
+        x.strokeStyle = '#ff7a1a'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(58, 6); x.bezierCurveTo(70, 14, 50, 20, 64, 26); x.bezierCurveTo(70, 29, 66, 31, 62, 32); x.stroke();
+        g = x.createLinearGradient(0, 32, 0, 64); g.addColorStop(0, '#0e223d'); g.addColorStop(1, '#060f1d'); x.fillStyle = g; x.fillRect(0, 32, W, 32);
+        for (let i = -40; i < W + 40; i += 14) { x.fillStyle = 'rgba(255,122,26,.18)'; x.beginPath(); x.moveTo(i, 32); x.lineTo(i + 6, 32); x.lineTo(i - 10, 64); x.lineTo(i - 16, 64); x.fill(); }
+        x.textBaseline = 'alphabetic'; x.textAlign = 'left'; x.lineJoin = 'round';
+        x.font = '22px Bungee,Impact,sans-serif'; const w1 = x.measureText('CB2').width; x.font = '13px Bungee,Impact,sans-serif'; const w2 = x.measureText('REMIX').width, l = (W - (w1 + 3 + w2)) / 2;
+        x.font = '22px Bungee,Impact,sans-serif'; x.lineWidth = 3; x.strokeStyle = '#000'; x.strokeText('CB2', l, 57); x.fillStyle = '#e8f4ff'; x.fillText('CB2', l, 57);
+        x.font = '13px Bungee,Impact,sans-serif'; x.save(); x.translate(l + w1 + 3, 57); x.transform(1, 0, -0.25, 1, 0, 0); x.strokeText('REMIX', 0, 0); x.fillStyle = '#ff7a1a'; x.fillText('REMIX', 0, 0); x.restore();
+        x.fillStyle = '#ff7a1a'; x.fillRect(l + w1 + 3, 59, w2, 2);
+      },
       xmas(x) {
         let g = x.createLinearGradient(0, 0, 0, 32); g.addColorStop(0, '#b3121f'); g.addColorStop(1, '#7a0a14'); x.fillStyle = g; x.fillRect(0, 0, W, 32);
         x.fillStyle = '#fff'; x.beginPath(); x.moveTo(0, 32); for (let i = 0; i <= W; i += 8) x.quadraticCurveTo(i + 4, 24 + (i % 16 ? 2 : -1), i + 8, 27); x.lineTo(W, 32); x.fill();
@@ -674,15 +691,17 @@
         x.fillStyle = '#0f5a2b'; x.fillRect(16, 36, 96, 24);
         x.fillStyle = '#fff'; x.font = 'bold 13px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('HO HO HO', 64, 48);
       },
+      // hot-rod flames from the nose: 4 tongues curled at the tip, red outlined in dark, orange then yellow inside
       flames(x) {
-        x.fillStyle = '#111'; x.fillRect(0, 0, W, 64);
-        for (const y0 of [0, 32]) { for (let k = 0; k < 3; k++) { x.fillStyle = ['#ff3b00', '#ff8a00', '#ffd400'][k]; x.beginPath(); x.moveTo(0, y0 + 4 + k * 3); for (let i = 0; i < 9; i++) { const xx = 6 + i * (70 - k * 12) / 9; x.quadraticCurveTo(xx + 6, y0 + (i & 1 ? 2 + k * 3 : 14), xx + 10, y0 + 16); } x.lineTo(0, y0 + 28 - k * 3); x.fill(); } }
-      },
-      peak(x) {
-        let g = x.createLinearGradient(0, 0, 0, 32); g.addColorStop(0, '#0a1626'); g.addColorStop(1, '#2a5a8c'); x.fillStyle = g; x.fillRect(0, 0, W, 32);
-        x.fillStyle = '#e8f4ff'; x.beginPath(); x.moveTo(20, 32); x.lineTo(52, 6); x.lineTo(64, 16); x.lineTo(80, 4); x.lineTo(112, 32); x.fill();
-        x.fillStyle = '#9db8d4'; x.beginPath(); x.moveTo(52, 6); x.lineTo(58, 32); x.lineTo(44, 32); x.fill(); x.beginPath(); x.moveTo(80, 4); x.lineTo(86, 32); x.lineTo(72, 32); x.fill();
-        x.fillStyle = '#ff7a1a'; x.fillRect(0, 32, W, 32); x.fillStyle = '#0a1626'; x.font = 'bold 15px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('CB2 REMIX', 64, 48);
+        for (const y0 of [0, 32]) { const g = x.createLinearGradient(0, y0, 0, y0 + 32); g.addColorStop(0, '#202020'); g.addColorStop(0.5, '#080808'); g.addColorStop(1, '#202020'); x.fillStyle = g; x.fillRect(0, y0, W, 32); }
+        const T = [[5, 92, 4.6, -6], [12.5, 70, 4.8, 5], [19.5, 110, 5, -5], [27, 80, 4.6, 6]];   // centre, length, half thickness, curl
+        const path = (y0, s, ts, base, flip) => { x.beginPath(); x.rect(-2, y0, base + 2, 32);
+          for (const [yc0, len0, th0, c0] of T) { const yc = y0 + (flip ? 32 - yc0 : yc0), len = len0 * s, th = th0 * ts, c = (flip ? -c0 : c0) * ts;
+            x.moveTo(base - 2, yc - th); x.bezierCurveTo(len * 0.5, yc - th * 1.15, len * 0.82, yc - th * 0.9 + c * 0.2, len, yc + c);
+            x.bezierCurveTo(len * 0.86, yc + c * 0.15, len * 0.8, yc + th * 0.4, len * 0.62, yc + th * 0.75); x.bezierCurveTo(len * 0.4, yc + th * 1.1, base, yc + th * 1.1, base - 2, yc + th); x.closePath(); } };
+        for (const [y0, flip] of [[0, false], [32, true]]) { x.save(); x.beginPath(); x.rect(0, y0, W, 32); x.clip();
+          x.fillStyle = '#e81600'; path(y0, 1, 1, 20, flip); x.lineWidth = 2.2; x.lineJoin = 'round'; x.strokeStyle = '#300600'; x.stroke(); x.fill();
+          x.fillStyle = '#ff7400'; path(y0, 0.8, 0.62, 12, flip); x.fill(); x.fillStyle = '#ffd21a'; path(y0, 0.56, 0.34, 6, flip); x.fill(); x.restore(); }
       },
     };
     // ready-made examples, drawn on the spot -> RGBA 128 x 64
@@ -720,6 +739,7 @@
       catch (e) { S.dialog('Cool Boarders 2 Remix', e.message, [[t('ok'), true, true]]); }
     };
     $('#bFmt').onchange = (e) => { if (card && /^cb2_|^carte\./.test(cardName)) cardName = cardName.replace(/\.(srm|mcd)$/i, e.target.value); };
+    if (document.fonts) document.fonts.load('22px Bungee').then(showOrig, () => {});   // the examples' logo font
     regUI(); draw();
     return { init, redraw: draw, lang: () => { showOrig(); palette(); }, setCard, load, blank, importImage, png: pngText, savePC, exRGBA, EX: Object.keys(EX), fitFaces,
       get origs() { return origs; }, get cpu() { return cpu; }, get baseIdx() { return baseIdx; }, get card() { return card; }, get cardName() { return cardName; }, get rgba() { return img; }, get ver() { return ver; } };
