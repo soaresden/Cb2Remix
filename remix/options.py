@@ -68,7 +68,9 @@ LINES = ['BIG AIR MASTER JUMP AT MAX', 'LIVE HALF PIPE MARKS',   # v98: no '-' (
          'SPEED IN MPH',                        # v86: line 34 = bit 13 (set = mph: shown ON); line L >= 32 = bit 47 - L
          'TRICK NAMES',                         # v94: line 35 = bit 12 (remix/tricknames.py; set = off, as the game)
          '-',                                   # line 36 = bit 11: the Bear in the Forest secret (remix/bearsecret.py), no line
-         'PAUSE RETRY (3 PER CUP)']             # line 37 = bit 10 (remix/retry.py: Retry in the Competition's pause; set = off)
+         'PAUSE RETRY (3 PER CUP)',             # line 37 = bit 10 (remix/retry.py: Retry in the Competition's pause; set = off)
+         *['-'] * 10,                           # lines 38..47 = bits 9..0 of 0x80057440: the riders' unlocks, no line
+         'MULTIPLE SAVES (4 SLOTS)']            # line 48 = bit 15 of 0x80057442 (remix/saves.py; set = off); line L >= 48 = bit 63 - L
 UNLOCK_LINE = 18                                # an action, not a switch: R2 shows the warning, R2 again unlocks (its bit = done)
 INV = 32 | 1 << UNLOCK_LINE            # lines whose bit set means ON (off by default)
 VIS = 10                               # lines shown at a time: the list scrolls with the cursor
@@ -105,7 +107,7 @@ def L(a): return a - (H(a) << 16)
 
 
 # the REMIX screen: three tabs of switches (line numbers = bits), in the game's style (black, title at the top left)
-TABS = [('COMP', [22, 19, 3, 7, 6, 17, 4, 20, 37, 15, 9, 10]),   # (37: PAUSE RETRY, after RETRY ROUND)        # v67: the race first, then the cup        # v63: one tab per game mode, then the game-wide ones
+TABS = [('COMP', [22, 19, 3, 7, 6, 17, 4, 20, 37, 48, 15, 9, 10]),   # (48: MULTIPLE SAVES, after PAUSE RETRY)   # (37: PAUSE RETRY, after RETRY ROUND)        # v67: the race first, then the cup        # v63: one tab per game mode, then the game-wide ones
         ('FREE', [23, 21, 17, 27]),                                        # (v64: REAR VIEW / AIR CONTROL with their own bit
         ('AIR', [13, 0, 24, 28]),                                  # v81: + JUMP AT MAX (Big Air Master)                                     # in each mode)
         ('PIPE', [1, 25, 29]),
@@ -268,7 +270,10 @@ def routines(D):
          'po5:', *sw('t6', 'tab'), *sw('t7', 'item'), f'andi t5, t2, {CROSS}', 'beqz t5, pwz', 'nop',
          'sll t5, t6, 4', 'addu t5, t5, t7', *la('t8', D['tabl']), 'addu t8, t8, t5', 'lbu t5, 0(t8)',
          f'lui t0, {H(FLAGS)}', f'lw t9, {L(FLAGS)}(t0)', f'addiu t8, zero, {UNLOCK_LINE}', 'bne t5, t8, po6', 'nop', 'j ounl', 'nop',
-         'po6:', 'slti t8, t5, 32', 'bnez t8, po7', 'addiu t7, zero, 47', 'subu t7, t7, t5', 'addiu t8, zero, 1', 'sllv t7, t8, t7',
+         # lines 32..47: bit 47 - L of 0x80057440; lines 48..: bit 63 - L of 0x80057442 (remix/saves.py)
+         'po6:', 'slti t8, t5, 32', 'bnez t8, po7', 'addiu t7, zero, 47', 'slti t8, t5, 48', 'bnez t8, po6b', 'nop',
+         'addiu t0, t0, 2', 'addiu t7, zero, 63',
+         'po6b:', 'subu t7, t7, t5', 'addiu t8, zero, 1', 'sllv t7, t8, t7',
          f'lhu t8, {SIGN_WORD & 0xffff:#x}(t0)', 'nop', 'xor t8, t8, t7', f'sh t8, {SIGN_WORD & 0xffff:#x}(t0)', 'j pwz', 'nop',
          'po7:', 'addiu t8, zero, 1', 'sllv t8, t8, t5', 'xor t9, t9, t8', f'sw t9, {L(FLAGS)}(t0)',
          # v81: 16:9 switched on -> its note under the list (conf 2), off -> none
@@ -349,15 +354,17 @@ def routines(D):
     S += ['di1:', *lw('t0', 'tab'), *la('t1', D['cnts']), 'addu t1, t1, t0', 'lbu t1, 0(t1)', 'nop', 'slt t2, s7, t1', 'bnez t2, dic', 'nop', 'j dh', 'nop', 'dic:',
           'sw s7, 0x30(sp)', 'sll t0, t0, 4', 'addu t0, t0, s7', *la('t1', D['tabl']), 'addu t1, t1, t0', 'lbu t3, 0(t1)', 'nop', 'sw t3, 0x24(sp)',
           'sll t0, t3, 1', *la('t1', D['ltab']), 'addu t1, t1, t0', 'lhu t6, 0(t1)', 'lui t1, 0x8008', 'or t6, t6, t1',
-          # pas des lignes : 14, 13 pour un onglet de 12 lignes (COMP depuis PAUSE RETRY : la 12e restait sous l'aide)
-          *lw('t0', 'tab'), *la('t1', D['cnts']), 'addu t1, t1, t0', 'lbu t1, 0(t1)', 'nop', 'slti t1, t1, 12', 'addiu t0, zero, 13',
-          'addu t0, t0, t1', 'mult s7, t0', 'mflo t5', 'addiu t5, t5, -56', 'sw t5, 0x28(sp)', 'addiu t4, zero, -132',
+          # pas des lignes : 14, 13 pour un onglet de 12 lignes (COMP depuis PAUSE RETRY : la 12e restait sous l'aide),
+          # 12 à partir de 13 lignes (COMP depuis MULTIPLE SAVES)
+          *lw('t0', 'tab'), *la('t1', D['cnts']), 'addu t1, t1, t0', 'lbu t1, 0(t1)', 'nop', 'slti t2, t1, 13', 'slti t1, t1, 12',
+          'addiu t0, zero, 12', 'addu t0, t0, t1', 'addu t0, t0, t2', 'mult s7, t0', 'mflo t5', 'addiu t5, t5, -56', 'sw t5, 0x28(sp)', 'addiu t4, zero, -132',
           *la('t7', D['rgbn']), *lw('t0', 'item'), 'bne t0, s7, di2', 'nop', *la('t7', D['rgbs']),
           'di2:', 'jal drw', 'nop',
           'j di4', 'nop', 'di4:',            # v61: two blocks (room in the caves)
           'lw t3, 0x24(sp)', f'lui t1, {H(FLAGS)}', f'lw t0, {L(FLAGS)}(t1)', f'lui t1, {INV >> 16:#x}', f'ori t1, t1, {INV & 0xffff:#x}',
-          'xor t0, t0, t1', 'slti t1, t3, 32', 'bnez t1, di5', 'lui t1, 0x8005', f'lhu t0, {SIGN_WORD & 0xffff:#x}(t1)', 'addiu t1, zero, 47',
-          'subu t3, t1, t3', f'xori t0, t0, {MPH_SHOWN:#x}',
+          'xor t0, t0, t1', 'slti t1, t3, 32', 'bnez t1, di5', 'lui t1, 0x8005', 'slti t2, t3, 48', 'bnez t2, di6', 'addiu t2, zero, 47',
+          'addiu t1, t1, 2', 'addiu t2, zero, 63',
+          'di6:', f'lhu t0, {SIGN_WORD & 0xffff:#x}(t1)', 'nop', 'subu t3, t2, t3', f'xori t0, t0, {MPH_SHOWN:#x}',
           'di5:', 'srlv t0, t0, t3', 'andi t0, t0, 1', *la('t6', D['on']), *la('t7', D['rgbon']), 'beqz t0, di3', 'nop',
           *la('t6', D['off']), *la('t7', D['rgboff']),
           'di3:', 'addiu t4, zero, 112', 'lw t5, 0x28(sp)', 'jal drw', 'nop',

@@ -55,10 +55,12 @@ import hmlabel; pkg['ops']['hardmirror'] = hmlabel.merge(O, pkg['ops']['hardmirr
 import tricknames; pkg['ops']['tricknames'] = tricknames.ops(O); print('tricknames', len(pkg['ops']['tricknames']))
 import nosect; pkg['ops']['nosect'] = nosect.ops(O); print('nosect', len(pkg['ops']['nosect']))
 import retry; pkg['ops']['retry'] = retry.ops(O); print('retry', len(pkg['ops']['retry']))
+import saves; pkg['ops']['saves'] = saves.ops(O); print('saves', len(pkg['ops']['saves']))
 import bearsecret; pkg['ops'][modular.BEAR] = bearsecret.ops(O); print('bear', len(pkg['ops'][modular.BEAR]))   # v109: with any mod
 import cups; pkg['ops'][modular.CUPS] = cups.ops(O); print('cups', len(pkg['ops'][modular.CUPS]))   # v111: with any mod
 import options; pkg['ops']['options'] = options.ops(O, pkg); print('options', len(pkg['ops']['options']))
 import titlesign; pkg['ops']['sign'], pkg['ops']['sign_r'] = titlesign.ops(O, pkg); print('sign', len(pkg['ops']['sign']), len(pkg['ops']['sign_r']))
 pkg['features'] = [{'id': f, 'fr': a, 'en': b, 'dfr': cc, 'den': d} for f, a, b, cc, d in modular.FEATURES]
 print('retry : mots à lui seul', retry.check(pkg))
+print('saves : mots à lui seul', saves.check(pkg))
 modular.save(pkg, P); print(len(pkg['ops']['rear']))
