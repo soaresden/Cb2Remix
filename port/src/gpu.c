@@ -682,6 +682,19 @@ static int gl_objet(const Prim *q, int y, int *x0, int *x1) {
     }
     return 1;
 }
+/* ligne de texte (y : haut des cases de 12 texels, x0..x1) posée sur une barre de tableau : aplat sans texture de plus de
+ * 100 texels de large et d'au plus 40 de haut qui la contient (lignes du classement COMP POINT RANKING) */
+static void hd_boite(const Prim *q, int *x0, int *y0, int *x1, int *y1);
+static int hd_3d(const Prim *q);
+static int gl_sur_barre(const Prim *list, int n, int x0, int x1, int y) {
+    for (int j = 0; j < n; j++) {
+        const Prim *q = &list[j]; int a, b, d, e;
+        if (q->kind > 1 || q->textured || hd_3d(q)) continue;
+        hd_boite(q, &a, &b, &d, &e);
+        if (d - a > 100 && e - b <= 40 && a <= x0 && d >= x1 && b <= y && e >= y + 12) return 1;
+    }
+    return 0;
+}
 /* places des cases c0..c1 - 1 d'un mot (nx : texels depuis la 1re case) : encres qui se touchent, 4 texels par blanc
  * (comme les lignes seules ci-dessous). Rend le bord droit de l'encre de la dernière case. */
 static float gl_mot(const Glyphe *gl, const int *cg, int c0, int c1, int *nx) {
@@ -753,6 +766,9 @@ static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
                 int b = a + 1, fin = pc[a].x1, mots = pc[a].r >= 0, objs = pc[a].r < 0;
                 while (b < np && pc[b].x0 - fin <= 16) { if (pc[b].x1 > fin) fin = pc[b].x1; mots += pc[b].r >= 0; objs += pc[b].r < 0; b++; }
                 if (!mots || !objs) { a = b; continue; }
+                /* ligne d'un tableau posée sur sa barre (rang « 5 » puis le nom IRIN, dont l'encre commence 16 texels après la
+                 * case du chiffre : pris pour une touche, le nom était recollé au chiffre) : les colonnes du jeu restent */
+                if (gl_sur_barre(list, n, pc[a].x0, fin, y)) { a = b; continue; }
                 /* ligne d'un tableau, pas une ligne avec des touches (résultats de la Compétition : rang, nom, planche,
                  * « 181 Pts », « --- Pts »... à moins de 16 texels les uns des autres) : un élément rectangle collé à un mot
                  * ou dessous (à moins de 2 texels : unité « Pts » posée juste après les points, plaque de la planche sous
