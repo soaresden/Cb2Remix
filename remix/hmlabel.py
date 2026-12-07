@@ -18,6 +18,14 @@
 #    news.MS_STR s'arrête désormais à CODE[0]) ; textes : fin de la fonction morte 0x80079F3C..0x8007A074 (ncomp de
 #    news jusqu'à 0x8007A040 : news.MS_CODE2 s'arrête à DATA[0]). Interrupteur de l'écran REMIX : 0x800627B8 est un
 #    site de `hardmirror` (remix/toggle_sites.py) : mod coupé = mot d'origine, plus d'étiquette.
+#    v115 : aussi sur l'écran de la tenue (WEAR), celui qu'ouvre BOARDER à partir de la 2e manche, donc après un LOAD
+#    de Compétition ou GEAR SELECT : la même fiche y est dessinée par sel_drawBoarderCard (0x8006283C, appelée par la
+#    boucle d'écran 0x8006198C), dont la fin est la même à un décalage près : 0x80062A5C `move a0, s4` est dans le
+#    délai du saut de la boucle des six barres, 0x80062A60 `move a2, zero` devient `jal hmtx` (SITE2 ; son délai
+#    `addiu a3, zero, 1` passe avant hmtx, qui rend donc aussi a3 = 1). Le mode n'était pas perdu au chargement : la
+#    sauvegarde de Compétition du jeu garde G_HARD et G_MIRROR (bloc de 0xC4 octets, + 0x10 / + 0x12, écrit par
+#    SBC2 0x80086140, relu par l'exe 0x800197EC ; voir docs/progression.md), seule l'étiquette manquait sur cet écran.
+#    Pour la place, la police (0x18(sp), jamais écrite par main_sel_draw_text) est posée une fois au début.
 #
 # 2. Le son de la manip. Le jeu (mode_sel_cursor_input) joue, à la validation de Competition avec L1 (Hard) ou R1
 #    (Mirror), un cri d'encouragement tiré au hasard : rand() % 2 + 15, son 15 ou 16 de la banque 1 (bank1_play
@@ -48,11 +56,14 @@ EXE = '/SCES_009.92'
 G_HARD, G_MIRROR = 0x8005742C, 0x8005742E
 TEXT = 0x8005E784                          # main_sel_draw_text(ots, p, texte, x, y, couleur, police) -> p suivant
 SITE, SITE_OLD = 0x800627B8, 0x0280_2021   # sel_drawBoarderInfo : move a0, s4
+SITE2, SITE2_OLD = 0x80062A60, 0x0000_3021  # sel_drawBoarderCard (écran WEAR) : move a2, zero (v115)
 CODE = (0x80079020, 0x800790B8)            # fin d'une fonction morte de MAIN_SEL (après les textes de news)
 DATA = (0x8007A044, 0x8007A074)            # fin d'une autre (après ncomp de news)
+TAIL = (0x80077F30, 0x80077FA8)            # v115 : fin d'une 3e (après la table de news et le code de crewrank)
 FONT = 1                                   # police du menu : blanc cerné de sombre, 8 x 12
 LINES = [('HARD', G_HARD, 3), ('MIRROR', G_MIRROR, 5)]   # texte, drapeau, teinte du jeu (3 rouge, 5 bleu)
 CX, Y0, DY = 158, 22, 14                   # centre (x écran 0..319), 1re ligne, pas entre les lignes
+WX, WY = 106, 222                          # v115, écran WEAR : en bas à gauche, entre la poubelle et le rider
 
 # son de la manip L1 + R1 + X : None = celui du jeu (cri 15 ou 16 au hasard, comme HARD et MIRROR) ;
 # un nombre n = le son n de SEL_VO.VB (banque 1 des menus), toujours le même
@@ -71,33 +82,41 @@ def J(op, t): return (op << 26) | ((t >> 2) & 0x3ffffff)
 
 
 def strings():
-    """-> (octets à DATA[0], adresses des textes)"""
+    """-> (octets à TAIL[0], adresses des textes)"""
     out, at = b'', []
     for t, _, _ in LINES:
-        at.append(DATA[0] + len(out)); out += t.encode() + b'\0'; out += bytes((-len(out)) % 4)
+        at.append(TAIL[0] + len(out)); out += t.encode() + b'\0'; out += bytes((-len(out)) % 4)
     return out, at
 
 
 def label_code():
+    """hmtx (écran BOARDER, CX / Y0) ; le corps commun commence à hmc avec t4 = y de la 1re ligne, t6 = centre x"""
     _, at = strings()
-    c = ['hmtx:', 'addiu sp, sp, -0x28', 'sw ra, 0x24(sp)', f'addiu t4, zero, {Y0}', 'sw t4, 0x20(sp)']
+    c = ['hmtx:', 'addiu sp, sp, -0x28', 'sw ra, 0x24(sp)', f'addiu t4, zero, {Y0}', f'addiu t6, zero, {CX}',
+         'hmc:', 'sw t4, 0x20(sp)', 'sw t6, 0x1c(sp)', f'addiu t5, zero, {FONT}', 'sw t5, 0x18(sp)']
     for k, ((t, flag, col), sa) in enumerate(zip(LINES, at)):
         c += [f'lui t0, {H(flag)}', f'lh t0, {L(flag)}(t0)', f'lui a2, {H(sa)}', f'beqz t0, hmn{k}', f'addiu a2, a2, {L(sa)}',
               'lw t4, 0x20(sp)', f'addiu t5, zero, {col}', 'sw t4, 0x10(sp)', 'addiu t4, t4, %d' % DY, 'sw t4, 0x20(sp)',
-              'sw t5, 0x14(sp)', f'addiu t5, zero, {FONT}', 'sw t5, 0x18(sp)', 'move a0, s4',
-              f'jal {TEXT}', f'addiu a3, zero, {CX - 4 * len(t)}', 'move a1, v0', f'hmn{k}:']
-    c += ['lw ra, 0x24(sp)', 'move a0, s4', 'move a2, zero', 'jr ra', 'addiu sp, sp, 0x28']
+              'sw t5, 0x14(sp)', 'move a0, s4', 'lw a3, 0x1c(sp)',
+              f'jal {TEXT}', f'addiu a3, a3, {-4 * len(t)}', 'move a1, v0', f'hmn{k}:']
+    c += ['lw ra, 0x24(sp)', 'move a0, s4', 'move a2, zero', 'addiu a3, zero, 1', 'jr ra', 'addiu sp, sp, 0x28']
     return c
 
 
+def wear_code():
+    """hmtw (écran WEAR, v115) : la même chose en WX / WY"""
+    return ['hmtw:', 'addiu sp, sp, -0x28', 'sw ra, 0x24(sp)', f'addiu t4, zero, {WY}', 'j hmc', f'addiu t6, zero, {WX}']
+
+
 def assemble():
-    """-> mots [(adresse, mot)] de MAIN_SEL (code dans CODE puis DATA, textes dans DATA), adresse de hmtx"""
+    """-> mots [(adresse, mot)] de MAIN_SEL (hmtx dans CODE puis DATA ; textes puis hmtw dans TAIL), adresses de hmtx
+    et hmtw"""
     st, _ = strings()
     src = label_code()
     ins = [l for l in src if not l.endswith(':')]
     room = (CODE[1] - CODE[0]) // 4
-    tail = DATA[0] + len(st)
-    if len(ins) > room:    # la fin du code passe dans DATA, après les textes (saut de CODE vers DATA)
+    tail = DATA[0]
+    if len(ins) > room:    # la fin du code passe dans DATA (saut de CODE vers DATA)
         BR = ('j', 'jal', 'jr', 'beq', 'bne', 'beqz', 'bnez', 'bgez', 'bltz', 'blez', 'bgtz')
         cut, k = None, 0
         for i, l in enumerate(src):      # dernier point de coupe possible : ni après un saut, ni dans un délai
@@ -109,22 +128,24 @@ def assemble():
         head, rest = src[:cut] + [f'j {tail}', 'nop'], src[cut:]
     else:
         head, rest = src, []
-    lab, pc = {}, CODE[0]                # adresses des labels, puis assemblage des deux parties
-    for part, org in ((head, CODE[0]), (rest, tail)):
+    wear, worg = wear_code(), TAIL[0] + len(st)
+    lab, pc = {}, CODE[0]                # adresses des labels, puis assemblage des trois parties
+    for part, org in ((head, CODE[0]), (rest, tail), (wear, worg)):
         pc = org
         for l in part:
             if l.endswith(':'): lab[l[:-1]] = pc
             else: pc += 4
-    words, la = asm(head, CODE[0], lab)
+    words, _ = asm(head, CODE[0], lab)
+    assert words[-1][0] < CODE[1]
     if rest:
         b, _ = asm(rest, tail, lab); words += b
         assert b[-1][0] < DATA[1], hex(b[-1][0])
-    assert words[len([l for l in head if not l.endswith(':')]) - 1][0] < CODE[1]
-    la = lab
-    assert words[0][0] == CODE[0] and all(CODE[0] <= x < CODE[1] or DATA[0] <= x < DATA[1] for x, _ in words)
-    words += [(DATA[0] + i, struct.unpack_from('<I', st, i)[0]) for i in range(0, len(st), 4)]
+    w, _ = asm(wear, worg, lab); words += w
+    assert w[-1][0] < TAIL[1], hex(w[-1][0])
+    assert words[0][0] == CODE[0] and all(CODE[0] <= x < CODE[1] or DATA[0] <= x < DATA[1] or TAIL[0] <= x < TAIL[1] for x, _ in words)
+    words += [(TAIL[0] + i, struct.unpack_from('<I', st, i)[0]) for i in range(0, len(st), 4)]
     assert len({x for x, _ in words}) == len(words), 'code et textes se chevauchent'
-    return words, la['hmtx']
+    return words, lab['hmtx'], lab['hmtw']
 
 
 def hm_words(sound):
@@ -189,15 +210,18 @@ def ops(disc, sound=HM_SOUND):
     # le jeu tel que décrit plus haut
     assert wm(SITE) == SITE_OLD and wm(SITE + 4) == 0x00003021, hex(wm(SITE))            # move a0, s4 / move a2, zero
     assert wm(SITE + 0x14) == 0xAC258E0C                                                  # sw a1, -0x71F4(at) (0x80058E0C)
+    assert wm(SITE2 - 4) == SITE_OLD and wm(SITE2) == SITE2_OLD and wm(SITE2 + 4) == 0x24070001   # sel_drawBoarderCard
+    assert wm(SITE2 + 0x14) == 0xAC258E0C and wm(0x8006283C) == 0x27BDFFB8                 # même fin ; son début
     assert wm(0x800625E4) == 0x27BDFFB0 and wm(SITE - 0xD4) == 0x0C01731E                 # sel_drawBoarderInfo, jal label
     assert wm(TEXT) == 0x27BDFF20                                                         # addiu sp, sp, -0xE0
     assert wm(0x8007901C) == 0x0C00A861 and wm(0x800790B0) == 0x03E00008                  # la fonction morte (fin : jr ra)
     assert wm(0x8007A06C) == 0x03E00008 and wm(0x8007A074) == 0x3C038006                  # l'autre ; la suivante commence
     assert wo(HM_SITE) == 0x08016E16 and wo(HM_SITE - 8) == 0x3C018005 and wo(HM_SITE - 4) == 0xA4227432
     assert wo(0x8005B878) == 0x0C0057A9 and wo(0x8005B87C) == 0x2445000F and wo(0x8005B880) == 0x08016E4A
-    words, hmtx = assemble()
+    words, hmtx, hmtw = assemble()
     out = [['w', MS, a - OVL, wm(a), w] for a, w in words]
     out.append(['w', MS, SITE - OVL, SITE_OLD, J(3, hmtx)])
+    out.append(['w', MS, SITE2 - OVL, SITE2_OLD, J(3, hmtw)])
     out += [['w', EXE, a - EXE_BASE, we(a), w] for a, w in hm_words(sound)]
     if isinstance(sound, tuple): out += voice_ops(disc, sound)
     return out
@@ -208,7 +232,7 @@ def mine(op):
     if op[0] != 'w': return False
     if op[1] == MS:
         a = op[2] + OVL
-        return a == SITE or CODE[0] <= a < CODE[1] or DATA[0] <= a < DATA[1]
+        return a in (SITE, SITE2) or CODE[0] <= a < CODE[1] or DATA[0] <= a < DATA[1] or TAIL[0] <= a < TAIL[1]
     if op[0] == 'sec': return False
     return op[1] == EXE and (HM <= op[2] + EXE_BASE < HM_END or HMV <= op[2] + EXE_BASE < HMV_END)
 

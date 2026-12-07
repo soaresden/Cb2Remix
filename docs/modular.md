@@ -1567,3 +1567,36 @@ v114 : **le vrai « Show me what you got! » sur la manip Hard + Mirror** (`hard
 - Vérifié dans Beetle PSX : `unlock,hardmirror` et tous les mods : HARD MIRROR joue la voix de TM.VB (corrélation 0,97 à
   6 kHz, 0,08 à 16 kHz), HARD garde le cri du jeu (16, 0,92) ; SFX_PITCH = 0x5CE avant, juste après et sur l'écran
   BOARDER ; étiquette HARD MIRROR. Paquet : `hardmirror`, `sign`, `sign_r` repris de la reconstruction sous Windows.
+
+v115 : **HARD / MIRROR après un LOAD : l'étiquette aussi sur l'écran de la tenue** (`hardmirror`, `remix/hmlabel.py`)
+- Le propriétaire : « j'ai fait charger la partie, et ça m'a pas sauvegardé le mode hard et miroir ». Le mode n'était
+  pas perdu : le SAVE de la Compétition (SBC2 0x8008601C → 0x80086140) écrit HARD (0x8005742C) et MIRROR (0x8005742E)
+  aux octets +0x10 / +0x12 du bloc de Compétition, et le LOAD (exe 0x800197EC) les remet, avec 10 manches en HARD.
+  Vérifié dans Beetle PSX avec des copies de carte : sauvegarde HARD MIRROR, puis EXIT → titre → LOAD, ou remise à zéro
+  de la console, ou démarrage à froid : HARD 1, MIRROR 1, 10 manches, manche reprise. Ce code est celui du jeu
+  d'origine (le Remix n'y touche pas).
+  Détail du fichier : `docs/progression.md`.
+- Ce qui manquait : après un LOAD on reprend en manche 2 ou plus, et BOARDER ouvre l'écran de la tenue (WEAR), qui
+  n'avait pas d'étiquette (différence de pixels nulle entre une partie HARD MIRROR et une normale). Rien ne montrait le
+  mode avant la course.
+- Correctif : `sel_drawBoarderCard` (MAIN_SEL 0x80062A60, `move a2, zero` juste après le site de v112) devient
+  `jal hmtw` ; `hmtw` (0x80077F40) dessine HARD, MIRROR ou HARD MIRROR en bas à gauche (x 106, y 222, entre la poubelle
+  et le rider) avec le même code que l'écran BOARDER (`hmtx`, qui prend maintenant x et y dans la pile), puis rend
+  a2 = 0. Placement : `hmtx` à 0x80079020, suite dans DATA 0x8007A044..0x8007A06C (11 mots), chaînes et `hmtw` dans
+  TAIL 0x80077F30..0x80077F50 (fin d'une fonction morte après la table de `news` et le code de `crewrank`) : 57 mots
+  en tout. La cave MAIN_SEL de `crewrank` est bornée à 0x80077F30 (son code finit à 0x80077F2C ; ops de `crew`
+  inchangées). Interrupteur `hardmirror` de l'écran REMIX : le site 0x80062A60 est ajouté à `toggle_sites` (coupé, mot
+  d'origine 0x00003021).
+- Le format de la sauvegarde ne change pas : une ancienne sauvegarde (v114 ou jeu d'origine) se charge avec l'étiquette.
+  Rien n'est écrit sur la carte par le Remix pour ce correctif (place laissée aux sauvegardes multiples à venir).
+- Paquet : `hardmirror` (76 → 85 ops), `options` (mots de la table des interrupteurs, 2322 → 2323 ops), `sign`, `sign_r`
+  repris de la reconstruction sous Windows ; `crew` et `max` gardés. JS = Python vérifié (tous les mods : 1 786 secteurs,
+  md5 3642841eb6cc7d39efda59cf5a632fdf).
+- Vérifié dans Beetle PSX (tous les mods) : parcours complet NEW HARD MIRROR → course gagnée → SAVE → EXIT → remise à
+  zéro → LOAD : HARD 1, MIRROR 1, 10 manches, étiquette HARD MIRROR sur l'écran de la tenue. Sauvegardes normale, HARD
+  seul, MIRROR seul (SAVE « Save successful ») rechargées : {0, 0, 9}, {1, 0, 10}, {0, 1, 9}, étiquettes aucune / HARD /
+  MIRROR. Course de la manche 2 après LOAD, différence moyenne de pixels avec la partie normale : HARD 0,2 à 0,3 (même
+  piste), MIRROR 12,6 / 22,7, HARD MIRROR 12,8 / 23,0, MIRROR contre HARD MIRROR 0,2 à 0,3 (piste bien en miroir). Écran
+  BOARDER de la manche 1 inchangé dans les quatre modes ; interrupteur coupé : mots d'origine aux deux sites ;
+  `unlock,hardmirror` seuls : étiquette présente ; écran titre « v115 ». Non regardé : Batocera (pcsx_rearmed), 2
+  joueurs, Remix US.

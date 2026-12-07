@@ -30,7 +30,7 @@ FEATURES = [   # id, French name, English name, description FR, description EN
     ('special', 'Planches SPECIAL partout', 'SPECIAL boards everywhere',
      'Les planches SPECIAL sont toujours proposées, en compétition aussi.', 'SPECIAL boards always offered, in competition too.'),
     ('hardmirror', 'Hard + Mirror', 'Hard + Mirror',
-     'L1 + R1 + X sur Competition : hard et miroir en même temps ; l’écran BOARDER affiche HARD, MIRROR ou HARD MIRROR.', 'L1 + R1 + X on Competition: hard and mirror together; the BOARDER screen shows HARD, MIRROR or HARD MIRROR.'),
+     'L1 + R1 + X sur Competition : hard et miroir en même temps ; l’écran BOARDER (et celui de la tenue, après un LOAD aussi) affiche HARD, MIRROR ou HARD MIRROR.', 'L1 + R1 + X on Competition: hard and mirror together; the BOARDER screen (and the outfit screen, after a LOAD too) shows HARD, MIRROR or HARD MIRROR.'),
     ('riders', 'Boss, Gray et Snowman en compétition', 'Boss, Gray and Snowman in competition',
      '7 riders en championnat, avec leurs noms dans les résultats, la voix de Boss (fin du film d’intro raccourcie) et les correctifs de ciel et de son. Le CPU Boss devient Jicchi.',
      '7 riders in competition, with their names in the results, Boss’s own voice (end of the intro movie cut) and the sky and sound fixes. The CPU Boss becomes Jicchi.'),

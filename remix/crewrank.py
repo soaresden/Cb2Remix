@@ -25,7 +25,7 @@ SITES = {
     '/BP.BIN': ('upload', 0x8006A448, (0x8006A648, 0x8006A840), [0x80088F20], None),
     '/OMT.BIN': ('upload', 0x8007D6F4, (0x8007D8F4, 0x8007DD60), [0x80086FA4], (0x80087450, 's5', 'a1')),
     '/MODE_SEL.BIN': ('upload', 0x8005C6B0, (0x800653E4, 0x8006562C), [0x8006B680, 0x8006CEC4, 0x8006DED0], None),
-    '/MAIN_SEL.BIN': ('menu', None, (0x80077EC0, 0x80077FA8), [0x800776C0, 0x80078ABC, 0x8007996C], None),   # after news' table
+    '/MAIN_SEL.BIN': ('menu', None, (0x80077EC0, 0x80077F30), [0x800776C0, 0x80078ABC, 0x8007996C], None),   # after news' table (v115: the rest, 0x80077F30.., is hmlabel.TAIL)
 }
 MENU_PAGE = 0x1F                                # MAIN_SEL: the BOARDER row's heads, VRAM (960, 324), palettes (928.., 340..)
 ICON_VRAM, CLUT_VRAM = (448, 0), (480, 0)

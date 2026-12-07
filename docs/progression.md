@@ -19,6 +19,51 @@ par `func_80018EB4`. Les 26 premiers octets de données (à 0x220) sont une copi
 
 Suivent les records (0x800582F8…, 10 × 0xC0 octets de classements par piste, etc.).
 
+### Le fichier en détail (PAL, relu pour la v115)
+
+Un seul fichier, `bu00:BESCES-00992SAVE0` (1 bloc), pour la progression **et** la partie de Compétition en cours. Le
+nom est écrit trois fois : exe 0x800102E8 (écriture de la progression), exe 0x80010514 (LOAD), SBC2 0x8008EA6C
+(SAVE de la Compétition). Signature « CB2ASAVE » : exe 0x80010300 / 0x80010508 / 0x8001052C. Titre de carte fixe
+(SJIS « COOL BOARDERS 2 System Data », exe 0x8001030C), palette 0x80010350, icône 0x80010370.
+
+| Décalage dans le fichier | Contenu |
+|---|---|
+| 0x000..0x1FF | en-tête de carte (« SC », titre, icône) |
+| 0x200 | « CB2ASAVE » |
+| 0x208 | somme de contrôle des 16 octets à 0x20C |
+| 0x20C | décalage de la progression depuis 0x200 (0x1C ; 0 = absente) |
+| 0x210 | décalage de la Compétition depuis 0x200 (0x9B4 ; 0 = absente) |
+| 0x214 / 0x218 | sommes de la progression (0x998 octets) / de la Compétition (0xC4 octets) |
+| 0x21C..0xBB3 | progression : taille 0x998, copie de 0x80057434..0x8005744D, records |
+| 0xBB4..0xC77 | Compétition en cours (bloc de 0xC4 octets, ci-dessous) |
+| 0xC78..0x1FFF | inutilisé (relu et réécrit tel quel) |
+
+Somme de contrôle : exe 0x80018320(ptr, len), rotation + ou exclusif, graine 0x6B383658. Toute écriture est une
+lecture-modification-écriture du fichier entier (exe 0x80018B5C), donc la progression et la Compétition se gardent
+l'une l'autre. Entrées/sorties : open 0x8003CC1C, seek 0x8003CC2C, read 0x8003CC3C, write 0x8003CC4C, close 0x8003CC5C.
+
+Bloc de Compétition (rempli par SBC2 0x80086140(a0 = bloc, a1 = 0x80057458), relu par exe 0x800197EC) :
+
+| Décalage | Contenu |
+|---|---|
+| +0x00 | taille 0xC4 (u32) |
+| +0x04 | manche à reprendre (manche courante 0x80057458 + 1) |
+| +0x06 | rider (0x80057408) ; +0x08 0x8005740A ; +0x0A tenue 0x8005740C ; +0x0C 0x8005740E ; +0x0E 0x80057410 |
+| +0x10 / +0x12 | **HARD** (0x8005742C) / **MIRROR** (0x8005742E) |
+| +0x14 + 2·i | équipe : rider i (0x80057464 + 0xA8·i), i = 0..7 |
+| +0x24 + 0x14·i | places du rider i, 10 manches (équipe +0x94 = 0x800574F8 + 0xA8·i) |
+
+Le bloc est plein (aucun octet libre). Au LOAD, exe 0x800197EC vérifie taille et somme, remet tout en place et
+recalcule le nombre de manches 0x80057432 (10 en HARD, 9 sinon) : **le jeu d'origine garde donc HARD et MIRROR**
+(vérifié dans Beetle PSX, v115).
+
+Appels : SAVE du menu de manche, SBC2 0x80083460 → 0x8008601C (nom, 0x80018B5C, 0x80086140, sommes, écriture) ;
+progression, exe 0x800189EC (rempli par 0x80018EB4), appelé par 0x80018430 (sauvegarde automatique 0x80018460),
+0x800185CC, MODE_SEL 0x800683F4 et ENDING 0x8005D520 ; LOAD, MODE_SEL 0x800684BC → exe 0x8001961C → 0x80019724
+(en-tête, progression ; appelé en 0x800196A4) → 0x800197EC (Compétition). Autres appels de carte de MODE_SEL :
+0x80068478 → 0x80017F20 (aussi MAIN_SEL 0x80074628, SBC2 0x800833CC), 0x80068518 → 0x80018414. Machine d'états de
+l'écran carte de MODE_SEL : variable 0x8007222C, code vers 0x800683A0..0x80068660.
+
 ## Conditions (lues dans le code)
 
 - **Mirror** et pistes : podium (top 3) en Compétition (`ENDING` `func_8005D208`) ;
