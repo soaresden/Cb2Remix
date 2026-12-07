@@ -1798,7 +1798,7 @@ v117 : **plusieurs sauvegardes de Compétition** (`saves`, `remix/saves.py`)
 - Non vérifié : pcsx_rearmed (Batocera) : pas de cœur ici ; rien de connu contre (pas de code auto-modifié, mêmes
   appels de carte que le jeu, aucun délai de chargement lu). Remix US : non porté (adresses PAL).
 
-vNN (saves2) : **les vraies touches dans l'aide du choix des sauvegardes** (`saves`, `remix/saves.py`)
+v118 : **les vraies touches dans l'aide du choix des sauvegardes** (`saves`, `remix/saves.py`)
 - Le propriétaire (v117) : « dans le loading des sauvegardes du coup t'as pas mis les icônes des touches, t'as écrit X
   et O ». L'aide « X Ok    O Cancel » (texte) devient [Croix] Ok   [Rond] Cancel, au LOAD (MODE_SEL) comme au SAVE
   (SBC2).
