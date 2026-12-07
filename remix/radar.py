@@ -13,8 +13,8 @@
 # from sp + 0x7C, an unused word of the frame, 0xFF with the option off), the heads (BOARDER
 # strip of the menu: YAGGI JIN CINDY IRIN JICCHI NICK KELLY BOSS GRAY SNOWMAN, made by the mod crew's 'icons' operation
 # in TITLE/MAIN_SEL.FBD, copied here by 'fcopy') are sent to free VRAM of the race (x 768.., y 472, palettes y 490)
-# every frame, and each racer gets a SPRT 16x16 on the line (CPU: head of its place; player: head of g_rider, or of the
-# crew alias), the player with a yellow outline that blinks like the original square, and a DR_TPAGE for the heads'
+# every frame, and each racer gets a SPRT 16x16 on the line (CPU: head of its place, JICCHI for the CPU Boss when the
+# player is Boss (vNN (boss), `rhid`); player: head of g_rider, or of the crew alias), the player with a yellow outline that blinks like the original square, and a DR_TPAGE for the heads'
 # page (the HUD text in the same entries changes it); then back to 0x8006D540 with s2 (primitives) and s6 (next entry)
 # as the loop leaves them. Code and data in two dead functions of SBC2 (no call, jump or pointer to them).
 # Falls (v35): the row of balls of the bottom left (func_80078E58 from 0x8006D12C, x -0x98, y 0x68: tens as big balls,
@@ -94,7 +94,7 @@ def code(aliasv, basev, modesv):
     # per racer (s3 = index, s1 = racer, s4 = g_rider, s7 = player's head, s5 = y): x = BAR_X + (BAR_W - 16) * progress / 255
     S += ['rl:', 'lw a0, 0x60(sp)', 'jal {}'.format(PROGRESS), 'lh a1, 0(s1)', f'addiu t0, zero, {BAR_W - 16}', 'mult v0, t0', 'mflo t0',
           'addiu t1, zero, 255', 'divu t0, t1', 'mflo t0', 'lh t1, 0x18(sp)', 'nop', 'addu s0, t1, t0',
-          f'addiu s5, zero, {HEAD_Y}', 'lbu t2, 3(s1)', 'nop', 'move t3, t2', 'bne t2, s4, rl1', 'nop', 'move t3, s7',
+          f'addiu s5, zero, {HEAD_Y}', 'lbu t2, 3(s1)', 'jal rhid', 'nop',
           # SPRT 16x16: tag (len 3), 0x7C808080, y << 16 | x, clut << 16 | v << 8 | u
           'rl1:', 'lui t4, 0x300', 'sw t4, 0(s2)', 'lui t4, 0x7c80', 'ori t4, t4, 0x8080', 'sw t4, 4(s2)',
           'sll t5, s5, 16', 'andi t6, s0, 0xffff', 'or t5, t5, t6', 'sw t5, 8(s2)',
@@ -144,7 +144,7 @@ def code(aliasv, basev, modesv):
           'lw t3, 0x24(sp)', 'nop', 'addiu t3, t3, -1', 'sll t3, t3, 2', *la('a2', DATA + POSS), 'addu a2, a2, t3',
           f'addiu a3, zero, {PX}', 'jal rtext', 'addiu t0, s0, 4',
           # head (the player's with the yellow outline), then its texture page
-          'lbu t2, 3(s1)', 'nop', 'move t3, t2', 'bne t2, s4, rr4', 'nop', 'move t3, s7',
+          'lbu t2, 3(s1)', 'jal rhid', 'nop',
           'rr4:', 'move a1, s0', 'jal rhead', f'addiu a0, zero, {PX + 26}',
           'lbu t2, 3(s1)', 'nop', 'bne t2, s4, rr5', 'nop', f'addiu a0, zero, {PX + 26}', 'jal rbox', 'move a1, s0',
           'rr5:', 'jal rtp', 'nop',
@@ -203,6 +203,9 @@ def code(aliasv, basev, modesv):
           'lui a2, 1', 'jal rtile', 'ori a2, a2, 18', 'lui t0, 17', 'addu a1, a1, t0', 'lui a2, 1', 'jal rtile', 'ori a2, a2, 18',
           'lui t0, 0xfff0', 'addu a1, a1, t0',                                                # back to y (- 16)
           'lui a2, 16', 'jal rtile', 'ori a2, a2, 1', 'addiu a1, a1, 17', 'lui a2, 16', 'jal rtile', 'ori a2, a2, 1', 'jr t9', 'nop']
+    # rhid (vNN, boss) : t3 = tête du coureur de place t2 : celle du joueur (s7) pour sa place (s4 = g_rider), et le CPU
+    # dont la place vaut la tête du joueur (7 quand le joueur est Boss) prend la tête g_rider (JICCHI) : pas deux BOSS
+    S += ['rhid:', 'bne t2, s7, rh1', 'move t3, t2', 'move t3, s4', 'rh1:', 'bne t2, s4, rh2', 'nop', 'move t3, s7', 'rh2:', 'jr ra', 'nop']
     # rtile: a yellow TILE at a1 (y << 16 | x), size a2 (h << 16 | w), linked into entry s6
     S += ['rtile:', 'move t8, ra', 'lui t4, 0x300', 'sw t4, 0(s2)', f'lui t4, {0x6000 | (FRAME_RGB >> 16)}', f'ori t4, t4, {FRAME_RGB & 0xffff}',
           'sw t4, 4(s2)', 'sw a1, 8(s2)', 'sw a2, 12(s2)', 'move a0, s2', 'jal radd', 'addiu s2, s2, 16', 'jr t8', 'nop']

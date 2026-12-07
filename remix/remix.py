@@ -546,6 +546,8 @@ def apply(src,dst,verbose=True):
         assert old is None or cur==old,(p,hex(a),hex(cur),hex(old))
         d[o:o+4]=struct.pack('<I',new)
     # Boss <-> Jicchi identities (player Boss = rider 4 is shown as BOSS; the CPU rider 7 becomes Jicchi)
+    # vNN (boss) : échange fixe défait dans le paquet par remix/bosscpu.py (merge, air_merge) : choix en course selon
+    # g_rider, le CPU 7 reste le Boss sauf si le joueur est Boss ; OMT et COMB gardent l'échange des plaques
     px4(get(HM_LABEL[1]),HM_LABEL)
     e=get('/DATA/CHR/ENEMY1.FBD'); e[:]=swap_boss_jicchi(e)
     for f in ['/SBC1.BIN','/SBC2.BIN','/OMT.BIN','/COMB.BIN']:
