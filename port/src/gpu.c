@@ -834,7 +834,10 @@ static void hd_chasse(Prim *list, int n, Glyphe *gl, int ngl) {
  * SECT1-3 sous TIME, alignés à gauche). Une ligne touchée par un autre élément (hors étiquette) n'est pas recomposée ; menus,
  * tableaux et temps sans étiquette restent à la chasse du jeu. Après les colonnes du HUD (hd2d_colonnes). */
 #define GL8_MAX 1024
+#define CH_MEM 120                    /* appels (images rendues) pendant lesquels une ligne recomposée le reste */
+static struct { int y, x0, x1, nb, vu; } ch_mem[32]; static int ch_nmem, ch_appel;
 static void hd_chasse8(Prim *list, int n, Glyphe *gl, int ngl) {
+    ch_appel++;
     struct { int a, b, x0, x1, y, ok; } run[128]; int nr = 0;
     static int cg[GL8_MAX + 1]; int nc = 0;
     u8 *estgl = calloc((size_t)n + 1, 1); if (!estgl) return;
@@ -863,6 +866,19 @@ static void hd_chasse8(Prim *list, int n, Glyphe *gl, int ngl) {
             else autre = 1;
         }
         run[r].ok = etiq && !autre;
+        /* mémoire : en pleine descente, de petits glyphes de passage (8 x 8 de la même police, quelques images) frôlent
+         * parfois le bloc RECORD ; la ligne n'était alors pas recomposée pendant ces images et ses chiffres sautaient
+         * d'une chasse à l'autre (« les scores en haut à droite ont la tremblote », le propriétaire, 7 décembre 2026).
+         * Une ligne recomposée récemment (même place, même nombre de glyphes, étiquette toujours là) le reste malgré un
+         * élément qui la touche, CH_MEM appels au plus depuis la dernière fois où elle était libre. */
+        if (etiq && autre)
+            for (int k = 0; k < ch_nmem; k++)
+                if (ch_mem[k].y == y && ch_mem[k].x0 == x0 && ch_mem[k].x1 == x1 && ch_mem[k].nb == run[r].b - run[r].a && ch_appel - ch_mem[k].vu <= CH_MEM) { run[r].ok = 1; break; }
+        if (etiq && !autre) {
+            int k = 0; while (k < ch_nmem && !(ch_mem[k].y == y && ch_mem[k].x0 == x0 && ch_mem[k].x1 == x1 && ch_mem[k].nb == run[r].b - run[r].a)) k++;
+            if (k == ch_nmem) { if (ch_nmem < 32) ch_nmem++; else { k = 0; for (int q = 1; q < 32; q++) if (ch_mem[q].vu < ch_mem[k].vu) k = q; } }
+            ch_mem[k].y = y; ch_mem[k].x0 = x0; ch_mem[k].x1 = x1; ch_mem[k].nb = run[r].b - run[r].a; ch_mem[k].vu = ch_appel;
+        }
     }
     for (int r = 0; r < nr; r++) {
         if (!run[r].ok) continue;
