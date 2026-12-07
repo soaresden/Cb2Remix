@@ -36,26 +36,34 @@ static double now_ms(void) { static LARGE_INTEGER f; LARGE_INTEGER t; if (!f.Qua
 #else
 static double now_ms(void) { return 0; }
 #endif
+static double cl_ms, cl_max, cl_tot; static u32 cl_f; static int cl_nf, cl_nb, cl_ns, cl_n0, cl_nc;   /* classement (fx_classify) */
+static double pr_rs[64];                       /* neige différée, par tranche (somme des cœurs) */
 static int prof = -1; static double pr_t0, pr_draw, pr_post, pr_res, ab_d, ab_p; static int pr_nd, pr_np, ab = -1;
 static void prof_show(void) {
-    if (pr_np >= 100) { fprintf(stderr, "fx : dessin %.2f ms (%d lots, dont neige différée %.2f ms), retouche %.2f ms (%d images)\n", pr_draw / pr_np, pr_nd, pr_res / pr_np, pr_post / pr_np, pr_np); pr_draw = pr_post = pr_res = 0; pr_nd = pr_np = 0; }
+    if (pr_np >= 100) { pr_res = 0; for (int i = 0; i < 64; i++) { pr_res += pr_rs[i]; pr_rs[i] = 0; } fprintf(stderr, "fx : dessin %.2f ms (%d lots, dont neige différée %.2f ms tous cœurs), retouche %.2f ms (%d images)\n", pr_draw / pr_np, pr_nd, pr_res / pr_np, pr_post / pr_np, pr_np); pr_draw = pr_post = pr_res = 0; pr_nd = pr_np = 0; }
 }
 
 /* ------------------------------------------------------------------ réglages fins (FX_TUNE="nom=valeur,..." pour essayer) */
 static struct { const char *n; float v; } T[] = {
-    { "gs", 7.0f },     /* grain : taille (unités de la caméra) */
+    /* Grain et relief : une suite de tailles (x 3 de l'une à l'autre) dont ne paraissent que celles qui font, à
+     * l'écran, entre 2^x et 27 x 2^x pixels (fondu en entrée et en sortie, la somme des parts reste la même) : de près
+     * les petites, au loin les grandes, la neige a le même aspect à toutes les distances (avant : quatre tailles fixes,
+     * effacées une à une en s'éloignant, la neige redevenait plate et blanche au loin et le détail « se construisait »
+     * en approchant ; les grandes tailles, vues de près, faisaient des vagues grises : elles s'effacent avant) */
+    { "gs", 7.0f },     /* grain : taille de référence (unités de la caméra) */
     { "ga", 0.025f },   /* grain : variation de blancheur */
-    { "h1", 420.0f }, { "p1", 0.0f },   /* relief, 4 tailles (unités de la caméra) et leurs pentes : ondulations, */
-    { "h2", 110.0f }, { "p2", 0.0f },    /* mottes (coupées : elles faisaient des vagues grises), */
-    { "h3", 30.0f },  { "p3", 0.07f },   /* grains, */
-    { "h4", 10.0f },  { "p4", 0.10f },   /* grain fin (seulement tout près) : poudreuse, relief à peine visible */
+    { "gx", 2.0f },     /* grain : log2 de la taille à l'écran (pixels) où une taille commence à paraître ; une seule à la fois */
+    { "rh", 10.0f },    /* relief : taille de référence (unités de la caméra) */
+    { "rp", 0.11f },    /* relief : pente (une taille pleine à la fois) : poudreuse, relief à peine visible */
+    { "rm", 2.0f },     /* relief : étendue des tailles visibles (en facteurs 3) : de 2^rx à 3^rm x 2^rx pixels */
+    { "rx", 2.0f },     /* relief : log2 de la taille à l'écran (pixels) où une taille commence à paraître */
     { "amb", 0.60f },   /* part de lumière ambiante (ciel) dans l'ombrage du relief */
     { "cs", 10.0f },    /* paillettes : taille de cellule */
     { "sd", 0.85f },    /* paillettes : part des cellules qui ont un cristal */
     { "st", 0.50f },    /* paillettes : inclinaison des facettes */
     { "sl", 0.985f },   /* paillettes : cosinus du lobe de reflet */
     { "si", 1.0f },     /* paillettes : intensité */
-    { "exp", 1.05f },   /* exposition de la neige (compense l'ombrage moyen du relief : la teinte moyenne de chaque
+    { "exp", 1.0f },   /* exposition de la neige (compense l'ombrage moyen du relief : la teinte moyenne de chaque
                          * texture du jeu reste la même) */
     { "lx", -0.40f }, { "ly", -0.75f }, { "lz", 0.55f },   /* direction du soleil (vers le soleil), par rapport à la caméra */
     { "aor", 130.0f },  /* occlusion : rayon (unités de la caméra) */
@@ -70,12 +78,13 @@ static struct { const char *n; float v; } T[] = {
     { "wall", 0.50f },  /* paroi : composante verticale de la normale au-dessous de laquelle ce n'est plus un sol (60 degrés) */
     { "smn", 0.94f }, { "smx", 1.05f },   /* ombrage du relief borné : jamais de taches grises */
     { "nc", 0.30f },    /* neige : part gardée de l'écart des texels à leur niveau local (carrés gris de la texture) */
-    { "na", 0.25f },    /* neige : part gardée de l'écart du niveau local à la neige blanche (dégradés, raccords) */
-    { "nm", 28.0f },    /* neige : niveau de la neige blanche (sur 31) */
-    { "dbg", 0.0f },    /* 1 : neige repérée ; 2 : statistiques (à partir de l'image dbf) */
+    { "nm", 28.0f },    /* neige : niveau d'une page sans texel de neige (sur 31) */
+    { "lr", 6.0f },     /* éclairage du jeu sur la neige : rayon du lissage (pixels d'origine) */
+    { "dbg", 0.0f },    /* 1 : neige repérée ; 2 : statistiques (à partir de l'image dbf) ; 10 : damier des coordonnées du bruit
+                           (raccords entre morceaux) ; 11 : sol / paroi ; 13 : suivi des morceaux ; 14 : empreinte d'un pixel */
     { "dbf", 0.0f },
 };
-enum { GS, GA, H1, P1, H2, P2, H3, P3, H4, P4, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, AOS, FZ0, FZS, FMX, EMIN, SCO, WALL, SMN, SMX, NC, NA, NM, DBG, DBF, NT };
+enum { GS, GA, GX, RH, RP, RM, RX, AMB, CS, SD, ST, SL, SI, EXPO, LX, LY, LZ, AOR, AOK, AOS, FZ0, FZS, FMX, EMIN, SCO, WALL, SMN, SMX, NC, NM, LR, DBG, DBF, NT };
 static int tuned;
 static void tune(void) {
     if (tuned) return; tuned = 1;
@@ -102,23 +111,50 @@ static u16 texel(const FxPoly *p, int u, int v) {
  * Les textures de neige du jeu ont deux échelles : un modelé lent (bosses, dégradés peints, raccords d'un carreau à
  * l'autre, parfois des carreaux en dégradé posés à côté de carreaux unis) et des carrés gris d'un ou deux texels, qui
  * font des taches une fois agrandis. Chaque texel garde nc (30 %) de son écart à son niveau local (moyenne des blocs de
- * 8 x 8 texels de la page, interpolée entre leurs centres), et ce niveau local garde na (25 %) de son écart à la neige
- * blanche nm (même valeur partout : la teinte de chaque texel ne dépend que de lui et de ses voisins de la page). Ce
- * qui est continu dans le jeu le reste, d'un triangle à l'autre ; les raccords et dégradés du jeu sont adoucis, pas
- * remplacés. (Avant : chaque triangle était ramené à la teinte moyenne de son seul rectangle d'UV, arrondie à 5 bits,
+ * 8 x 8 texels de la page, interpolée entre leurs centres, pris parmi les blocs que couvre le triangle) : la teinte de
+ * chaque texel ne dépend que de lui et de ses voisins de la page. Ce qui est continu dans le jeu le reste, d'un triangle
+ * à l'autre, et la neige garde la luminosité du jeu (rapprochée du blanc, elle était 5 à 45 % plus claire). (Avant : chaque triangle était ramené à la teinte moyenne de son seul rectangle d'UV, arrondie à 5 bits,
  * l'écart au quart pris en entiers l'effaçait presque : les triangles proches, découpés par le jeu, avaient chacun leur
- * gris plat, facettes du maillage.) Calcul en virgule flottante, couleur des sommets comprise, tramé sur l'image
- * agrandie (pas de paliers de 1/32 qui dessineraient les triangles). */
+ * gris plat, facettes du maillage.) Calcul en virgule flottante, couleur des sommets comprise ; la couleur est gardée
+ * au 1/8 de pas de 5 bits (bits FX_FRAC, rendus par fx_post : ni paliers de 1/32 ni grain de tramage). */
 #define NB FX_NB                                /* blocs par côté de page (256 texels) */
 #define NTN FX_NTN
-typedef struct { int pg_x, pg_y, depth, clut_x, clut_y; u32 sig, chk, used; } NTab;
+typedef struct { int pg_x, pg_y, depth, clut_x, clut_y; u32 sig, chk, used, vg; } NTab;
 static NTab ntab[NTN];                         /* une table par texture (page + palette) ; jamais refaite sur place : une
                                                 * texture qui change prend une autre case (les images en cours de dessin
                                                 * ou à interpoler gardent la leur) */
-float fx_nbase[FX_NTN][FX_NB * FX_NB][3];      /* par case et par bloc : (1 - nc) niveau local, rapproché de la neige blanche */
+float fx_nbase[FX_NTN][FX_NB * FX_NB][3];      /* par case et par bloc de 8 x 8 texels : niveau local de la texture */
 float fx_nk = 0.3f;                            /* part gardée de l'écart des texels (nc) */
 static int ntab_mru;
+/* Écritures dans la mémoire vidéo d'origine (gpu.c : chargements, copies, remplissages, dessin) : date de la dernière
+ * écriture par carreau de 64 x 64. L'empreinte d'une page (lecture de 32 000 mots) n'est refaite que si un carreau de la
+ * page ou de sa palette a été écrit depuis la dernière vérification (avant : à chaque image et pour chaque texture, en
+ * tout 1 à 2 ms par image dans le fil de l'émulation, qu'elle retardait). */
+static u32 vgen[8 * 16], vclock = 1;
+u32 fx_vread = 1;                              /* change à chaque lecture des dates (gpu.c : dessin noté de nouveau) */
+void fx_vram_dirty(int x, int y, int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    if (w > 1024) w = 1024; if (h > 512) h = 512;
+    u32 c = ++vclock;
+    int tx0 = (x & 1023) >> 6, nx = ((x & 63) + w + 63) >> 6, ty0 = (y & 511) >> 6, ny = ((y & 63) + h + 63) >> 6;
+    if (nx > 16) nx = 16; if (ny > 8) ny = 8;
+    for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) vgen[((ty0 + j) & 7) * 16 + ((tx0 + i) & 15)] = c;
+}
+static u32 vtiles(int x, int y, int w, int h) {  /* date la plus récente des carreaux du rectangle */
+    u32 m = 0;
+    int tx0 = (x & 1023) >> 6, nx = ((x & 63) + w + 63) >> 6, ty0 = (y & 511) >> 6, ny = ((y & 63) + h + 63) >> 6;
+    if (nx > 16) nx = 16; if (ny > 8) ny = 8;
+    for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) { u32 g = vgen[((ty0 + j) & 7) * 16 + ((tx0 + i) & 15)]; if (g > m) m = g; }
+    return m;
+}
+static u32 ntab_vg(const FxPoly *p) {
+    int w = p->pg_depth == 0 ? 64 : p->pg_depth == 1 ? 128 : 256, nc = p->pg_depth == 0 ? 16 : p->pg_depth == 1 ? 256 : 0;
+    u32 a = vtiles(p->pg_x, p->pg_y, w, 256), b = nc ? vtiles(p->clut_x, p->clut_y, nc, 1) : 0;
+    fx_vread++;
+    return a > b ? a : b;
+}
 static u32 ntab_sig(const FxPoly *p) {         /* empreinte de la page brute et de sa palette */
+    cl_ns++;
     int w = p->pg_depth == 0 ? 64 : p->pg_depth == 1 ? 128 : 256, nc = p->pg_depth == 0 ? 16 : p->pg_depth == 1 ? 256 : 0;
     u32 h = 2166136261u, h2 = 0;
     for (int y = 0; y < 256; y += 2) {         /* (une ligne sur deux : une texture est chargée d'un bloc) */
@@ -130,17 +166,20 @@ static u32 ntab_sig(const FxPoly *p) {         /* empreinte de la page brute et 
     return h ? h : 1;
 }
 static void ntab_build(int slot, const FxPoly *p) {
-    tune(); fx_nk = P_(NC);
+    tune(); fx_nk = P_(NC); cl_nb++;
     static float s[NB * NB][4];
     memset(s, 0, sizeof s);
-    for (int v = 0; v < 256; v++) for (int u = 0; u < 256; u++) {
-        u16 t = texel(p, u, v); if (!t) continue;      /* transparent */
+    for (int v = 0; v < 256; v += 2) for (int u = 0; u < 256; u += 2) {   /* (un texel sur 4 : 16 par bloc, 4 fois moins cher) */
+        u16 t = texel(p, u + (v >> 1 & 1), v); if (!t) continue;      /* transparent */
         int r = t & 31, g = (t >> 5) & 31, b = (t >> 10) & 31;
         int mn = r < g ? (r < b ? r : b) : (g < b ? g : b), mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
         if (mx - mn > 10) continue;                     /* couleurs d'une autre texture de la page */
         float *c = s[(v >> 3) * NB + (u >> 3)]; c[0] += r; c[1] += g; c[2] += b; c[3] += 1;
     }
-    /* blocs vides (hors des textures de neige) : remplis par leurs voisins, pour l'interpolation au bord */
+    /* blocs vides (hors des textures de neige) : remplis par leurs voisins, pour l'interpolation au bord ; la moyenne de
+     * la page (pm, plus bas) ne compte que les texels lus */
+    float ps0 = 0, pn0 = 0;
+    for (int k = 0; k < NB * NB; k++) { ps0 += 0.30f * s[k][0] + 0.59f * s[k][1] + 0.11f * s[k][2]; pn0 += s[k][3]; }
     for (int pass = 0; pass < 3; pass++) {
         static float d[NB * NB][4]; memcpy(d, s, sizeof s);
         for (int j = 0; j < NB; j++) for (int i = 0; i < NB; i++) {
@@ -157,12 +196,13 @@ static void ntab_build(int slot, const FxPoly *p) {
         }
         memcpy(s, d, sizeof s);
     }
-    /* texel t -> (1 - nc) L + nc t + (nm - lum(L)) (1 - na) : seule la partie qui ne dépend pas du texel est gardée
-     * (linéaire en L : l'interpolation entre les blocs donne le même résultat) */
+    /* texel t -> L + nc (t - L), L : niveau local (interpolé entre les blocs). Avant : L rapproché du blanc (nm), la
+     * neige ressortait plus claire que dans le jeu (5 à 7 %, 45 % de nuit) et blanche dans les lieux sombres ; rapprochée
+     * de la moyenne de la page, plus sombre (10 %, la roche de la page comptait). Le niveau local est celui du jeu. */
+    float pm = pn0 > 0 ? ps0 / pn0 : P_(NM);
     for (int k = 0; k < NB * NB; k++) {
-        float L[3]; for (int q = 0; q < 3; q++) L[q] = s[k][3] > 0 ? s[k][q] / s[k][3] : P_(NM);
-        float lu = 0.30f * L[0] + 0.59f * L[1] + 0.11f * L[2], sh = (P_(NM) - lu) * (1 - P_(NA));
-        for (int q = 0; q < 3; q++) fx_nbase[slot][k][q] = (1 - P_(NC)) * L[q] + sh;
+        float L[3]; for (int q = 0; q < 3; q++) L[q] = s[k][3] > 0 ? s[k][q] / s[k][3] : pm;
+        for (int q = 0; q < 3; q++) fx_nbase[slot][k][q] = L[q];
     }
 }
 /* case de la texture du polygone (1..NTN), 0 : aucune de libre */
@@ -176,8 +216,11 @@ static int ntab_get(const FxPoly *p) {
     if (f >= 0) {
         NTab *T = &ntab[f];
         if (T->chk == now) { T->used = now; ntab_mru = f; return f + 1; }
-        u32 sg = ntab_sig(p);
         T->chk = now;
+        u32 vg = ntab_vg(p);
+        if (vg <= T->vg) { T->used = now; ntab_mru = f; return f + 1; }   /* rien d'écrit dans la page ni la palette */
+        T->vg = vclock;
+        u32 sg = ntab_sig(p);
         if (sg == T->sig) { T->used = now; ntab_mru = f; return f + 1; }
         T->sig = 0;                               /* texture changée : l'ancienne case n'est plus trouvée (mais reste lisible) */
         T->used = now;
@@ -189,24 +232,37 @@ static int ntab_get(const FxPoly *p) {
         if (ntab[i].used && age < 8) continue;
         if (b < 0 || !ntab[i].used || age > bu) { b = i; bu = ntab[i].used ? age : 0xffffffffu; }
     }
-    if (b < 0) return 0;
+    if (b < 0) {                                  /* toutes servies dans les 8 dernières images : la plus ancienne quand même
+                                                   * (avant : pas de table, la neige restait celle d'origine, carrés nets) */
+        cl_n0++;
+        for (int i = 0; i < NTN; i++) { u32 age = now - ntab[i].used; if (b < 0 || age > bu) { b = i; bu = age; } }
+    }
     NTab *T = &ntab[b];
+    if (prof > 0 && getenv("FX_NTAB")) fprintf(stderr, "ntab %u : case %d page %d,%d prof %d clut %d,%d\n", now, b, p->pg_x, p->pg_y, p->pg_depth, p->clut_x, p->clut_y);
     T->pg_x = p->pg_x; T->pg_y = p->pg_y; T->depth = p->pg_depth; T->clut_x = p->clut_x; T->clut_y = p->clut_y;
     ntab_build(b, p);
-    T->sig = ntab_sig(p); T->chk = now; T->used = now; ntab_mru = b;
+    T->sig = ntab_sig(p); T->chk = now; T->used = now; T->vg = vclock; ntab_mru = b;
     return b + 1;
 }
-/* cache par texture (page, palette, rectangle d'UV) ; refait si les texels échantillonnés changent */
-typedef struct { u32 key, sum; int snow; } CEnt;
-#define CN 4096
+/* cache par texture (page, palette, rectangle d'UV) ; refait si les texels échantillonnés changent (vérifiés seulement
+ * si un carreau de la page ou de la palette a été écrit depuis). Avec 4096 cases, les ~1 100 polygones d'une image se
+ * chassaient l'un l'autre et les statistiques (jusqu'à 1 024 texels) étaient refaites : ~1,5 ms par image du jeu sur le
+ * fil de l'émulation, pointes à 15-90 ms ; 65 536 cases et les dates des carreaux : ~0,3 ms, pire < 1 ms. */
+typedef struct { u32 key, sum, vg; int snow; } CEnt;
+#define CN 65536
 static CEnt cache[CN];
 static int tex_snow(const FxPoly *p, int u0, int v0, int u1, int v1) {
     u32 k = (u32)p->pg_x * 73856093u ^ (u32)p->pg_y * 19349663u ^ (u32)p->pg_depth * 83492791u ^ (u32)p->clut_x * 2654435761u
           ^ (u32)p->clut_y * 40503u ^ ((u32)u0 | (u32)v0 << 8 | (u32)u1 << 16 | (u32)v1 << 24) * 2246822519u;
     if (!k) k = 1;
+    CEnt *e = &cache[(k * 2654435761u) >> 16];
+    u32 vg = ntab_vg(p);
+    if (e->key == k && vg <= e->vg) {
+        fx_snow_moy = e->snow ? (u16)(0x8000 | (fx_snow ? ntab_get(p) : 0)) : 0;
+        return e->snow;
+    }
     u32 sum = 2166136261u;
     for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) sum = (sum ^ texel(p, u0 + (u1 - u0) * i / 3, v0 + (v1 - v0) * j / 3)) * 16777619u;
-    CEnt *e = &cache[(k * 2654435761u) >> 20];
     int snow;
     if (e->key == k && e->sum == sum) snow = e->snow;
     else {
@@ -225,12 +281,25 @@ static int tex_snow(const FxPoly *p, int u0, int v0, int u1, int v1) {
         snow = n >= 4 && nsnow * 100 >= n * 85 && ncol * 100 <= n * 4 && ndark * 100 <= n * 5;
         e->key = k; e->sum = sum; e->snow = snow;
     }
+    e->vg = vclock;
     /* texture de neige : 0x8000 | case de sa table (0x8000 seul : neige sans table, texture d'origine) */
     fx_snow_moy = snow ? (u16)(0x8000 | (fx_snow ? ntab_get(p) : 0)) : 0;
     return snow;
 }
 u16 fx_snow_moy;
+static int fx_classify_(const FxPoly *p);
+/* FX_PROF : temps du classement par image du jeu (fil de l'émulation : il la retarde), tables construites */
 int fx_classify(const FxPoly *p) {
+    if (prof < 0) prof = getenv("FX_PROF") != 0;
+    if (prof <= 0) return fx_classify_(p);
+    if (P->frames != cl_f) {
+        if (cl_ms > cl_max) cl_max = cl_ms;
+        cl_tot += cl_ms; cl_ms = 0; cl_f = P->frames;
+        if (++cl_nf >= 200) { fprintf(stderr, "fx classement : %.3f ms par image du jeu, pire %.2f ms, %d tables construites, %d empreintes, %d polygones par image\n", cl_tot / cl_nf, cl_max, cl_nb, cl_ns, cl_nc / cl_nf); cl_nf = 0; cl_nc = 0; cl_tot = cl_max = 0; cl_nb = cl_ns = 0; }
+    }
+    cl_nc++; double t0 = now_ms(); int r = fx_classify_(p); cl_ms += now_ms() - t0; return r;
+}
+static int fx_classify_(const FxPoly *p) {
     fx_snow_moy = 0;
     if (!p->has3d || p->semi) return 0;
     for (int i = 0; i < 3; i++) {             /* couleurs des sommets : neutres ou bleutées */
@@ -251,10 +320,10 @@ static FxG gh, gi;                             /* image agrandie, image interpol
 static FxG *g_for(const u16 *buf) { return !buf ? 0 : buf == gpu_hvram ? &gh : buf == gpu_ivram ? &gi : 0; }
 static int g_alloc(FxG *g, int S) {
     if (g->w && g->S == S) return 1;
-    free(g->w); free(g->info); g->w = 0; g->info = 0; g->S = 0;
+    free(g->w); free(g->info); free(g->sh); g->w = 0; g->info = 0; g->sh = 0; g->S = 0;
     size_t n = (size_t)1024 * S * 512 * S;
-    g->w = calloc(n, sizeof *g->w); g->info = calloc(n, sizeof *g->info);
-    if (!g->w || !g->info) { free(g->w); free(g->info); g->w = 0; g->info = 0; return 0; }
+    g->w = calloc(n, sizeof *g->w); g->info = calloc(n, sizeof *g->info); g->sh = calloc(n, 1);
+    if (!g->w || !g->info || !g->sh) { free(g->w); free(g->info); free(g->sh); g->w = 0; g->info = 0; g->sh = 0; return 0; }
     g->S = S;
     return 1;
 }
@@ -318,6 +387,11 @@ static inline float flog2(float x) {           /* x > 0 ; écart < 0,005 */
     float m = (float)(v.u & 0x7fffff) * (1.0f / 8388608.0f);
     return (float)((int)((v.u >> 23) & 255) - 127) + m * (1.3466f - 0.3466f * m);
 }
+static inline float fexp2(float x) {           /* 2^x (x > -126) ; écart < 0,2 % */
+    int i = ifloor(x); float f = x - (float)i;
+    union { float f; u32 u; } v = { 1 + f * (0.6565f + 0.3435f * f) };
+    v.u += (u32)i << 23; return v.f;
+}
 /* table de permutation (1024 cases) : hachage des coins du bruit, bien moins cher que hsh (période 1024 cases) */
 static u16 PERM[1024]; static float PV[1024];
 static void perm_init(void) {
@@ -367,10 +441,57 @@ static void to_model(const Frame *f, const double r[3], double o[3]) {
 }
 
 /* passages caméra -> modèle (matrice 3 x 3, lignes) des derniers triangles cohérents de l'image du jeu en cours */
-typedef struct { double L[9]; u32 tag; } FxMap;
+typedef struct { double L[9], sc; u32 tag; } FxMap;
 static FxMap maps[8]; static int nmaps;
 static inline void mapv(const double L[9], const double v[3], double o[3]) {
     for (int r = 0; r < 3; r++) o[r] = L[r * 3] * v[0] + L[r * 3 + 1] * v[1] + L[r * 3 + 2] * v[2];
+}
+/* Morceaux du décor. Le sol est fait de morceaux qui ont chacun leur origine (même orientation, échelle 1 ou 0,5) : le
+ * bruit pris dans les coordonnées de chaque morceau changeait d'un coup à leurs raccords (coutures : grain, relief et
+ * paillettes décalés d'un morceau à l'autre). Chaque triangle note la position de la caméra dans son morceau (pc, en
+ * unités de la caméra) ; un point du morceau est à W - pc + sc m dans un repère commun, W étant la position de la
+ * caméra dans ce repère : la même pour tous les morceaux d'une image. W est suivi d'une image à l'autre : un morceau
+ * déjà vu à l'image précédente (même échelle, caméra déplacée de moins de PC_TOL) ne bouge pas dans le repère commun,
+ * donc W avance comme la caméra dans ce morceau. Le bruit reste collé au décor et continu d'un morceau à l'autre. */
+#define PC_TOL 600.0
+typedef struct { double oc[3], sc; } FxPc;
+static FxPc pcur[64], pprev[64]; static int npcur, npprev, pc_known; static u32 pc_tag = 0xffffffffu;
+static double pc_W[3], pc_ring[64][3];         /* W courant ; W de chaque image notée (lu au dessin) */
+static void piece_note(FxV *v0, const double oc[3], double sc, u32 tag) {
+    if (tag != pc_tag) {                       /* nouvelle image du jeu */
+        memcpy(pprev, pcur, sizeof *pcur * npcur); npprev = npcur; npcur = 0; pc_tag = tag; pc_known = 0;
+        memcpy(pc_ring[tag & 63], pc_W, sizeof pc_W);
+    }
+    int f = -1;
+    for (int i = 0; i < npcur; i++) {
+        const FxPc *q = &pcur[i]; double dx = oc[0] - q->oc[0], dy = oc[1] - q->oc[1], dz = oc[2] - q->oc[2];
+        if (fabs(sc - q->sc) < 1e-3 * sc && dx * dx + dy * dy + dz * dz < 4) { f = i; break; }
+    }
+    if (f < 0 && npcur < 64) {
+        FxPc *q = &pcur[npcur++]; memcpy(q->oc, oc, sizeof q->oc); q->sc = sc;
+        if (!pc_known) {                       /* le premier morceau déjà vu donne le déplacement de la caméra */
+            int b = -1; double bd = PC_TOL * PC_TOL;
+            for (int i = 0; i < npprev; i++) {
+                const FxPc *r = &pprev[i]; if (fabs(sc - r->sc) >= 1e-3 * sc) continue;
+                double dx = oc[0] - r->oc[0], dy = oc[1] - r->oc[1], dz = oc[2] - r->oc[2], d = dx * dx + dy * dy + dz * dz;
+                if (d < bd) { bd = d; b = i; }
+            }
+            if (b >= 0) {
+                for (int c = 0; c < 3; c++) pc_W[c] += oc[c] - pprev[b].oc[c];
+                memcpy(pc_ring[tag & 63], pc_W, sizeof pc_W); pc_known = 1;
+                if (P_(DBG) == 13) fprintf(stderr, "W %u : %.1f %.1f %.1f (camera %.1f)\n", tag, pc_W[0], pc_W[1], pc_W[2], sqrt(bd));
+            }
+        }
+    }
+    for (int c = 0; c < 3; c++) v0->pc[c] = (float)oc[c];
+    v0->ps = (int)(tag & 63) + 1;
+}
+/* repère commun : décalage du triangle (fx_tri_begin) */
+static int piece_off(const FxV *v0, float o[3]) {
+    if (!v0->ps) return 0;
+    const double *W = pc_ring[v0->ps - 1];
+    for (int c = 0; c < 3; c++) o[c] = (float)(W[c] - v0->pc[c]);
+    return 1;
 }
 void fx_fix(FxV *v0, FxV *v1, FxV *v2, u32 tag) {
     FxV *v[3] = { v0, v1, v2 };
@@ -393,9 +514,12 @@ void fx_fix(FxV *v0, FxV *v1, FxV *v2, u32 tag) {
         /* L : a -> am, b -> bm, nv -> sc nm (vue = sc R modèle, donc L = R^T / sc) */
         double c23[3], c31[3], c12[3]; cross3(b, nv, c23); cross3(nv, a, c31); cross3(a, b, c12);
         double det = dot3(a, c23); if (fabs(det) < 1e-9) return;
-        FxMap m; m.tag = tag;
+        FxMap m; m.tag = tag; m.sc = sc;
         for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++)
             m.L[r * 3 + k] = (am[r] * c23[k] + bm[r] * c31[k] + sc * nm[r] * c12[k]) / det;
+        { double mv[3] = { -V[0][0], -V[0][1], -V[0][2] }, o[3], oc[3]; mapv(m.L, mv, o);
+          for (int c = 0; c < 3; c++) oc[c] = sc * (M[0][c] + o[c]);
+          piece_note(v0, oc, sc, tag); }
         for (int i = 0; i < nmaps; i++) if (maps[i].tag == tag) {      /* déjà connu (même morceau, même caméra) */
             double d = 0; for (int k = 0; k < 9; k++) d = fmax(d, fabs(maps[i].L[k] - m.L[k]));
             if (d < 0.01 / sc) { if (i) { FxMap t = maps[i]; memmove(maps + 1, maps, sizeof *maps * i); maps[0] = t; } return; }
@@ -419,6 +543,9 @@ void fx_fix(FxV *v0, FxV *v1, FxV *v2, u32 tag) {
             }
             if (!nok) continue;
             for (int j = 0; j < 3; j++) if (j != an && !ok[j]) for (int c = 0; c < 3; c++) v[j]->m[c] = (float)pr[j][c];
+            { double mv[3] = { -V[an][0], -V[an][1], -V[an][2] }, o[3], oc[3]; mapv(maps[i].L, mv, o);
+              for (int c = 0; c < 3; c++) oc[c] = maps[i].sc * (M[an][c] + o[c]);
+              piece_note(v0, oc, maps[i].sc, tag); }
             return;
         }
     }
@@ -479,7 +606,7 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
     if (mat != 1 || !fx_snow) return;
     /* neige sans relief possible (pas un sol, sommets de morceaux différents, objet du rider) : couleur de la neige
      * seulement, ombrage neutre, pour ne pas ressortir plus clair que la neige voisine */
-    t->info = FX_3D | FX_SNOW | (obj ? FX_OBJ : 0) | 128;
+    t->info = FX_3D | FX_SNOW | (obj ? FX_OBJ : 0) | (P_(DBG) == 11 ? 50 : 128);
     if (!(v[0]->ok && v[1]->ok && v[2]->ok) || fx_hp < 1 || obj) return;
     /* positions dans la caméra (V) et dans le modèle (M) */
     double V[3][3], M[3][3]; Frame f;
@@ -511,7 +638,7 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
     }
     /* paroi (plus raide que 60 degrés : la verticale du monde est l'axe y du modèle du décor) : roche grise prise pour de
      * la neige à ses texels (canyons) ; ni relief ni paillettes, et pas la couleur de la neige */
-    if (fabs(f.nm[1]) < P_(WALL)) { t->info = FX_3D; return; }
+    if (fabs(f.nm[1]) < P_(WALL)) { t->info = P_(DBG) == 11 ? FX_3D | FX_SNOW | 15 : FX_3D; return; }
     for (int c = 0; c < 3; c++) f.cs[c] = sc * nv[c];
     cross3(f.dV2, f.cs, f.c23); cross3(f.cs, f.dV1, f.c31); cross3(f.dV1, f.dV2, f.c12);
     f.det = dot3(f.dV1, f.c23);
@@ -519,15 +646,17 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
     /* caméra (origine de son espace) et soleil (fixé par rapport à la caméra), dans le modèle */
     double r[3] = { -V[0][0], -V[0][1], -V[0][2] }, o[3];
     to_model(&f, r, o);
-    for (int c = 0; c < 3; c++) { t->c[c] = (float)(M[0][c] + o[c]); t->n[c] = (float)f.nm[c]; }
+    /* Relief, paillettes et taille d'un pixel sur la surface sont calculés autour de la verticale (côté caméra), la même
+     * pour tous les triangles : avec la normale de chaque triangle, l'ombrage du relief, le fondu des détails (taille
+     * d'un pixel vu en biais) et les paillettes changeaient d'un coup d'un triangle à l'autre (traits le long des
+     * arêtes du sol). L'ombrage propre de chaque triangle reste celui du jeu (couleurs des sommets). */
+    for (int c = 0; c < 3; c++) { t->c[c] = (float)(M[0][c] + o[c]); t->n[c] = c == 1 ? (f.nm[1] < 0 ? -1.0f : 1.0f) : 0.0f; }
     double lw[3] = { P_(LX), P_(LY), P_(LZ) };
     to_model(&f, lw, o);
     double lo = sqrt(dot3(o, o)); if (lo < 1e-9) return;
     for (int c = 0; c < 3; c++) t->L[c] = (float)(o[c] / lo);
-    /* plan du bruit : celui des deux axes du modèle les plus proches de la surface */
-    double ax = fabs(f.nm[0]), ay = fabs(f.nm[1]), az = fabs(f.nm[2]);
-    if (ay >= ax && ay >= az) { t->ia = 0; t->ib = 2; } else if (ax >= az) { t->ia = 2; t->ib = 1; } else { t->ia = 0; t->ib = 1; }
-    for (int c = 0; c < 3; c++) { t->ta[c] = c == t->ia; t->tb[c] = c == t->ib; }
+    /* plan du bruit : le plan horizontal du modèle (x, z) pour tous (les parois sont écartées plus haut) : avant, le plan
+     * le plus proche de chaque triangle, qui pouvait changer d'un triangle à l'autre sur une pente (couture) */
     for (int k = 0; k < 3; k++) {
         double a0 = M[0][k] * q[0], a1 = M[1][k] * q[1], a2 = M[2][k] * q[2];
         t->m0[k] = (w[0] * a0 + w[1] * a1 + w[2] * a2) * inv;
@@ -535,6 +664,7 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
         t->my[k] = (B[0] * a0 + B[1] * a1 + B[2] * a2) * inv;
     }
     t->k = (float)sc;
+    if (!piece_off(v[0], t->o)) t->o[0] = t->o[1] = t->o[2] = 0;
     t->fpk = (float)(1.0 / (fx_hp * S));
     t->mode = 2;
     if (P_(DBG) == 2) {
@@ -544,13 +674,23 @@ void fx_tri_begin(FxTri *t, const float z[3], const FxV *v[3], int mat, const s6
 }
 
 /* ombrage et paillettes d'un pixel de neige ; q = 1/z au pixel. Tailles en unités de la caméra. */
-static float ihs[4], igs;                      /* 1 / tailles du relief et du grain */
-static void inv_init(void) { for (int o = 0; o < 4; o++) ihs[o] = 1 / P_(H1 + 2 * o); igs = 1 / P_(GS); }
+enum { NO = 10 };                               /* tailles : référence x 3^(k - 3), k = 0..9 */
+static float ihs[NO], igs[NO], lhs0, lgs0;     /* 1 / tailles du relief et du grain ; log2 de la plus petite */
+static float RC[NO], RSN[NO];                  /* rotation de chaque taille (les motifs ne s'alignent pas) */
+#define L3 1.5849625f                          /* log2(3) */
+static void inv_init(void) {
+    for (int o = 0; o < NO; o++) {
+        float m = powf(3.0f, (float)(o - 3));
+        ihs[o] = 1 / (P_(RH) * m); igs[o] = 1 / (P_(GS) * m);
+        RC[o] = cosf(o * 2.3999632f); RSN[o] = sinf(o * 2.3999632f);
+    }
+    lhs0 = log2f(P_(RH)) - 3 * L3; lgs0 = log2f(P_(GS)) - 3 * L3;
+}
 /* cv^0,75 : un pixel vu en biais couvre plus de surface (1/cv dans un sens) ; un peu moins pour garder du détail */
 static inline float anis(float cv) { return sqrtf(cv * sqrtf(cv)); }
 /* ce qui ne dépend que du regard (direction de l'œil, taille d'un pixel sur la surface, demi-vecteur du reflet) : varie
  * lentement, calculé une fois par bloc de 4 pixels d'une ligne (au centre du bloc) */
-typedef struct { float Hh[3], fpe, ifp, lf; } FxView;
+typedef struct { float Hh[3], fpe, lf, lfp; } FxView;
 static void snow_view(const FxTri *t, double q, double dx, double dy, FxView *o) {
     double iz = 1.0 / q;
     float V[3];
@@ -558,13 +698,24 @@ static void snow_view(const FxTri *t, double q, double dx, double dy, FxView *o)
     float dl = sqrtf(V[0] * V[0] + V[1] * V[1] + V[2] * V[2]); if (dl < 1e-3f) dl = 1e-3f;
     { float il = 1 / dl; V[0] *= il; V[1] *= il; V[2] *= il; }
     const float *n = t->n, *L = t->L;
-    float cv = fabsf(n[0] * V[0] + n[1] * V[1] + n[2] * V[2]);
-    o->fpe = (float)iz * t->fpk * fx_step / anis(cv > 0.06f ? cv : 0.06f);   /* taille d'un pixel (ou d'un bloc) sur la surface, allongée en biais */
-    o->ifp = 0.5f / o->fpe;                                         /* vis(c, 2 fpe) = clampf(c ifp - 1, 0, 1) */
+    (void)n;
+    /* taille d'un pixel (ou d'un bloc) sur la surface, allongée en biais : tirée des dérivées à l'écran des coordonnées
+     * du bruit (plan x, z du triangle, exactes) ; petit côté^0,25 x grand côté^0,75 (un peu moins que le grand côté : on
+     * garde du détail en biais). Avant : de la position de la caméra estimée pour chaque triangle, qui variait d'un
+     * triangle à l'autre ; vue en biais, la taille faisait des sauts (fondu du détail différent de part et d'autre
+     * des arêtes). */
+    {
+        double a0 = (t->m0[0] + t->mx[0] * dx + t->my[0] * dy) * iz, b0 = (t->m0[2] + t->mx[2] * dx + t->my[2] * dy) * iz;
+        double ax = (t->mx[0] - a0 * t->qx) * iz, bx = (t->mx[2] - b0 * t->qx) * iz, ay = (t->my[0] - a0 * t->qy) * iz, by = (t->my[2] - b0 * t->qy) * iz;
+        float lx = (float)(ax * ax + bx * bx), ly = (float)(ay * ay + by * by), l1 = lx > ly ? lx : ly, l0 = lx > ly ? ly : lx;
+        /* (en log2 : l0^(1/8) l1^(3/8) k fx_step, sans racines) */
+        float lf = (flog2(l0 > 1e-12f ? l0 : 1e-12f) + 3 * flog2(l1 > 1e-12f ? l1 : 1e-12f)) * 0.125f + flog2(t->k * fx_step);
+        o->lfp = lf > -13.3f ? lf : -13.3f; o->fpe = fexp2(o->lfp);
+    }
     float H[3] = { L[0] + V[0], L[1] + V[1], L[2] + V[2] };
     float il = 1 / sqrtf(H[0] * H[0] + H[1] * H[1] + H[2] * H[2]);
     for (int k = 0; k < 3; k++) o->Hh[k] = H[k] * il;
-    o->lf = flog2(fmaxf(3.0f * o->fpe / P_(CS), 1.0f));
+    o->lf = fmaxf(o->lfp + flog2(3.0f / P_(CS)), 0);
 }
 static u32 snow_px(const FxTri *t, const FxView *w, double q, double dx, double dy);
 u32 fx_snow_px(const FxTri *t, double q, int dx, int dy) {
@@ -572,32 +723,50 @@ u32 fx_snow_px(const FxTri *t, double q, int dx, int dy) {
     return snow_px(t, &w, q, dx, dy);
 }
 static u32 snow_px(const FxTri *t, const FxView *w, double q, double dx, double dy) {
+    if (P_(DBG) == 11) return FX_3D | FX_SNOW | 128;
     if (P_(DBG) == 1) return FX_3D | FX_SNOW | 0xff00 | 40;
     double iz = 1.0 / q;                         /* (en double : m/z est grand devant sa variation d'un pixel) */
-    float a = (float)((t->m0[t->ia] + t->mx[t->ia] * dx + t->my[t->ia] * dy) * iz) * t->k;
-    float b = (float)((t->m0[t->ib] + t->mx[t->ib] * dx + t->my[t->ib] * dy) * iz) * t->k;
+    float a = (float)((t->m0[0] + t->mx[0] * dx + t->my[0] * dy) * iz * t->k + t->o[0]);   /* (repère commun aux morceaux) */
+    float b = (float)((t->m0[2] + t->mx[2] * dx + t->my[2] * dy) * iz * t->k + t->o[2]);
     const float *n = t->n, *L = t->L;
-    float fpe = w->fpe, ifp = w->ifp;
-    /* relief : surface de hauteur faite de (jusqu'à) quatre tailles de bruit (chacune tournée), effacées quand elles
-     * deviennent plus fines que 2 pixels ; sa pente incline la normale, éclairée par le soleil et par le ciel */
-    static const float RC[4] = { 1.0f, 0.4536f, -0.6536f, 0.8253f }, RSN[4] = { 0.0f, 0.8912f, 0.7568f, -0.5646f };
+    float fpe = w->fpe;
+    if (P_(DBG) == 14) { int v = 64 + (int)(16 * w->lfp); return FX_3D | FX_SNOW | (u32)(v < 0 ? 0 : v > 255 ? 255 : v); }
+    if (P_(DBG) == 10) return FX_3D | FX_SNOW | (((ifloor(a * (1 / 40.0f)) + ifloor(b * (1 / 40.0f))) & 1) ? 100u : 150u);
+    /* relief : surface de hauteur faite des tailles de bruit (chacune tournée) qui font à l'écran entre 2^rx et
+     * 3^rm x 2^rx pixels : fondu sur un facteur 3 à chaque bout (en log), rm - 1 tailles pleines en tout à toute distance ;
+     * sa pente incline la normale, éclairée par le soleil et par le ciel */
     float gx = 0, gy = 0;
-    for (int o = 0; o < 4; o++) {
-        float w = clampf(P_(H1 + 2 * o) * ifp - 1, 0, 1);
-        if (w <= 0 || P_(P1 + 2 * o) == 0) continue;
-        float ra = (a * RC[o] - b * RSN[o]) * ihs[o], rb = (a * RSN[o] + b * RC[o]) * ihs[o], hx, hy;
-        pnoise(ra + 17.3f * o, rb - 5.1f * o, 21 + o, &hx, &hy);
-        float k = w * P_(P1 + 2 * o) * 1.6f;
-        gx += k * (hx * RC[o] + hy * RSN[o]); gy += k * (-hx * RSN[o] + hy * RC[o]);
+    {
+        float x0 = lhs0 - w->lfp - P_(RX);              /* (log2 de la taille à l'écran de la plus petite) - rx */
+        int k0 = -ifloor(x0 * (1 / L3)); if (k0 < 0) k0 = 0;   /* (plafond ; ceilf est un appel de bibliothèque) */
+        int rm = (int)P_(RM);
+        for (int o = k0; o < k0 + rm && o < NO; o++) {
+            float x = x0 + o * L3, wo = x < L3 ? x * (1 / L3) : x > (rm - 1) * L3 ? rm - x * (1 / L3) : 1;
+            if (wo <= 0) continue;
+            float ra = (a * RC[o] - b * RSN[o]) * ihs[o], rb = (a * RSN[o] + b * RC[o]) * ihs[o], hx, hy;
+            pnoise(ra + 17.3f * o, rb - 5.1f * o, 21 + o, &hx, &hy);
+            float k = wo * P_(RP) * 1.6f;
+            gx += k * (hx * RC[o] + hy * RSN[o]); gy += k * (-hx * RSN[o] + hy * RC[o]);
+        }
     }
-    float nn[3]; for (int c = 0; c < 3; c++) nn[c] = n[c] - gx * t->ta[c] - gy * t->tb[c];
+    /* (normale du relief autour de la verticale n = (0, ±1, 0) : axes du plan x et z) */
+    float nn[3] = { -gx, n[1], -gy };
     { float il = 1 / sqrtf(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]); nn[0] *= il; nn[1] *= il; nn[2] *= il; }
-    float l0 = n[0] * L[0] + n[1] * L[1] + n[2] * L[2], l1 = nn[0] * L[0] + nn[1] * L[1] + nn[2] * L[2];
+    float l0 = n[1] * L[1], l1 = nn[0] * L[0] + nn[1] * L[1] + nn[2] * L[2];
     if (l0 < 0) l0 = 0; if (l1 < 0) l1 = 0;
     float am = P_(AMB), shade = (am + (1 - am) * l1) / (am + (1 - am) * l0);
-    /* grain : blancheur qui varie un peu d'un grain à l'autre */
-    float wg = clampf(P_(GS) * ifp - 1, 0, 1);
-    if (wg > 0) shade *= 1 + P_(GA) * 2 * wg * (vnoise(a * igs, b * igs, 11, 0, 0) - 0.5f);
+    /* grain : blancheur qui varie un peu d'un grain à l'autre ; une taille pleine à la fois (2^gx à 9 x 2^gx pixels) */
+    {
+        float x0 = lgs0 - w->lfp - P_(GX);
+        int k0 = -ifloor(x0 * (1 / L3)); if (k0 < 0) k0 = 0;   /* (plafond ; ceilf est un appel de bibliothèque) */
+        float gr = 0;
+        for (int o = k0; o < k0 + 2 && o < NO; o++) {
+            float x = x0 + o * L3, wo = x < L3 ? x * (1 / L3) : 2 - x * (1 / L3);
+            if (wo <= 0) continue;
+            gr += wo * (vnoise(a * igs[o] + 31.7f * o, b * igs[o], 11 + o, 0, 0) - 0.5f);
+        }
+        shade *= 1 + P_(GA) * 2 * gr;
+    }
     shade = clampf(shade, P_(SMN), P_(SMX));
     /* paillettes : un cristal par cellule (au hasard), qui brille quand sa facette renvoie le soleil vers l'œil ;
      * cellules plus grandes au loin (au moins 3 pixels), deux tailles mélangées */
@@ -615,7 +784,7 @@ static u32 snow_px(const FxTri *t, const FxView *w, double q, double dx, double 
         float r = fmaxf(0.75f * fpe, 0.05f * c), d2 = ((a - px) * (a - px) + (b - py) * (b - py)) / (r * r);
         if (d2 >= 4) continue;                  /* jusqu'à 2 rayons : halo (la lumière du cristal bave un peu autour) */
         float sx = (h01(h2 * 2654435761u + 1) * 2 - 1) * st, sy = (h01(h3 * 2246822519u + 7) * 2 - 1) * st;
-        float fn[3]; for (int k = 0; k < 3; k++) fn[k] = nn[k] + sx * t->ta[k] + sy * t->tb[k];
+        float fn[3] = { nn[0] + sx, nn[1], nn[2] + sy };
         float l = sqrtf(fn[0] * fn[0] + fn[1] * fn[1] + fn[2] * fn[2]);
         float g = (fn[0] * Hh[0] + fn[1] * Hh[1] + fn[2] * Hh[2]) / l;
         if (g <= sl) continue;
@@ -647,7 +816,7 @@ void fx_defer(FxTri *f, int t, int X1, int Y1, int X2, int Y2) {
 }
 void fx_resolve(int t, int N) {
     if (t < 0 || t >= FX_TR || !dn[t]) return;
-    double pt0 = prof > 0 && t == 0 ? now_ms() : 0;   /* (fil 0 seulement : les autres font autant en même temps) */
+    double pt0 = prof > 0 ? now_ms() : 0;
     FxG *G = fx_cur; size_t st = (size_t)1024 * G->S; const FxTri *a = ar[t];
     /* en x3 / x4, un calcul par bloc de 2 x 1 / 2 x 2 pixels agrandis (au centre du bloc, avec le triangle du pixel) :
      * les détails plus fins que 2 blocs sont effacés (fx_step), le bloc ne se voit pas */
@@ -663,9 +832,10 @@ void fx_resolve(int t, int N) {
         for (int X = bx0[t]; X <= bx1[t]; X++) {
             u32 v = in[X];
             if ((v & (FX_DEF | FX_SNOW)) != (FX_DEF | FX_SNOW)) continue;
+            u32 fr = v & FX_FRAC; v &= ~FX_FRAC;   /* (fraction de la couleur : propre au pixel, gardée) */
             int bx = X / sx;
-            if (cy[t][bx] == by && ck[t][bx] == v) { in[X] = cv[t][bx]; continue; }
-            const FxTri *f = &a[v & 0xffffff];
+            if (cy[t][bx] == by && ck[t][bx] == v) { in[X] = cv[t][bx] | fr; continue; }
+            const FxTri *f = &a[v & 0x3fff];
             double cx = bx * sx + (sx - 1) * 0.5 - f->X1, ccy = cyy - f->Y1, qc = f->q0 + f->qx * cx + f->qy * ccy;
             if (!(qc > 0.5 * w[X])) { cx = X - f->X1; ccy = Y - f->Y1; qc = w[X]; }
             if (v != vk || X >> 2 != bk) {
@@ -674,15 +844,15 @@ void fx_resolve(int t, int N) {
                 if (qv > 0.5 * qc) snow_view(f, qv, vx, ccy, &vw); else snow_view(f, qc, cx, ccy, &vw);
             }
             u32 r = snow_px(f, &vw, qc, cx, ccy);
-            in[X] = r; ck[t][bx] = v; cv[t][bx] = r; cy[t][bx] = by;
+            in[X] = r | fr; ck[t][bx] = v; cv[t][bx] = r; cy[t][bx] = by;
         }
     }
     dn[t] = 0;
-    if (pt0 > 0) pr_res += now_ms() - pt0;
+    if (pt0 > 0) pr_rs[t] += now_ms() - pt0;
 }
 
 /* ------------------------------------------------------------------ image affichée */
-static struct { u32 *fb; const FxG *g; int S, X, Y, W, H; int a, gw, gh; float *ao, *aq; size_t *row; int wrap, st; int *col; } pp;
+static struct { u32 *fb; const FxG *g; int S, X, Y, W, H; int a, gw, gh; float *ao, *aq; size_t *row; int wrap, st; int *col; float *ls, *lt, *lq, lsi; u8 *lu; int lr, lw, lh; } pp;
 static float fogc[3] = { 200, 212, 228 };      /* couleur de la brume : moyenne du ciel (suivie lentement) */
 static double skysum[16][4];
 
@@ -772,6 +942,92 @@ static void blur_row(int gy, float *out) {
     }
 }
 
+/* Éclairage du jeu sur la neige lissé : le jeu éclaire ses polygones face par face (couleurs des sommets), la neige
+ * se couvrait de facettes claires et sombres aux bords nets, agrandies 4 fois. La luminance de ces couleurs (sh, notée
+ * au dessin) est relevée une fois par pixel d'origine, moyennée sur un carré de 2 x lr pixels d'origine (deux passes :
+ * pente douce), seulement entre pixels de neige d'une même surface (une coupure de profondeur ou un autre matériau
+ * arrête la moyenne), puis chaque pixel de neige prend l'éclairage moyen (lu en bilinéaire) à la place du sien
+ * (texture, relief et grain gardés). Plus de facettes, même teinte. */
+static inline int lbreak(float q0, float q1) { return fabsf(q1 - q0) > 0.15f * (q1 > q0 ? q1 : q0); }
+static void lbox(const float *in, float *out, const float *q, int n, int stride, int R) {   /* une ligne (ou colonne) */
+    static __thread double P[4097];
+    int s0 = 0;
+    while (s0 < n) {
+        if (in[(size_t)s0 * stride] <= 0) { out[(size_t)s0 * stride] = in[(size_t)s0 * stride]; s0++; continue; }
+        int e = s0 + 1;
+        while (e < n && in[(size_t)e * stride] > 0 && !lbreak(q[(size_t)(e - 1) * stride], q[(size_t)e * stride])) e++;
+        P[0] = 0; for (int i = s0; i < e; i++) P[i - s0 + 1] = P[i - s0] + in[(size_t)i * stride];
+        for (int i = s0; i < e; i++) {
+            int a = i - R < s0 ? s0 : i - R, b = i + R + 1 > e ? e : i + R + 1;
+            out[(size_t)i * stride] = (float)((P[b - s0] - P[a - s0]) / (b - a));
+        }
+        s0 = e;
+    }
+}
+static void lg_part(int t, int N) {                 /* relevé : un pixel (le centre) par carré de S x S pixels agrandis,
+                                                     * sh et profondeur s'il est de neige (0 sinon) */
+    int S = pp.S;
+    for (int cj = t; cj < pp.lh; cj += N) {
+        int j = cj * S + S / 2; if (j >= pp.H) j = pp.H - 1;
+        for (int ci = 0; ci < pp.lw; ci++) {
+            int i = ci * S + S / 2; if (i >= pp.W) i = pp.W - 1;
+            size_t k = gidx(i, j), o = (size_t)cj * pp.lw + ci; u8 h = pp.g->sh[k];
+            int ok = (pp.g->info[k] & FX_SNOW) && h;
+            pp.ls[o] = ok ? h : 0; pp.lq[o] = ok ? pp.g->w[k] : 0;
+        }
+        /* deux passes horizontales sur la ligne (pente douce), résultat dans ls */
+        float *ls = pp.ls + (size_t)cj * pp.lw, *lt = pp.lt + (size_t)cj * pp.lw; const float *lq = pp.lq + (size_t)cj * pp.lw;
+        lbox(ls, lt, lq, pp.lw, 1, pp.lr); lbox(lt, ls, lq, pp.lw, 1, pp.lr);
+    }
+}
+/* passe verticale par bandes de LB colonnes voisines, lignes dans l'ordre de la mémoire (une colonne à la fois, à pas
+ * de W, coûtait plus que tout le reste de la retouche) : sommes cumulées par colonne, début et fin du segment courant */
+enum { LB = 16 };
+static void lv_band(const float *src, float *dst, int c0, int nc) {
+    static __thread double *P; static __thread int *Sg, cap;
+    int H = pp.lh, W = pp.lw, R = pp.lr;
+    if (cap < H) { free(P); free(Sg); P = malloc(sizeof *P * (size_t)(H + 1) * LB); Sg = malloc(sizeof *Sg * (size_t)H * LB * 2); cap = P && Sg ? H : 0; if (!cap) return; }
+    int *ss = Sg, *se = Sg + (size_t)H * LB;
+    for (int c = 0; c < nc; c++) P[c] = 0;
+    for (int j = 0; j < H; j++) {
+        const float *in = src + (size_t)j * W + c0, *q = pp.lq + (size_t)j * W + c0, *qp = q - W, *ip = in - W;
+        double *Pj = P + (size_t)j * LB, *Pn = Pj + LB; int *s = ss + (size_t)j * LB;
+        for (int c = 0; c < nc; c++) {
+            float v = in[c];
+            int cont = v > 0 && j > 0 && ip[c] > 0 && !lbreak(qp[c], q[c]);
+            s[c] = cont ? s[c - LB] : j; Pn[c] = Pj[c] + (v > 0 ? v : 0);
+        }
+    }
+    for (int j = H - 1; j >= 0; j--) {
+        int *e = se + (size_t)j * LB;
+        for (int c = 0; c < nc; c++) e[c] = j + 1 < H && ss[(size_t)(j + 1) * LB + c] != j + 1 ? e[c + LB] : j + 1;
+    }
+    for (int j = 0; j < H; j++) {
+        const float *in = src + (size_t)j * W + c0; float *out = dst + (size_t)j * W + c0;
+        const int *s = ss + (size_t)j * LB, *e = se + (size_t)j * LB;
+        for (int c = 0; c < nc; c++) {
+            if (in[c] <= 0) { out[c] = in[c]; continue; }
+            int a = j - R < s[c] ? s[c] : j - R, b = j + R + 1 > e[c] ? e[c] : j + R + 1;
+            out[c] = (float)((P[(size_t)b * LB + c] - P[(size_t)a * LB + c]) / (b - a));
+        }
+    }
+}
+static void lv_part(int t, int N) {                 /* deux passes verticales par bande, résultat dans ls */
+    for (int c0 = t * LB; c0 < pp.lw; c0 += N * LB) { int nc = pp.lw - c0 < LB ? pp.lw - c0 : LB; lv_band(pp.ls, pp.lt, c0, nc); lv_band(pp.lt, pp.ls, c0, nc); }
+}
+static void lu_part(int t, int N) {                 /* carrés dont les 4 coins (x, y) .. (x + 1, y + 1) sont de neige d'une
+                                                     * même surface : lecture directe (color_part) */
+    int lw = pp.lw, lh = pp.lh;
+    for (int y = t; y < lh; y += N) for (int x = 0; x < lw; x++) {
+        size_t o = (size_t)y * lw + x; int u = 0;
+        if (x < lw - 1 && y < lh - 1) {
+            const float *a = pp.ls + o, *qa = pp.lq + o;
+            u = a[0] > 0 && a[1] > 0 && a[lw] > 0 && a[lw + 1] > 0 && !lbreak(qa[0], qa[1]) && !lbreak(qa[0], qa[lw]) && !lbreak(qa[0], qa[lw + 1]);
+        }
+        pp.lu[o] = (u8)u;
+    }
+}
+
 /* brume fmx (1 - exp(-(z - fz0) / fzs)) : table sur 0..8 fzs (expf est trop lent pour chaque pixel) */
 static float fogt[257];
 static void fog_init(void) { for (int i = 0; i <= 256; i++) fogt[i] = P_(FMX) * (1 - expf(-i / 32.0f)); }
@@ -800,10 +1056,31 @@ static void color_part(int t, int N) {
                 continue;
             }
             u32 c = o[i];
-            float r = (float)(c >> 16 & 255), g = (float)(c >> 8 & 255), b = (float)(c & 255);
+            float r = (float)((c >> 16 & 255) + (inf >> FX_FRAC_SH & 7)), g = (float)((c >> 8 & 255) + (inf >> (FX_FRAC_SH + 3) & 7)),
+                  b = (float)((c & 255) + (inf >> (FX_FRAC_SH + 6) & 7));
             int snow = (inf & FX_SNOW) != 0;
             if (snow && fx_snow) {
                 float f = (inf & 255) / 128.0f, sp = ((inf >> 8) & 255) / 255.0f;
+                if (pp.lr) {                          /* éclairage du jeu lissé */
+                    /* (plan lissé à la résolution d'origine, lu en bilinéaire parmi les carrés de neige de la même
+                     * surface que le pixel) */
+                    u8 s0 = pp.g->sh[k];
+                    float fxl = (i + 0.5f) * pp.lsi - 0.5f, fyl = (j + 0.5f) * pp.lsi - 0.5f, wq = pp.g->w[k], sl = 0, sw = 0;
+                    int x0 = ifloor(fxl), y0 = ifloor(fyl); float ax = fxl - x0, ay = fyl - y0;
+                    size_t o0 = (size_t)y0 * pp.lw + x0;
+                    if (x0 >= 0 && y0 >= 0 && x0 < pp.lw - 1 && y0 < pp.lh - 1 && pp.lu[o0] && !lbreak(pp.lq[o0], wq)) {
+                        /* (cas courant : 4 carrés de neige d'une même surface) */
+                        const float *l0 = pp.ls + o0, *l1 = l0 + pp.lw;
+                        float top = l0[0] + (l0[1] - l0[0]) * ax, bot = l1[0] + (l1[1] - l1[0]) * ax;
+                        sl = top + (bot - top) * ay; sw = 1;
+                    } else for (int d = 0; d < 4; d++) {
+                        int x = x0 + (d & 1), y = y0 + (d >> 1);
+                        x = x < 0 ? 0 : x >= pp.lw ? pp.lw - 1 : x; y = y < 0 ? 0 : y >= pp.lh ? pp.lh - 1 : y;
+                        size_t o2 = (size_t)y * pp.lw + x; float v = pp.ls[o2];
+                        if (v > 0 && !lbreak(pp.lq[o2], wq)) { float wt = (d & 1 ? ax : 1 - ax) * (d >> 1 ? ay : 1 - ay) + 1e-4f; sl += wt * v; sw += wt; }
+                    }
+                    if (s0 && sw > 0) { float m = sl / (sw * s0); m = m < 0.5f ? 0.5f : m > 2 ? 2 : m; r *= m; g *= m; b *= m; }
+                }
                 if (P_(DBG) == 5) r = g = b = 150;
                 float lum = (0.30f * r + 0.59f * g + 0.11f * b) / 255.0f, ex = P_(EXPO);
                 r *= ex; g *= ex; b *= ex;
@@ -870,6 +1147,21 @@ void fx_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
         for (int i = 0; i < W; i++) col[i] = i / pp.a;
         pp.col = col;
         ao_init(); gpu_parallel(ao_part);
+    }
+    pp.lr = 0;
+    if (fx_snow && P_(LR) > 0) {                  /* éclairage du jeu sur la neige lissé (à la résolution d'origine) */
+        int lw = (W + S - 1) / S, lh = (H + S - 1) / S;
+        static float *lb; static size_t ln; size_t need = (size_t)lw * lh * 3;
+        if (need > ln) { free(lb); lb = malloc(need * sizeof *lb); ln = lb ? need : 0; }
+        if (lb) {
+            pp.lw = lw; pp.lh = lh; pp.lsi = 1.0f / S;
+            pp.ls = lb; pp.lt = lb + (size_t)lw * lh; pp.lq = lb + (size_t)lw * lh * 2; pp.lr = (int)(P_(LR) + 0.5f);
+            static u8 *lub; static size_t lun;
+            if ((size_t)lw * lh > lun) { free(lub); lub = malloc((size_t)lw * lh); lun = lub ? (size_t)lw * lh : 0; }
+            pp.lu = lub;
+            if (lub) { gpu_parallel(lg_part); gpu_parallel(lv_part); gpu_parallel(lu_part); }   /* (relevé et lissage horizontal, vertical, coins) */
+            else pp.lr = 0;
+        }
     }
     memset(skysum, 0, sizeof skysum);
     fog_init();
