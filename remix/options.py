@@ -66,7 +66,9 @@ LINES = ['BIG AIR MASTER JUMP AT MAX', 'LIVE HALF PIPE MARKS',   # v98: no '-' (
          'SIGNATURE ON TITLE SCREEN',           # v84: line 32 = bit 15 of 0x80057440 (see SIGN_*)
          'SPEEDOMETER',                         # v86: line 33 = bit 14 of 0x80057440 (remix/speedo.py; set = as the game)
          'SPEED IN MPH',                        # v86: line 34 = bit 13 (set = mph: shown ON); line L >= 32 = bit 47 - L
-         'TRICK NAMES']                         # v94: line 35 = bit 12 (remix/tricknames.py; set = off, as the game)
+         'TRICK NAMES',                         # v94: line 35 = bit 12 (remix/tricknames.py; set = off, as the game)
+         '-',                                   # line 36 = bit 11: the Bear in the Forest secret (remix/bearsecret.py), no line
+         'PAUSE RETRY (3 PER CUP)']             # line 37 = bit 10 (remix/retry.py: Retry in the Competition's pause; set = off)
 UNLOCK_LINE = 18                                # an action, not a switch: R2 shows the warning, R2 again unlocks (its bit = done)
 INV = 32 | 1 << UNLOCK_LINE            # lines whose bit set means ON (off by default)
 VIS = 10                               # lines shown at a time: the list scrolls with the cursor
@@ -103,7 +105,7 @@ def L(a): return a - (H(a) << 16)
 
 
 # the REMIX screen: three tabs of switches (line numbers = bits), in the game's style (black, title at the top left)
-TABS = [('COMP', [22, 19, 3, 7, 6, 17, 4, 20, 15, 9, 10]),        # v67: the race first, then the cup        # v63: one tab per game mode, then the game-wide ones
+TABS = [('COMP', [22, 19, 3, 7, 6, 17, 4, 20, 37, 15, 9, 10]),   # (37: PAUSE RETRY, after RETRY ROUND)        # v67: the race first, then the cup        # v63: one tab per game mode, then the game-wide ones
         ('FREE', [23, 21, 17, 27]),                                        # (v64: REAR VIEW / AIR CONTROL with their own bit
         ('AIR', [13, 0, 24, 28]),                                  # v81: + JUMP AT MAX (Big Air Master)                                     # in each mode)
         ('PIPE', [1, 25, 29]),
@@ -347,7 +349,9 @@ def routines(D):
     S += ['di1:', *lw('t0', 'tab'), *la('t1', D['cnts']), 'addu t1, t1, t0', 'lbu t1, 0(t1)', 'nop', 'slt t2, s7, t1', 'bnez t2, dic', 'nop', 'j dh', 'nop', 'dic:',
           'sw s7, 0x30(sp)', 'sll t0, t0, 4', 'addu t0, t0, s7', *la('t1', D['tabl']), 'addu t1, t1, t0', 'lbu t3, 0(t1)', 'nop', 'sw t3, 0x24(sp)',
           'sll t0, t3, 1', *la('t1', D['ltab']), 'addu t1, t1, t0', 'lhu t6, 0(t1)', 'lui t1, 0x8008', 'or t6, t6, t1',
-          'addiu t0, zero, 14', 'mult s7, t0', 'mflo t5', 'addiu t5, t5, -56', 'sw t5, 0x28(sp)', 'addiu t4, zero, -132',
+          # pas des lignes : 14, 13 pour un onglet de 12 lignes (COMP depuis PAUSE RETRY : la 12e restait sous l'aide)
+          *lw('t0', 'tab'), *la('t1', D['cnts']), 'addu t1, t1, t0', 'lbu t1, 0(t1)', 'nop', 'slti t1, t1, 12', 'addiu t0, zero, 13',
+          'addu t0, t0, t1', 'mult s7, t0', 'mflo t5', 'addiu t5, t5, -56', 'sw t5, 0x28(sp)', 'addiu t4, zero, -132',
           *la('t7', D['rgbn']), *lw('t0', 'item'), 'bne t0, s7, di2', 'nop', *la('t7', D['rgbs']),
           'di2:', 'jal drw', 'nop',
           'j di4', 'nop', 'di4:',            # v61: two blocks (room in the caves)
