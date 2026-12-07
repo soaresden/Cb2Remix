@@ -9,7 +9,7 @@ près**.
 | `unlock` | Tout débloqué | INIT (valeurs de départ), MAIN_SEL 0x80063EA8 (riders sélectionnables avec une ancienne sauvegarde) |
 | `special` | Planches SPECIAL partout | MAIN_SEL 0x8005B0C4 + lectures de 0x80057442 |
 | `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` ; v112 : mode écrit sur l'écran BOARDER (MAIN_SEL 0x800627B8, code 0x80079020–0x800790B8 et 0x8007A044–0x8007A074, `remix/hmlabel.py`) |
-| `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py) | caves de l'exe, MAIN_SEL, SBC1/SBC2, ENEMY1, EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
+| `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py ; le vrai Boss de l'ordinateur, v116 : remix/bosscpu.py) | caves de l'exe, MAIN_SEL, SBC1/SBC2 (dont 0x800613CC et 0x80072FBC, v116), EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
 | `outfits` | Tenues cachées de Cindy et Irin | MAIN_SEL (grandit : déplacé à la fin de SBCMOVE.STR, coupée), exe |
 | `max` | Stats MAX | MAIN_SEL + écrans de course |
 | `air` | Figures en l'air | overlays de course |
@@ -1648,3 +1648,81 @@ v115 : **Retry dans la pause de la Compétition** (`retry`, `remix/retry.py`)
   et revient à 0 au départ de la nouvelle Compétition. PAUSE RETRY coupé : menu Continue / Exit, et le bit reste après
   NEW. Free Style (Continue / Restart / Select) et Big Air (overlay OMT) inchangés. Captures :
   `captures/retry/*.png` (hors dépôt).
+
+v116 : **le vrai Boss de l'ordinateur en Compétition** (`riders`, `remix/bosscpu.py` ; tête du radar : `radar`)
+- Le propriétaire : le CPU Boss doit revenir (look, plaque, niveau) quand le joueur n'est pas Boss ; quand il l'est,
+  l'adversaire prend une autre identité, à un niveau normal, sans doublon.
+- Avant (v26..v114), échange fixe, quel que soit le rider du joueur :
+  - 8 ops `bs` sur ENEMY1.FBD (textures des CPU de SBC2) échangeaient les lignes de palette 8/9 et 14/15 (VRAM
+    768, 501/502 et 507/508). Or 501/502 est la palette du Boss et 507/508 celle de Kelly (Jicchi : 503/504). En
+    jouant Yaggi, le Boss et Kelly de l'ordinateur avaient des couleurs fausses (atlas VRAM). En jouant Boss, le
+    joueur pose sa palette en 493 + 2 x 4 = 501 : le CPU 7 était un clone du joueur.
+  - plaques de nom (10 octets par rider : u, v, largeur) : entrées 4 et 7 échangées dans SBC1 0x8008C118, SBC2
+    0x8008E888, OMT et COMB. Ces ops étaient classées dans `air` par le générateur, pas dans `riders`.
+  - Résultat en jouant Yaggi (Beetle PSX, v114) : le CPU 7, le vrai Boss, s'appelait JICCHI et le CPU 4 s'appelait
+    BOSS (Boarder Cross : « JICCHI » 2'45"196 4e, « BOSS » 2'53"639 ; Big Air : « JICCHI » 880, « BOSS » 360).
+  - Le niveau ne changeait pas : en jouant Boss, le « Jicchi » de l'ordinateur gardait la force du Boss (Boarder
+    Cross 2'45"185, 4e ; Big Air 880, 1er).
+- Niveau d'un CPU : il est lu par place, le numéro du rider (YAGGI 0 .. BOSS 7). Le joueur prend la place g_rider :
+  Boss 4, Gray 5, Snowman 6.
+  - SBC2, sbc2_initRacers :
+    - TBL_SPEED 0x8008D80C : s32, images par segment, plus petit = plus rapide.
+    - TBL_LEVEL 0x8008DA8C : s16.
+    - START_SLOTS 0x8008F1F8 : 16 octets de réglages de la planche. Boss 5120 / 5120, Jicchi 2560 / 3072.
+    - Fiches mesurées : Boss 24 images par segment, vitesse 141 600 ; Jicchi 27, 158 400.
+  - SBC1, sbc1_opponent_run (a1 = n) :
+    - note de base OPP_BASE_A / B [jeu][piste][n] ;
+    - chance de rater OPP_MISS_CHANCE [jeu][n] ;
+    - plafond du nombre de figures : 0 et 7 : 4 ; 3 et 6 : 3 ; les autres : 2.
+- Maintenant le choix se fait en course, selon g_rider (0x80057408).
+  - Joueur Boss : le CPU 7 devient Jicchi : modèle, palette 503/504, plaque, tête du radar, niveau, et modèle de la fin.
+    La place 4 de Jicchi est celle du joueur, donc pas de doublon.
+  - Sinon le CPU 7 est le vrai Boss : modèle et palette noire d'ENEMY1, plaque BOSS, tête BOSS, force du Boss.
+  - Gray et Snowman prennent les places de Nick et de Kelly : pas de doublon, le CPU 7 reste le Boss.
+  - Les alias Jicchi / Nick / Kelly du joueur ne vont pas en Compétition (crew.MODES).
+- Code (sites dans `toggle_sites`, coupés avec `riders` sur l'écran REMIX) :
+  - SBC2, fonction morte 0x80072FBC..0x80073120 (60 mots sur 89 ; aucun appel, saut, branche ni pointeur dans SBC2,
+    d'origine ou patché par tout le paquet, ni dans l'exe ; jamais exécutée dans les blocs notés du portage) :
+    - `eff` : 0x80065B74 `sll a3, s5, 1` devient `jal eff`. Pour le CPU 7 avec le joueur Boss, la place lue est 4,
+      ailleurs s5. Elle sert à TBL_LEVEL (a3), à TBL_SPEED (0x80065BB8 `sll v1, t1, 2`) et à START_SLOTS
+      (0x80065BDC `move v1, t2`, t2 = 0x80090000 + 16 (place - s5)). v0 garde 16 s5 : le crochet `maxc` de `max`
+      le compare à 16 g_rider, et l'adversaire n'a donc jamais les stats MAX.
+    - `sl2` remplace `sl` (exe 0x8004F940, 11 mots rendus au jeu) en 0x800666EC (modèle de chaque place). Avec le
+      joueur Boss, les places 4 et 7 sont échangées (a2 ^ 0x34) : le joueur prend le modèle du Boss avec sa palette,
+      le CPU 7 le modèle de Jicchi.
+    - `bp2` : 0x800847AC `j gc` devient `j bp2`. Avec le joueur Boss, les entrées 4 (BOSS) et 7 (JICCHI) de la copie
+      des plaques sur la pile sont réécrites, puis on passe à `gc` (Gray / Snowman).
+    - `endsw` : 0x8005B0B8 `jal 0x8001C490` (modèles de la fin, liste du podium 0x8009BBEC) devient `jal endsw`. Avec
+      le joueur Boss, 4 et 7 sont échangés dans la liste : le joueur prend ED_CHR41 (Boss) au lieu de ED_CHR51
+      (Jicchi), le CPU 7 prend ED_CHR51.
+  - SBC1, fonction morte 0x800613CC..0x8006146C (25 mots sur 40, mêmes vérifications) :
+    - `c1` : 0x80069300 `move s4, a1` devient `j c1`. Avec le joueur Boss, n = 7 devient 4 : note, chance de rater et
+      plafond de Jicchi. La boucle « note unique » saute alors la place 4 au lieu de la 7 : un saut raté du CPU 7
+      peut valoir 1 au lieu de 0, ce que le jeu fait déjà entre deux CPU.
+    - `bp1` : comme `bp2` (0x800832DC).
+  - `radar` : `rhid` (8 mots, la cave finit en 0x8007DF48 sur 0x8007DF54). Le CPU dont la place vaut la tête du
+    joueur (7 avec Boss) prend la tête g_rider (JICCHI). Sert à la ligne et au panneau du classement.
+  - Retirés du paquet : les 8 ops ENEMY1 (`riders`), l'ancien `sl` de l'exe, et l'échange des plaques de SBC1 /
+    SBC2 (`air`). OMT et COMB gardent l'échange fixe : pas d'adversaire, seul le joueur Boss (place 4) y a une
+    plaque.
+  - Merge dans `build_package.py` et `generate()` (`bosscpu.merge`, `air_merge`, idempotents).
+- Vérifié :
+  - Simulation des 6 routines pour g_rider 0..9 et toutes les places : `endsw`, `sl2`, `eff`, `c1`, `bp1`, `bp2`.
+  - Beetle PSX, tous les mods, même manche (Boarder Cross 1, abandon par la pause pour avoir tous les temps) :
+    - Yaggi : CPU 7 avec le modèle noir, la tête BOSS au classement, 24 images par segment, vitesse 141 600.
+      Résultats : BOSS 2'45"187 et JICCHI 2'53"603, les mêmes temps qu'en v114 (2'45"196 / 2'53"639, autre graine)
+      mais les bons noms. Big Air : BOSS 943 (1er), JICCHI 512.
+    - Boss : le CPU 7 a le modèle et la palette de Jicchi, la tête JICCHI au panneau, 27 / 158 400 (les valeurs de
+      Jicchi). Résultats : JICCHI 3'01"200, 6e ; en v114, 2'45"185, 4e. Temps net sans l'écart de départ (22,2 s) :
+      2'39"0, contre 2'39"9 pour le Jicchi de la course de Yaggi. Big Air : JICCHI 343 (7e), contre 880 (1er) en v114.
+      Un seul BOSS et un seul JICCHI dans chaque tableau.
+  - Paquet : ops de `riders`, `air`, `options` (table des interrupteurs) et `radar` refaites ; `crew`, `max`,
+    `sign`, `sign_r` gardés. JS = Python.
+- Non vérifié :
+  - la fin (podium) en jeu : `endsw` vérifié en simulation seulement ;
+  - la ligne du radar : les têtes y restent groupées, la tête JICCHI n'est vue qu'au panneau ;
+  - Gray et Snowman en course (rien ne change pour eux : le CPU 7 reste le Boss) ;
+  - le Remix US : `riders` en Compétition n'y est pas porté.
+- Déjà là, pas touché : avec Boss, Gray ou Snowman, le modèle principal de la fin est le fichier 0 (table
+  0x80010C94 : 0 pour les riders 4 à 6). La planche du CPU Jicchi garde la palette de la ligne 504, qui n'est pas
+  réécrite puisque la place 4 est celle du joueur.

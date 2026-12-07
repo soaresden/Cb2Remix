@@ -32,8 +32,8 @@ FEATURES = [   # id, French name, English name, description FR, description EN
     ('hardmirror', 'Hard + Mirror', 'Hard + Mirror',
      'L1 + R1 + X sur Competition : hard et miroir en même temps ; l’écran BOARDER (et celui de la tenue, après un LOAD aussi) affiche HARD, MIRROR ou HARD MIRROR.', 'L1 + R1 + X on Competition: hard and mirror together; the BOARDER screen (and the outfit screen, after a LOAD too) shows HARD, MIRROR or HARD MIRROR.'),
     ('riders', 'Boss, Gray et Snowman en compétition', 'Boss, Gray and Snowman in competition',
-     '7 riders en championnat, avec leurs noms dans les résultats, la voix de Boss (fin du film d’intro raccourcie) et les correctifs de ciel et de son. Le CPU Boss devient Jicchi.',
-     '7 riders in competition, with their names in the results, Boss’s own voice (end of the intro movie cut) and the sky and sound fixes. The CPU Boss becomes Jicchi.'),
+     '7 riders en championnat, avec leurs noms dans les résultats, la voix de Boss (fin du film d’intro raccourcie) et les correctifs de ciel et de son. Le Boss de l’ordinateur reste le vrai (look, nom, niveau) ; si tu joues Boss, il devient Jicchi, au niveau de Jicchi.',
+     '7 riders in competition, with their names in the results, Boss’s own voice (end of the intro movie cut) and the sky and sound fixes. The CPU Boss stays the real one (look, name, level); when you play Boss, he becomes Jicchi, at Jicchi’s level.'),
     ('outfits', 'Tenues cachées de Cindy et Irin', 'Cindy and Irin hidden outfits',
      'Tenues cachées en vestes 4 à 6 sur l’écran WEAR, avec aperçu dans le menu, dans tous les modes (fin de la vidéo d’info raccourcie).',
      'Hidden outfits as jackets 4 to 6 on the WEAR screen, previewed in the menu, in every mode (end of the info movie cut).'),
@@ -129,10 +129,13 @@ MS_MAP = [*[(a, a, 'max') for a in (0x8006E0A8, 0x8006E0AC, 0x8006E120, 0x8006E1
           (0x800614B8, 0x800614B8, 'max'), (0x800626E4, 0x800626E4, 'max'), (0x80063FC8, 0x80063FCC, 'riders'), (0x80064044, 0x80064044, 'riders'),
           (0x800605B4, 0x80062180, 'outfits'), (0x800640EC, 0x80064210, 'outfits')]
 SBC_MAP = {'/FREE.BIN': [(0x8005D5A4, 0x8005D5A4, 'lift')],
-           '/SBC1.BIN': [(0x8005CB34, 0x8005CB34, 'retry'), (0x8005D494, 0x8005D494, 'retry'), (0x80073D70, 0x80073E03, 'retry'), (0x8005B058, 0x8005B058, 'skipq'), (0x80071BD4, 0x80071D37, 'skipq'), (0x80062AF0, 0x80062AF0, 'skipq'), (0x800629E4, 0x800629E4, 'skipq'), (0x800832DC, 0x800832DC, 'riders'), (0x8008D8C8, 0x8008D910, 'riders')],
+           '/SBC1.BIN': [(0x8005CB34, 0x8005CB34, 'retry'), (0x8005D494, 0x8005D494, 'retry'), (0x80073D70, 0x80073E03, 'retry'), (0x8005B058, 0x8005B058, 'skipq'), (0x80071BD4, 0x80071D37, 'skipq'), (0x80062AF0, 0x80062AF0, 'skipq'), (0x800629E4, 0x800629E4, 'skipq'), (0x800832DC, 0x800832DC, 'riders'), (0x8008D8C8, 0x8008D910, 'riders'),
+                         (0x80069300, 0x80069300, 'riders'), (0x800613CC, 0x8006146B, 'riders')],   # v116 : remix/bosscpu.py
            '/SBC2.BIN': [(0x8005B95C, 0x8005B95C, 'retry'), (0x8005D0D0, 0x8005D0D0, 'retry'), (0x8005DA3C, 0x8005DA3C, 'retry'), (0x8008D428, 0x8008D42F, 'retry'),
                          (0x80077CE4, 0x80077D8B, 'retry'), (0x8005FF70, 0x8005FF70, 'ramming'), (0x80064D70, 0x80064D70, 'riders'), (0x800666EC, 0x800666F0, 'riders'),
-                         (0x80066CB4, 0x80066CB8, 'riders'), (0x80090300, 0x80090420, 'riders'), (0x800847AC, 0x800847AC, 'riders'), (0x800902A8, 0x800902F0, 'riders')],
+                         (0x80066CB4, 0x80066CB8, 'riders'), (0x80090300, 0x80090420, 'riders'), (0x800847AC, 0x800847AC, 'riders'), (0x800902A8, 0x800902F0, 'riders'),
+                         (0x80065B74, 0x80065B74, 'riders'), (0x80065BB8, 0x80065BB8, 'riders'), (0x80065BDC, 0x80065BDC, 'riders'), (0x8005B0B8, 0x8005B0B8, 'riders'),
+                         (0x80072FBC, 0x8007311F, 'riders')],   # v116
            '/TM.BIN': [(0x8005CCC0, 0x8005CCC0, 'bam'), (0x80075738, 0x80075758, 'bam'), (0x80074CFC, 0x80074CFC, 'bam'), (0x80094F18, 0x80095538, 'bam')]}
 MAXC = {('/SBC1.BIN', 0x80063F04), ('/SBC2.BIN', 0x80065BE4), ('/VS.BIN', 0x80064E08), ('/OMT.BIN', 0x80063C58), ('/BP.BIN', 0x80063B1C),
         ('/HP.BIN', 0x80063D0C), ('/FREE.BIN', 0x8006465C), ('/TM.BIN', 0x80063C38), ('/COMB.BIN', 0x80064B88)}
@@ -286,6 +289,8 @@ def generate(pal_chd, ref_chd, pal_fs, delta_gz):
     pkg['ops']['crew'] = _cw.ops(O)
     import bossout as _bo
     pkg['ops']['riders'] = _bo.tex_merge(O, pkg['ops']['riders'])   # Boss's outfit in Competition (v57)
+    import bosscpu as _bc                  # v116 : le Boss de l'ordinateur revient (échanges fixes retirés)
+    pkg['ops']['riders'] = _bc.merge(O, pkg['ops']['riders']); pkg['ops']['air'] = _bc.air_merge(pkg['ops']['air'])
     import rear as _rv
     pkg['ops']['rear'] = _rv.ops(O)
     import news as _nw

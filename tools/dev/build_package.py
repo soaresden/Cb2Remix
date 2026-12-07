@@ -28,6 +28,7 @@ pkg['ops']['skipq'] = [op for op in pkg['ops']['skipq'] if not (op[0] == 'w' and
 import snowtod; pkg['ops']['riders'] = snowtod.merge(O, pkg['ops']['riders']); print('snow', sum(1 for op in pkg['ops']['riders'] if op[0]=='sec'))
 import voices; pkg['ops']['riders'] = voices.merge(O, pkg['ops']['riders']); print('voices', sum(1 for op in pkg['ops']['riders'] if op[0]=='sec'))
 import endvoice; pkg['ops']['riders'] = endvoice.merge(O, pkg['ops']['riders']); print('endvoice', sum(1 for op in pkg['ops']['riders'] if op[0]=='sec'))
+import bosscpu; pkg['ops']['riders'] = bosscpu.merge(O, pkg['ops']['riders']); pkg['ops']['air'] = bosscpu.air_merge(pkg['ops']['air']); print('bosscpu', len(pkg['ops']['riders']), len(pkg['ops']['air']))   # vNN (boss)
 c = crew.ops(O); print('crew ops', len(c))
 import bossout; pkg['ops']['riders'] = bossout.tex_merge(O, pkg['ops']['riders']); print('tex ok')
 pkg['ops']['crew'] = c
