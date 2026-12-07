@@ -847,7 +847,7 @@ void fx_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     int keep = g != &gi;
     static struct { const FxG *g; u32 gen; int S, X, Y, W, H, snow, light, ok; u32 *out; size_t cap; u32 smp[4096]; } ca;
     u32 smp[4096]; size_t npx = (size_t)W * H, ns = npx < 4096 ? npx : 4096;
-    for (size_t k = 0; k < ns; k++) smp[k] = fb[k * (npx / ns) + (k * 7919u) % (npx / ns)];
+    if (keep) for (size_t k = 0; k < ns; k++) smp[k] = fb[k * (npx / ns) + (k * 7919u) % (npx / ns)];   /* (images interpolées : pas gardées, pas d'échantillon : 4096 lectures dispersées) */
     if (keep && ca.ok && ca.g == g && ca.gen == g->gen && ca.S == S && ca.X == X && ca.Y == Y && ca.W == W && ca.H == H &&
         ca.snow == fx_snow && ca.light == fx_light && !memcmp(ca.smp, smp, ns * 4)) {
         memcpy(fb, ca.out, npx * 4);
