@@ -46,6 +46,10 @@ SEUILS = {('petite', 'L'): 0.40, ('petite', '7'): 0.40,
           ('boutons', 'SELECT'): 0.40,
           # noms des riders au feutre (traits de 2 texels tournés : recouvrement 0,32 à 0,50 même bien placés)
           ('nom_rider', None): 0.28,
+          # police fine de la bulle du hub (traits d'un à deux texels : 7, F, i, ? entre 0,28 et 0,45 bien placés)
+          ('bulle_titre', None): 0.25,
+          # GAME OVER tigré : rayures sombres dans les lettres et bords en dents de scie (0,42 bien placé)
+          ('gameover', 'GAME OVER'): 0.38,
           # suffixes T-1 / T-2 des pilules ALPINE du RANKING : T en « 7 » penché, à barre courte (0,37 et 0,42 ; T-3 : 0,47)
           ('pilule/suffixe', 'T-1'): 0.36, ('pilule/suffixe', 'T-2'): 0.40,
           # noms sur les photos des parcours : traits d'un texel, anticrénelés sur le ciel (recouvrement 0,2 à 0,4 même juste)
@@ -66,10 +70,11 @@ POLICES = {'petite': 'passion', 'bandeau12': 'knewave', 'bandeau16': 'knewave', 
 # READY est chromé en dégradé : tout l'opaque est du remplissage, le contour n'est pas mesuré.
 POLICES.update({'resultat': 'knewave', 'vs': 'luckiest', 'classement': 'luckiest', 'chronorank': 'changa', 'graffiti': 'knewave'})
 FAMILLES['unite'] = ['noto']
+FAMILLES['bulle_titre'] = ['kalam', 'comicrelief', 'marker', 'caveat']
 FAMILLES['wearlogo'] = ['knewave', 'marker', 'bangers']
 FAMILLES['note'] = ['luckiest', 'bangers']        # UNCOOL! est plus serré que GOOD! (Bangers)
-FAMILLES['bust'] = ['knewave', 'marker']; FAMILLES['fin'] = ['knewave', 'marker']   # pinceaux voisins, chacun le mieux ajusté
-PLEIN = {'juges', 'juges/gros', 'ready', 'cool/25'}
+FAMILLES['bust'] = ['knewave', 'marker']; FAMILLES['fin'] = ['knewave', 'marker']; FAMILLES['gameover'] = ['knewave', 'marker']   # pinceaux voisins, chacun le mieux ajusté
+PLEIN = {'juges', 'juges/gros', 'ready', 'cool/25', 'gameover'}   # (GAME OVER : rayures tigrées jusqu'au bas des lettres)
 
 # (texte, police, endroit dans la mémoire vidéo : page x, page y, profondeur, palette x, palette y, u0, v0, largeur,
 #  hauteur ; empreinte attendue, ou None : toutes les variantes trouvées à cet endroit dont le texte s'ajuste ;
@@ -204,6 +209,12 @@ CATALOGUE += [(ch, 'changa', (320, 256, 0, 992, 460, (ord(ch) % 16) * 8, (ord(ch
 
 # petite police : minuscules aussi (« Press X Button or Start Button » du titre)
 CATALOGUE += [(ch, 'marker', (320, 256, 0, 992, 460, (ord(ch) % 16) * 8, (ord(ch) - 32) // 16 * 12, 8, 12), ATLAS, 'petite') for ch in 'abcdefghijklmnopqrstuvwxyz']
+# police manuscrite de la bulle du hub (titre de la musique à côté du poste : « The Siren »...) : planche ASCII 16 x 6
+# de cases 8 x 12 à la page 320,0 (u 128-255), palette 992,455 (encre noire sur la bulle blanche) ; feutre fin, autre
+# dessin que la petite police. Chasse fixe de 8 texels comme le jeu. Trait noir plein (pas de contour) bordé de gris
+# d'anticrénelage vers le blanc de la bulle : les gris les plus clairs (canal > 18) sont écartés de la mesure
+CATALOGUE += [dict(text=chr(k), font='kalam', r=(320, 0, 0, 992, 455, 128 + (k % 16) * 8, (k - 32) // 16 * 12, 8, 12), zone=(0, 0, 8, 12),
+                   texte=lambda c: c.max(-1) <= 18, plein=True, vram=True, fam='bulle_titre') for k in range(33, 127) if k != 92]
 
 # ---- écrans de la Compétition et des résultats (relevés sur les disques PAL, Remix et américain ; empreintes cherchées
 # dans chaque vidage) : chiffres jaunes de ROUND n (16 x 24), chiffre de ROUND n des résultats (8 x 16), places au pinceau
@@ -458,6 +469,9 @@ CATALOGUE += [
     # recette plus haute) et le bas du FINISH d'origine restait en pixels sous le FINISH redessiné
     ('FINISH', ['knewave', 'marker', 'caveat'], (320, 256, 0, 784, 461, 128, 32, 127, 32), 0x61ab1359, 'fin'),
     ('TIME OVER', ['knewave', 'marker', 'caveat'], (320, 256, 0, 912, 461, 128, 64, 127, 32), 0x5074fc11, 'fin'),
+    # GAME OVER de la Compétition (au-dessus de RETRY / EXIT) : même planche que FINISH (u 128, v 96), palette tigrée orange,
+    # brun et blanc 992,464 ; famille à part pour ne pas déplacer les réglages de FINISH
+    ('GAME OVER', ['knewave', 'marker', 'caveat'], (320, 256, 0, 992, 464, 128, 96, 128, 32), 0x8c4660cf, 'gameover'),
     ('YOU WIN', ['knewave', 'luckiest', 'bangers'], (320, 0, 0, 848, 466, 0, 0, 127, 24), 0xf51393c0, 'resultat'),
     ('YOU LOSE', ['knewave', 'luckiest', 'bangers'], (320, 0, 0, 864, 466, 0, 24, 127, 24), 0x4aab6bba, 'resultat'),
     ('DRAW', ['knewave', 'luckiest', 'bangers'], (320, 0, 0, 880, 466, 0, 48, 127, 24), 0x9dacbf73, 'resultat'),
@@ -1497,6 +1511,46 @@ def _planche(t, v):
                 shadow=col(autre[0] if autre else plein), stp_f=False, stp_s=False, sdx=0, sdy=0, orad=0.6, wg=0, calque=False)
 
 
+def _iso(m):
+    """contours fermés de la ligne de niveau 0,5 d'un masque (carrés marchants entre les centres des texels) : les marches
+    d'escalier du pixel deviennent des diagonales, rien d'autre n'est arrondi. Sens de parcours : intérieur à gauche (trous
+    en sens inverse, règle non nulle)"""
+    H, W = m.shape; g = np.zeros((H + 2, W + 2), bool); g[1:-1, 1:-1] = m
+    segs = {}
+    def mil(a, b): return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    for y in range(H + 1):
+        for x in range(W + 1):
+            c = [(x - 0.5, y - 0.5), (x + 0.5, y - 0.5), (x + 0.5, y + 0.5), (x - 0.5, y + 0.5)]   # coins : centres des texels
+            v = [g[y, x], g[y, x + 1], g[y + 1, x + 1], g[y + 1, x]]
+            k = sum(b << i for i, b in enumerate(v))
+            if k in (0, 15): continue
+            e = [mil(c[0], c[1]), mil(c[1], c[2]), mil(c[2], c[3]), mil(c[3], c[0])]   # haut, droite, bas, gauche
+            # arêtes : (entrée, sortie) avec l'intérieur à gauche du sens de parcours (y vers le bas)
+            T = {1: [(0, 3)], 2: [(1, 0)], 3: [(1, 3)], 4: [(2, 1)], 5: [(0, 1), (2, 3)], 6: [(2, 0)], 7: [(2, 3)], 8: [(3, 2)],
+                 9: [(0, 2)], 10: [(1, 2), (3, 0)], 11: [(1, 2)], 12: [(3, 1)], 13: [(0, 1)], 14: [(3, 0)]}[k]
+            for a, b in T: segs[e[a]] = e[b]
+    out = []
+    while segs:
+        p0, q = segs.popitem(); P = [p0]
+        while q != p0 and q in segs: P.append(q); q = segs.pop(q)
+        Q = [P[i] for i in range(len(P)) if (P[i - 1][0] - P[i][0]) * (P[(i + 1) % len(P)][1] - P[i][1]) != (P[i - 1][1] - P[i][1]) * (P[(i + 1) % len(P)][0] - P[i][0])]
+        if len(Q) >= 3: out.append([(x, y, 1) for x, y in Q])
+    return out
+
+
+def _bulle_hub(t):
+    """bulle blanche dentelée du hub (titre de la musique) : silhouette noire (tous les texels opaques), puis l'intérieur
+    blanc (texels clairs), tracés le long des texels du jeu ; couleurs des lignes : médianes des texels du jeu"""
+    c = rgb(t); op = t != 0; blanc = op & (c.min(-1) >= 20); noir = op & ~blanc; H = t.shape[0]
+    def lignes(m, defaut):
+        out = []
+        for j in range(H):
+            cc = c[j][m[j]]
+            out.append(tuple(int(round(v)) for v in np.median(cc, 0)) if len(cc) else defaut)   # (médiane : le gris d'anticrénelage ne voile pas les lignes du bord)
+        return out
+    return [(_iso(op), lignes(noir, (1, 1, 1))), (_iso(blanc), lignes(blanc, (31, 31, 31)))]
+
+
 def formes(dumps, fonts):
     out = []; vus = set()
     for els, vr in dumps:                                           # grand START du Remix, flèche des places, planches
@@ -1517,6 +1571,10 @@ def formes(dumps, fonts):
                 t = decode(vr, r)
                 if (t != 0).mean() >= 0.8 and len(np.unique(t[t != 0])) <= 3 and (fnv(t), 48, 12) not in vus:
                     vus.add((fnv(t), 48, 12)); out.append(_planche(t, v0)); print('%-17s %08x' % (SILHOUETTES[v0][0], fnv(t)))
+            elif (w, h, e['px'], e['py'], e['cx'], e['cy'], u0, v0) == (144, 48, 448, 256, 768, 455, 0, 144):   # bulle du hub
+                t = decode(vr, r)
+                if (fnv(t), 144, 48) not in vus and (t != 0).mean() >= 0.6:
+                    vus.add((fnv(t), 144, 48)); out += _calques('bulle du hub', [(fnv(t), 0)], 144, 48, _bulle_hub(t)); print('bulle du hub      %08x' % fnv(t))
             elif (w, h, e['cx'], e['cy'], u0, v0) == (16, 16, 832, 461, 200, 120):
                 t = decode(vr, r)
                 if (fnv(t), 16, 16) not in vus: vus.add((fnv(t), 16, 16)); out.append(_fleche(t)); print('flèche            %08x' % fnv(t))
