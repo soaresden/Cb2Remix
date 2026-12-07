@@ -1727,7 +1727,7 @@ v116 : **le vrai Boss de l'ordinateur en Compétition** (`riders`, `remix/bosscp
   0x80010C94 : 0 pour les riders 4 à 6). La planche du CPU Jicchi garde la palette de la ligne 504, qui n'est pas
   réécrite puisque la place 4 est celle du joueur.
 
-vNN (saves) : **plusieurs sauvegardes de Compétition** (`saves`, `remix/saves.py`)
+v117 : **plusieurs sauvegardes de Compétition** (`saves`, `remix/saves.py`)
 - Demande du propriétaire : « on devrait pouvoir faire plusieurs sauvegardes non ? personnage / points / type de
   compétition ». Décisions : dans le Remix (patch du disque : Batocera et PC), 4 cases, choix de la case au LOAD
   comme au SAVE, vraies sauvegardes PS1, les anciennes sauvegardes (jeu d'origine, Remix ≤ v116) = case 1, un
