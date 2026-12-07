@@ -1608,7 +1608,8 @@ vNN (retry) : **Retry dans la pause de la Compétition** (`retry`, `remix/retry.
 - Paquet : ops de `retry` et `options` de la reconstruction sous Windows (`options` refait sous Windows depuis le code
   de v114 = le paquet de v114 à l'octet près) ; `crew` et `max` gardés. JS = Python vérifié (3 ensembles avec `retry`).
 - Vérifié dans Beetle PSX, tous les mods : nouvelle Compétition (compteur 0) ; Big Air : Retry (3) -> tableau 1stTRY
-  puis descente, Retry (2) ; Continue reprend la descente ; Exit -> retour au MODE_SEL (titre). Boarder Cross : Retry (3), (2), (1),
+  puis descente, Retry (2) ; Continue reprend la descente ; Exit -> retour au MODE_SEL (titre). Compteur gardé d'une épreuve à l'autre : 2 Retry au Big Air, puis Retry (1)
+  au Boarder Cross de la même manche. Boarder Cross : Retry (3), (2), (1),
   chaque départ identique (chrono à 0, compte à rebours, 4e/8 à 0 km/h, voisins à ±0.0), puis menu sans Retry ;
   Retire (ligne 4, avec ou sans Retry) -> GAME OVER ; Exit -> retour au MODE_SEL (titre). Le compteur reste à 3 sur l'écran des modes
   et revient à 0 au départ de la nouvelle Compétition. PAUSE RETRY coupé : menu Continue / Exit, et le bit reste après
