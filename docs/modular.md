@@ -1797,3 +1797,26 @@ v117 : **plusieurs sauvegardes de Compétition** (`saves`, `remix/saves.py`)
   - Pas de carte / « No data! » au LOAD : messages du jeu.
 - Non vérifié : pcsx_rearmed (Batocera) : pas de cœur ici ; rien de connu contre (pas de code auto-modifié, mêmes
   appels de carte que le jeu, aucun délai de chargement lu). Remix US : non porté (adresses PAL).
+
+vNN (saves2) : **les vraies touches dans l'aide du choix des sauvegardes** (`saves`, `remix/saves.py`)
+- Le propriétaire (v117) : « dans le loading des sauvegardes du coup t'as pas mis les icônes des touches, t'as écrit X
+  et O ». L'aide « X Ok    O Cancel » (texte) devient [Croix] Ok   [Rond] Cancel, au LOAD (MODE_SEL) comme au SAVE
+  (SBC2).
+- Les touches sont les signes des questions de carte de chaque écran, dessinés comme SBC2 dessine ceux de son
+  « Overwrite Ok? » : sprite 16 × 16 par la fonction de l'exe 0x800129C0 (a0 OT, a1 primitive, a2 x, a3 y,
+  [sp + 0x10] fiche u, v, largeur, hauteur, palette ; [sp + 0x14] lumière 0x80), puis la page de texture par
+  0x80012BDC (DR_TPAGE, ajouté après les sprites : dessiné avant eux), avant la bande dans l'OT.
+  - MODE_SEL (cases de func 0x80067B44) : page 704,256 ; Croix u 240 v 16, palette 864,459 ; Rond u 240 v 48,
+    palette 896,459.
+  - SBC2 (fiches 0x8008E71C) : page 384,256 ; Croix u 240 v 144, palette 0x757D ; Rond u 240 v 128, palette 0x757E.
+  - `ops()` vérifie ces valeurs dans le code et les fiches du jeu.
+- `touches` actif : ces cases sont ses vraies touches (Croix bleue, Rond rouge). `touches` coupé : les signes
+  d'origine du jeu, les mêmes que dans ses propres questions de carte (« Overwrite Ok? », « No data! ») : pas de
+  texte de repli à gérer, le choix reste cohérent avec le dialogue du jeu. Aucun autre « X » / « O » écrit en texte
+  dans le choix.
+- Place : MODE_SEL 2948 octets (sur 0x1000), SBC2 3232 (sur 3368).
+- Paquet : seules les ops de `saves` reprises de la reconstruction sous Windows (`sign`, `sign_r`, `options` y sont
+  identiques au paquet de v117 ; `crew`, `max` et les autres gardés). JS = Python. `remix/VERSION` pas monté.
+- Vérifié dans Beetle PSX (copies de cartes), tous les mods puis tous sans `touches` : LOAD (choix, chargement de la
+  case 2 puis de la case 3 : bonnes valeurs) et SAVE (choix, case 1 pleine -> « Overwrite Ok? » -> écrasée, cases 2
+  et 3 gardées) ; touches en couleur avec `touches`, signes gris du jeu sans.

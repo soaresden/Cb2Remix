@@ -63,6 +63,7 @@ SWITCH, OFF_BIT = 0x80057442, 0x8000          # bit 15 : 1 = coupé (ligne 48 de
 LINE = 48
 # exe
 TEXT, CSUM, SOUND = 0x80012CA0, 0x80018320, 0x80015BFC
+SPRT, TPAGE = 0x800129C0, 0x80012BDC           # sprite (a0 OT, a1 prim, a2 x, a3 y, [0x10] fiche, [0x14] lumière) ; DR_TPAGE
 OPEN, SEEK, READ, CLOSE = 0x8003CC1C, 0x8003CC2C, 0x8003CC3C, 0x8003CC5C
 CARD_A, CARD_B, CARD_C, CARD_END = 0x80017A04, 0x80017C9C, 0x80017E34, 0x80017B38
 NAME, SIG = 0x80010514, 0x8001052C            # "bu00:BESCES-00992SAVE0", "CB2ASAVE"
@@ -107,7 +108,15 @@ BAND = 0x2ADDBF85                               # POLY_F4 semi-transparent, la c
 HILITE = 0x2A602810                             # la case du curseur, plus sombre
 RIDERS = ['YAGGI', 'JIN', 'CINDY', 'IRIN', 'BOSS', 'GRAY', 'SNOWMAN', 'JICCHI']
 TITLES = {'tload': 'Choose a save to load', 'tsave': 'Choose a slot to save'}
-HELP = 'X Ok    O Cancel'
+HELP = ('Ok', 'Cancel')                         # aide : [Croix] Ok   [Rond] Cancel
+# Les touches de l'aide sont les signes des questions de carte de chaque écran, dessinés par les fonctions de l'exe
+# 0x800129C0 (sprite : fiche u, v, largeur, hauteur, palette) et 0x80012BDC (page de texture), comme le fait SBC2 :
+#   MODE_SEL (func 0x80067B44) : page 704,256 ; Croix u 240 v 16 palette 864,459 ; Rond u 240 v 48 palette 896,459 ;
+#   SBC2 (fiches 0x8008E71C) : page 384,256 ; Rond u 240 v 128 palette 0x757E ; Croix u 240 v 144 palette 0x757D.
+# Le mod `touches` redessine ces cases en vraies touches PlayStation (Croix bleue, Rond rouge) ; sans lui ce sont les
+# signes d'origine du jeu, ceux de ses propres questions de carte (« Overwrite Ok? »).
+BTN = {MS: (0x1B, (0xF0, 0x10, 16, 16, 459 << 6 | 864 >> 4), (0xF0, 0x30, 16, 16, 459 << 6 | 896 >> 4)),
+       SB: (0x16, (0xF0, 0x90, 16, 16, 0x757D), (0xF0, 0x80, 16, 16, 0x757E))}
 COLORS = {'rgbt': (150, 150, 150), 'rgbn': (110, 110, 110), 'rgbs': (255, 220, 60), 'rgbe': (80, 80, 95),
           'rgbh': (255, 80, 60), 'rgbm': (90, 160, 255), 'rgbk': (120, 120, 120)}
 
@@ -124,7 +133,8 @@ def data(f):
     D += [('dig', b''.join(b'%d\0' % (i + 1) for i in range(SLOTS)))]
     D += [(f'r{i}', n.encode() + b'\0') for i, n in enumerate(RIDERS)]
     D += [('empty', b'EMPTY\0'), ('normal', b'NORMAL\0'), ('hard', b'HARD\0'), ('mirror', b'MIRROR\0'),
-          ('round', b'Round \0'), ('pts', b' Pts\0'), ('help', HELP.encode() + b'\0')]
+          ('round', b'Round \0'), ('pts', b' Pts\0'), ('ok', HELP[0].encode() + b'\0'), ('cancel', HELP[1].encode() + b'\0')]
+    D += [('bcr', struct.pack('<BBHHH', *BTN[f][1])), ('bci', struct.pack('<BBHHH', *BTN[f][2]))]   # fiches Croix, Rond
     D += [('tsave' if f == SB else 'tload', TITLES['tsave' if f == SB else 'tload'].encode() + b'\0')]
     D += [('names', bytes(4 * len(RIDERS)))]                              # pointeurs, remplis à la construction
     return D
@@ -223,7 +233,12 @@ def source(f, V):
          'cs5:', f'addiu a0, s3, {RND}', f'addiu a1, zero, {cx - 124}', 'addiu a2, s4, 12', 'jal tx', 'move a3, s5',
          f'addiu a0, s3, {PTS}', f'addiu a1, zero, {cx + 10}', 'addiu a2, s4, 12', 'jal tx', 'move a3, s5',
          'cs6:', 'addiu s2, s2, 1', f'slti t0, s2, {SLOTS}', 'bnez t0, cs0', f'addiu s3, s3, {ENT}',
-         *la('a0', V['help']), f'addiu a1, zero, {cx - 4 * len(HELP)}', f'addiu a2, zero, {cy + 58}', *la('a3', V['rgbk']), 'jal tx', 'nop',
+         # aide : [Croix] Ok   [Rond] Cancel (touches 2 pixels plus haut que le texte, comme la question du jeu)
+         *la('a0', V['ok']), f'addiu a1, zero, {cx - 44}', f'addiu a2, zero, {cy + 58}', *la('a3', V['rgbk']), 'jal tx', 'nop',
+         *la('a0', V['cancel']), f'addiu a1, zero, {cx + 16}', f'addiu a2, zero, {cy + 58}', *la('a3', V['rgbk']), 'jal tx', 'nop',
+         *la('a0', V['bcr']), f'addiu a1, zero, {cx - 64}', 'jal spr', f'addiu a2, zero, {cy + 56}',
+         *la('a0', V['bci']), f'addiu a1, zero, {cx - 4}', 'jal spr', f'addiu a2, zero, {cy + 56}',
+         'move a0, s0', 'move a1, s1', f'jal {TPAGE:#x}', f'addiu a2, zero, {BTN[f][0]:#x}', 'move s1, v0',
          # la case du curseur, puis la bande, puis le mode de dessin (50 % : bande et case semi-transparentes)
          *lv('t0', 'cur'), 'sll t1, t0, 4', 'sll t2, t0, 3', 'addu t1, t1, t2', 'sll t2, t0, 1', 'addu t1, t1, t2',
          *la('a0', HILITE), f'addiu a1, zero, {cx - 146}', f'addiu a2, zero, {cx + 146}', f'addiu a3, t1, {y0 - 2}', 'jal quad', f'addiu t9, t1, {y0 + 25}',
@@ -234,6 +249,10 @@ def source(f, V):
     B.append(c)
     # tx(a0 = texte, a1 = x, a2 = y, a3 = couleur) : la fonction de texte de l'exe (s0 = OT, s1 = primitives)
     # quad(a0 = code + couleur, a1 = x0, a2 = x1, a3 = y0, t9 = y1) : POLY_F4 ; lnk(t5 = longueur) : chaîné dans l'OT
+    # spr(a0 = fiche, a1 = x, a2 = y) : un signe de touche (sa page de texture : TPAGE après les sprites)
+    B.append(['spr:', 'addiu sp, sp, -0x20', 'sw ra, 0x1c(sp)', 'sw a0, 0x10(sp)', 'addiu t0, zero, 0x80', 'sw t0, 0x14(sp)',
+              'move a3, a2', 'move a2, a1', 'move a0, s0', f'jal {SPRT:#x}', 'move a1, s1',
+              'move s1, v0', 'lw ra, 0x1c(sp)', 'nop', 'jr ra', 'addiu sp, sp, 0x20'])
     B.append(['tx:', 'addiu sp, sp, -0x28', 'sw ra, 0x24(sp)', 'sw a1, 0x10(sp)', 'sw a2, 0x14(sp)', 'sw a0, 0x18(sp)', 'sw a3, 0x1c(sp)',
               'sw zero, 0x20(sp)', 'move a0, s0', 'move a1, s1', *la('a2', font), f'jal {TEXT:#x}', f'addiu a3, zero, {CLUT:#x}',
               'move s1, v0', 'lw ra, 0x24(sp)', 'nop', 'jr ra', 'addiu sp, sp, 0x28',
@@ -417,6 +436,13 @@ def ops(disc):
     assert we(TEXT) == 0x27BDFFD8 and we(CSUM) == 0x27BDFFF8 and we(0x8001961C) == 0x27BDF540
     assert ex[NAME - EXE_BASE:NAME - EXE_BASE + 23] == b'bu00:BESCES-00992SAVE0\0' and ex[SIG - EXE_BASE:SIG - EXE_BASE + 8] == b'CB2ASAVE'
     assert struct.unpack_from('<8h', ex, POINTS - EXE_BASE) == (9, 7, 5, 4, 3, 2, 1, 0)
+    # les signes de touches (BTN) : ceux des questions de carte de MODE_SEL (func 0x80067B44) et de SBC2 (0x8008E71C)
+    assert [wm(a) for a in range(0x80067C0C, 0x80067C28, 4)] == [0x241602C0, 0x24150100, 0x24120360, 0x241101CB, 0x241300F0,
+                                                                  0x08019F17, 0x24140010]          # Croix
+    assert [wm(a) for a in range(0x80067C44, 0x80067C5C, 4)] == [0x241602C0, 0x24150100, 0x24120380, 0x241101CB, 0x241300F0,
+                                                                  0x24140030]                      # Rond
+    assert sb[0x8008E71C - OVL:0x8008E71C - OVL + 20] == struct.pack('<BBHHHHBBHHHH', *BTN[SB][2], 0x16, *BTN[SB][1], 0x16)
+    assert we(SPRT) == 0x8FA80010 and we(TPAGE) == 0x27BDFFD8
     for lo, hi in DEAD:    # fonctions mortes (entre deux jr ra)
         assert wb(lo - 8) == 0x03E00008 and wb(hi - 8) == 0x03E00008, hex(lo)
     # MODE_SEL : 87 secteurs, le code au 87e, le tas après
