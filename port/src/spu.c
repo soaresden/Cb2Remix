@@ -9,7 +9,7 @@ static u32 xfer_addr;
 static u32 endx;
 static u32 n_kon; int spu_no_cd;
 /* musique de chargement de l'autre version (regions.c) */
-void regions_spu_key_on(int v, const u8 *ram, u32 addr); void soustitres_key_on(int v, const u8 *ram, u32 addr); s32 regions_spu_sample(int v, u32 pitch); extern u32 regions_spu_alt; void regions_loadmus_mix(s32 *L, s32 *R);
+void regions_spu_key_on(int v, const u8 *ram, u32 addr, u32 pitch); void soustitres_key_on(int v, const u8 *ram, u32 addr); s32 regions_spu_sample(int v, u32 pitch); extern u32 regions_spu_alt; void regions_loadmus_mix(s32 *L, s32 *R);
 
 typedef struct {
     u32 cur, repeat;          /* adresses en octets */
@@ -188,7 +188,7 @@ static void key_on(u32 m) {
     if (log && m) fprintf(stderr, "spu : image %u, key_on %06X, bruit %06X\n", P->frames, m, regs[0x194 / 2] | (u32)regs[0x196 / 2] << 16);
     for (int i = 0; i < 24; i++) if (m & (1u << i)) {
         Voice *v = &V[i];
-        regions_spu_key_on(i, spu_ram, (u32)regs[i * 8 + 3] * 8);   /* musique de chargement de l'autre version */
+        regions_spu_key_on(i, spu_ram, (u32)regs[i * 8 + 3] * 8, regs[i * 8 + 2]);   /* musique de chargement de l'autre version */
         soustitres_key_on(i, spu_ram, (u32)regs[i * 8 + 3] * 8);    /* voix 17 : phrase du commentateur (soustitres.c) */
         v->cur = (u32)regs[i * 8 + 3] * 8; v->counter = 0; v->old = v->older = 0; v->last[0] = v->last[1] = 0;
         v->phase = ATTACK; v->env = 0; v->env_wait = 0; v->need_block = 1;

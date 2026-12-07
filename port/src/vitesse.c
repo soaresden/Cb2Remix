@@ -872,10 +872,13 @@ void vit_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
         add_seg(f, al, shut, f->r, P_(FA) * f->a * vis, 246 * dp.ls, 249 * dp.ls, 255 * dp.ls, 0, 35);   /* un flocon plus près que 35 a déjà frôlé la caméra (et coûterait un disque énorme) */
     }
     int nsa = nseg;
+    /* « sur cette dernière course y'a pas du tout de poudreuse » : à la teinte du sol, la poudre disparaissait sur le sol
+     * sombre de la grotte. Elle reste plus claire que le sol sous la planche (sol 0,35 -> 0,63 ; neige au soleil : 1). */
+    float pw = clampf(dp.lp * 1.45f + 0.12f, 0.45f, 1);
     for (int i = 0; i < NSPR; i++) {
         const Pt *f = &fz.spr[i]; if (!f->kind) continue;
         float ph = f->age / f->life, vis = sstep(0, 0.08f, ph) * (1 - sstep(0.35f, 1.0f, ph));
-        add_seg(f, al, shut, f->r, P_(SPA) * f->a * vis, 252 * f->c[0] * dp.lp, 252 * f->c[1] * dp.lp, 255 * f->c[2] * dp.lp, dp.lp, 10);
+        add_seg(f, al, shut, f->r, P_(SPA) * f->a * vis, 252 * f->c[0] * pw, 252 * f->c[1] * pw, 255 * f->c[2] * pw, pw, 10);
     }
     if (dbg >= 0) {
         int na = 0, ns = 0; for (int i = 0; i < NSPR; i++) ns += fz.spr[i].kind != 0;
