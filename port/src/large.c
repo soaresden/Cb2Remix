@@ -741,6 +741,25 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
          * tout (après RETIRE, le voile noir plein écran passait sous l'image figée de la course, restée en pleine lumière) */
         if (l || r) cls[i] = p->semi ? C_MID : C_BG;
     }
+    /* 2b. coin du décor : la première image posée sur le mur en carreaux (juste après lui, avant tout autre élément),
+     *     telle quelle (texel pour texel), dans un coin haut de l'écran, fait partie du fond : prolongée dans la marge,
+     *     pas déplacée. Le ciel et le grillage en haut à droite des écrans du hub, de la fiche COURSE et du RANKING
+     *     (128 x 64, deux triangles) suivaient le nouveau bord droit (groupe collé au bord) et quittaient le reste de
+     *     l'écran, centré : « la partie haute à droite est collée à droite en 16:9 » (le propriétaire, 7 décembre 2026). */
+    {
+        int f = -1; for (int i = 0; i < n; i++) if (cls[i] == C_FG) { f = i; break; }
+        if (f > 0 && cls[f - 1] == C_BG && grp[f - 1] >= 0)
+            for (int i = f; i < n && cls[i] == C_FG && rp[i].textured && rp[i].kind <= 1 && rp[i].st.pg_x == rp[f].st.pg_x && rp[i].st.pg_y == rp[f].st.pg_y
+                            && rp[i].st.clut_x == rp[f].st.clut_x && rp[i].st.clut_y == rp[f].st.clut_y; i++) {
+                int l = bx[i].x0 <= 1, r = bx[i].x1 >= w - 1, bw = bx[i].x1 - bx[i].x0, bh = bx[i].y1 - bx[i].y0;
+                if (bx[i].y0 > 1 || l == r || bw < 64 || bh < 32) continue;
+                int u0 = 255, u1 = 0;
+                if (rp[i].kind == 1) { u0 = 0; u1 = rp[i].w - 1; }
+                else for (int k = 0; k < 3; k++) { int u = rp[i].v[k].u; if (u < u0) u0 = u; if (u > u1) u1 = u; }
+                int uw = u1 - u0 + 1;
+                if (uw > 0 && bw * 10 <= uw * 11 && bw * 11 >= uw * 10) cls[i] = C_BG;
+            }
+    }
     /* lignes horizontales (le GPU les trace en points 1 x 1, à la suite) d'au moins la moitié de la largeur : le point
      * au bord est prolongé dans la marge (ligne rouge du classement des résultats) */
     for (int i = 0; i < n;) {
