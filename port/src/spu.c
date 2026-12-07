@@ -9,7 +9,7 @@ static u32 xfer_addr;
 static u32 endx;
 static u32 n_kon; int spu_no_cd;
 /* musique de chargement de l'autre version (regions.c) */
-void regions_spu_key_on(int v, const u8 *ram, u32 addr); void soustitres_key_on(int v, const u8 *ram, u32 addr); s32 regions_spu_sample(int v, u32 pitch); extern u32 regions_spu_alt;
+void regions_spu_key_on(int v, const u8 *ram, u32 addr); void soustitres_key_on(int v, const u8 *ram, u32 addr); s32 regions_spu_sample(int v, u32 pitch); extern u32 regions_spu_alt; void regions_loadmus_mix(s32 *L, s32 *R);
 
 typedef struct {
     u32 cur, repeat;          /* adresses en octets */
@@ -173,6 +173,7 @@ void spu_tick(void) {
     if ((cnt & 1) && !spu_no_cd) { L += (cl * (s16)regs[0x1b0 / 2]) >> 15; R += (cr * (s16)regs[0x1b2 / 2]) >> 15; }
     if (!(cnt & 0x4000)) { L = 0; R = 0; }                        /* sourdine */
     L = (L * vol(regs[0x180 / 2])) >> 15; R = (R * vol(regs[0x182 / 2])) >> 15;
+    regions_loadmus_mix(&L, &R);                                  /* musique qui continue pendant les chargements (entendue seulement) */
     if (L > 32767) L = 32767; if (L < -32768) L = -32768; if (R > 32767) R = 32767; if (R < -32768) R = -32768;
     if (out_w - out_r < OUT_N) { out_buf[(out_w % OUT_N) * 2] = (s16)L; out_buf[(out_w % OUT_N) * 2 + 1] = (s16)R; out_w++; }
 }

@@ -11,6 +11,7 @@ typedef struct {
     int pg_x, pg_y, pg_depth, clut_x, clut_y;
     int twmx, twox, twmy, twoy;       /* fenêtre de texture : u = (u & ~twm) | two */
     int semi_mode, set_mask, check_mask;
+    int ombre;                        /* ombre du rider dessinée dans l'image agrandie : assombrit en proportion (gpu.c, plot) */
     int cx1, cy1, cx2, cy2;           /* zone de dessin (coordonnées d'origine, incluses) */
 } RState;
 

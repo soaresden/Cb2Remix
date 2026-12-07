@@ -105,7 +105,7 @@ static void rstate(RState *s) {
     s->pg_x = pg_x; s->pg_y = pg_y; s->pg_depth = pg_depth; s->clut_x = clut_x; s->clut_y = clut_y;
     s->twmx = (int)tw_mask_x * 8; s->twox = (int)(tw_off_x & tw_mask_x) * 8;
     s->twmy = (int)tw_mask_y * 8; s->twoy = (int)(tw_off_y & tw_mask_y) * 8;
-    s->semi_mode = semi_mode; s->set_mask = set_mask; s->check_mask = check_mask;
+    s->semi_mode = semi_mode; s->set_mask = set_mask; s->check_mask = check_mask; s->ombre = 0;
     s->cx1 = da_x1; s->cy1 = da_y1; s->cx2 = da_x2 > 1023 ? 1023 : da_x2; s->cy2 = da_y2 > 511 ? 511 : da_y2;
 }
 
@@ -118,7 +118,11 @@ static inline void plot(const RState *s, u16 *d, u16 c, int semi) {
         switch (s->semi_mode) {
         case 0: r = (br + fr) >> 1; g = (bg + fg) >> 1; b = (bb + fb) >> 1; break;
         case 1: r = br + fr; g = bg + fg; b = bb + fb; break;
-        case 2: r = br - fr; g = bg - fg; b = bb - fb; break;
+        case 2:
+            if (s->ombre) {   /* ombre du rider : B - F x B / 26 (neige : comme le jeu ; sol sombre : en proportion) */
+                r = br - (fr * br + 13) / 26; g = bg - (fg * bg + 13) / 26; b = bb - (fb * bb + 13) / 26;
+            } else { r = br - fr; g = bg - fg; b = bb - fb; }
+            break;
         default: r = br + (fr >> 2); g = bg + (fg >> 2); b = bb + (fb >> 2); break;
         }
         r = r < 0 ? 0 : r > 31 ? 31 : r; g = g < 0 ? 0 : g > 31 ? 31 : g; b = b < 0 ? 0 : b > 31 ? 31 : b;
@@ -1350,6 +1354,7 @@ static inline __attribute__((always_inline)) void tri_rows(TriCtx *c, FxTri *ft,
 
 static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N) {
     const RState *s = &p->st; const u16 *tsrc = buf == vram_buf ? vram_buf : tex_src;
+    RState s1; if (s->ombre && S == 1) { s1 = *s; s1.ombre = 0; s = &s1; }   /* mémoire vidéo d'origine : soustraction du jeu */
     const Vtx *p0 = &p->v[0], *p1 = &p->v[1], *p2 = &p->v[2];
     int K = 2 * S, gouraud = p->gouraud, textured = p->textured, raw = p->raw, semi = p->semi, dth = p->dth && !(S > 1 && (gpu_hdtex || p->ciel || p->nrep));   /* tramage : grille visible une fois agrandi */
     s64 x0 = (s64)p0->fx * K, y0 = (s64)p0->fy * K, x1 = (s64)p1->fx * K, y1 = (s64)p1->fy * K, x2 = (s64)p2->fx * K, y2 = (s64)p2->fy * K;
@@ -2354,6 +2359,11 @@ static void tri(Vtx v0, Vtx v1, Vtx v2, int gouraud, int textured, int raw, int 
     rstate(&p.st);
     p.mat = 0; p.neige = 0;
     p.spray = gpu_scale > 1 && spray_check(&p);
+    /* Ombre du rider : quadrilatère soustractif texturé (page 384,256, texels 96..143 x 0..47, tache ronde). Le jeu
+     * retire une quantité fixe : grise sur la neige, presque noire sur le sol d'un tunnel ou d'une grotte (« adoucis-la »,
+     * le propriétaire, 7 décembre 2026). Dans l'image agrandie, elle assombrit en proportion de la clarté du sol. */
+    p.st.ombre = gpu_scale > 1 && textured && semi && p.st.semi_mode == 2 && p.st.pg_x == 384 && p.st.pg_y == 256
+                 && v0.u >= 96 && v0.u <= 143 && v1.u >= 96 && v1.u <= 143 && v2.u >= 96 && v2.u <= 143 && v0.v <= 47 && v1.v <= 47 && v2.v <= 47;
     if ((fx_snow || gpu_hdtex) && gpu_scale > 1) {    /* effets : la neige est reconnue à ses texels et ses couleurs */
         FxPoly f = { textured, raw, semi, gouraud, pg_x, pg_y, pg_depth, clut_x, clut_y, (int)(tw_mask_x | tw_mask_y) };
         f.has3d = 1;
