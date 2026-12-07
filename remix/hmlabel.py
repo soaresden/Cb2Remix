@@ -30,6 +30,15 @@
 #    0x8004F89C, était libre) ; at vaut déjà 0x80050000 au crochet (le jeu vient d'écrire 0x80057432) ; la suite
 #    saute dans le code du jeu en 0x8005B878 (`jal bank1_play` / délai `addiu a1, v0, 15`) avec a0 = 0x20000,
 #    v0 = n - 15, s1 = 1, puis le jeu reprend en 0x8005B880 comme après son cri.
+#    v114 : HM_SOUND = ('set', s, i) : le son i du jeu de sons s (une autre banque, pas chargée sur l'écran des modes).
+#    « Show me what you got! » est le son 0 de SOUND/CS/TM.VB (jeu de sons 43, 6 kHz : hauteur 0x22D ; retrouvé par
+#    la clé des sous-titres du portage, 0x067ED709). Il est copié depuis le disque du joueur à la place du son 3 de
+#    SEL_VO.VB (47 936.. : 9 904 octets, une voix que le jeu ne joue jamais ; le fichier garde sa taille) par des ops
+#    `sec` sur les secteurs touchés. SEL_VO se joue à 16 kHz (hauteur 0x5CE) : `hm` garde la hauteur des bruitages
+#    (SFX_PITCH 0x80058300, lue par bank1_play au départ du son) dans s1, saute dans `hmv` (14 mots libres de l'exe
+#    0x80028CCC..0x80028D03, fin de la fonction morte 0x80028CC4 dont ramming prend les 2 premiers mots, avant la cave
+#    de crew) qui pose la hauteur du jeu de sons d'origine, appelle bank1_play(0x20000, 3), remet la hauteur et
+#    reprend en 0x8005B880 avec s1 = 1.
 import struct
 from asm import asm
 
@@ -47,7 +56,11 @@ CX, Y0, DY = 158, 22, 14                   # centre (x écran 0..319), 1re ligne
 
 # son de la manip L1 + R1 + X : None = celui du jeu (cri 15 ou 16 au hasard, comme HARD et MIRROR) ;
 # un nombre n = le son n de SEL_VO.VB (banque 1 des menus), toujours le même
-HM_SOUND = 7                               # v113 : « Show me what you got! », choisi par le propriétaire
+HM_SOUND = ('set', 43, 0)                  # v114 : « Show me what you got! » (TM.VB) ; v113 : 7 (« Snowboarding Combine »)
+SLOT = 3                                   # le son de SEL_VO remplacé (jamais joué par le jeu)
+SET_TABLE, SELVO_SET = 0x80047C0C, 3       # 16 octets par jeu de sons : fichier, table des positions, nombre, hauteur
+SFX_PITCH, PLAY = 0x80058300, 0x80015EA4   # bank1_play
+HMV, HMV_END = 0x80028CCC, 0x80028D04      # 14 mots libres de l'exe
 HM, HM_END = 0x8004F878, 0x8004F8A0        # la cave de `hm` (remix.py)
 HM_SITE = 0x8005B81C                       # MODE_SEL : j hm
 
@@ -119,6 +132,9 @@ def hm_words(sound):
     if sound is None:
         src = ['hm:', 'lui v0, 0x8008', 'lhu v0, 0x32ba(v0)', 'nop', 'andi v0, v0, 8', 'beqz v0, 0x8005b858', 'addiu v0, zero, 1',
                'lui at, 0x8005', 'j 0x8005b858', 'sh v0, 0x742e(at)']
+    elif isinstance(sound, tuple):           # un son d'une autre banque, copié à la place du son SLOT, à sa hauteur
+        src = ['hm:', 'lui v0, 0x8008', 'lhu v0, 0x32ba(v0)', 'lui a0, 2', 'andi v0, v0, 8', 'beqz v0, 0x8005b858', 'addiu v0, zero, 1',
+               'sh v0, 0x742e(at)', f'lui t0, {H(SFX_PITCH)}', f'j {HMV:#x}', f'lhu s1, {L(SFX_PITCH)}(t0)']
     else:
         assert 0 <= sound <= 16, sound           # SEL_VO.VB : 17 sons
         src = ['hm:', 'lui v0, 0x8008', 'lhu v0, 0x32ba(v0)', 'lui a0, 2', 'andi v0, v0, 8', 'beqz v0, 0x8005b858', 'addiu v0, zero, 1',
@@ -126,6 +142,42 @@ def hm_words(sound):
     w, _ = asm(src, HM)
     assert w[-1][0] < HM_END
     return w
+
+
+def _name(disc, i):
+    init = disc.read_file('/INIT.BIN')
+    p = struct.unpack_from('<I', init, 0x8005F6C8 - OVL + 4 * i)[0]
+    return '/' + init[p - OVL:p - OVL + 40].split(b'\0')[0].decode().split(';')[0].replace(chr(92), '/').lstrip('/')
+
+
+def voice_ops(disc, sound):
+    """-> ops : le son copié dans SEL_VO (secteurs), les mots de hmv"""
+    import crew
+    _, s, i = sound
+    exe = disc.read_file(EXE); we = lambda a: struct.unpack_from('<I', exe, a - EXE_BASE)[0]
+    def sset(n):
+        f, tab, cnt, pitch = (we(SET_TABLE + 16 * n + 4 * k) for k in range(4))
+        path = _name(disc, f); offs = [we(tab + 4 * k) for k in range(cnt + 1)]
+        d = disc.read_file(path); assert offs[-1] == len(d), (path, offs[-1], len(d))
+        return path, d, offs, pitch
+    vp, vo, vofs, vpitch = sset(SELVO_SET); sp, sd, sofs, spitch = sset(s)
+    assert vp.upper().endswith('SEL_VO.VB') and vpitch == 0x5CE, (vp, hex(vpitch))
+    smp = sd[sofs[i]:sofs[i + 1]]
+    a0 = vofs[SLOT]; assert len(smp) <= vofs[SLOT + 1] - a0, (len(smp), vofs[SLOT + 1] - a0)
+    assert len(smp) % 16 == 0 and any(smp[k + 1] & 1 for k in range(0, len(smp), 16))   # blocs ADPCM, fin marquée
+    new = bytearray(vo); new[a0:a0 + len(smp)] = smp
+    lba = disc.files[vp][0]; srcs = [(lba * 2048, vo), (disc.files[sp][0] * 2048, sd)]
+    out = []
+    for k in range(a0 // 2048, -(-(a0 + len(smp)) // 2048)):
+        assert (k + 1) * 2048 < len(vo)                     # pas le dernier secteur du fichier
+        sub = bytes([0, 0, 0x08, 0]) * 2
+        out.append(['sec', lba + k, sub.hex(), crew._segments(bytes(new[k * 2048:(k + 1) * 2048]), srcs)])
+    assert all(seg[0] == 0 for op in out for seg in op[3]), 'octets du jeu dans le paquet'
+    code = ['hmv:', f'addiu t1, zero, {spitch}', f'sh t1, {L(SFX_PITCH)}(t0)', f'jal {PLAY:#x}', f'addiu a1, zero, {SLOT}',
+            f'lui t0, {H(SFX_PITCH)}', f'sh s1, {L(SFX_PITCH)}(t0)', 'j 0x8005b880', 'addiu s1, zero, 1']
+    w, _ = asm(code, HMV); assert w[-1][0] < HMV_END
+    out += [['w', EXE, a - EXE_BASE, we(a), x] for a, x in w]
+    return out
 
 
 def ops(disc, sound=HM_SOUND):
@@ -147,6 +199,7 @@ def ops(disc, sound=HM_SOUND):
     out = [['w', MS, a - OVL, wm(a), w] for a, w in words]
     out.append(['w', MS, SITE - OVL, SITE_OLD, J(3, hmtx)])
     out += [['w', EXE, a - EXE_BASE, we(a), w] for a, w in hm_words(sound)]
+    if isinstance(sound, tuple): out += voice_ops(disc, sound)
     return out
 
 
@@ -156,8 +209,13 @@ def mine(op):
     if op[1] == MS:
         a = op[2] + OVL
         return a == SITE or CODE[0] <= a < CODE[1] or DATA[0] <= a < DATA[1]
-    return op[1] == EXE and HM <= op[2] + EXE_BASE < HM_END
+    if op[0] == 'sec': return False
+    return op[1] == EXE and (HM <= op[2] + EXE_BASE < HM_END or HMV <= op[2] + EXE_BASE < HMV_END)
 
 
 def merge(disc, hm_ops, sound=HM_SOUND):
-    return [op for op in hm_ops if not mine(op)] + ops(disc, sound)
+    new = ops(disc, sound)
+    secs = {op[1] for op in new if op[0] == 'sec'}
+    lo, hi = (lambda f: (f[0], f[0] + -(-f[1] // 2048)))(disc.files['/SOUND/ETC/SEL_VO.VB'])
+    old = lambda op: op[0] == 'sec' and (op[1] in secs or lo <= op[1] < hi)
+    return [op for op in hm_ops if not mine(op) and not old(op)] + new

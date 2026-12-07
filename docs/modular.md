@@ -1553,3 +1553,17 @@ v113 : **« Show me what you got! » sur la manip Hard + Mirror** (`hardmirror`,
 - Paquet : seules les ops de `hardmirror` reprises de la reconstruction sous Windows (`crew` et `max` gardés). JS = Python.
 - Vérifié dans Beetle PSX (`unlock,hardmirror`) : HARD MIRROR joue le son 7 en entier (corrélation 0,98), sans bip ;
   étiquette HARD MIRROR sur l'écran BOARDER.
+
+v114 : **le vrai « Show me what you got! » sur la manip Hard + Mirror** (`hardmirror`, `remix/hmlabel.py`)
+- v113 jouait le son 7 de SEL_VO : le propriétaire y entend « Snowboarding Combine », et la phrase n'est dans aucun des 16
+  autres sons de SEL_VO. Retrouvée par la clé des sous-titres du portage (`port/src/soustitres.c`, phrase 110, clé
+  0x067ED709 = CRC32 des blocs ADPCM) : son 0 de `SOUND/CS/TM.VB` (jeu de sons 43, 5 440 octets, joué à 6 kHz, 1,6 s).
+- `HM_SOUND = ('set', 43, 0)` : ce son est copié du disque du joueur à la place du son 3 de SEL_VO (jamais joué par le
+  jeu, 9 904 octets ; le fichier garde sa taille) par 4 ops `sec` (secteurs 23..26 du fichier, segments copiés du disque
+  uniquement). `hm` (10 mots) garde SFX_PITCH (0x80058300, lue par bank1_play au départ du son) dans s1 et saute dans
+  `hmv` (8 mots à 0x80028CCC, dans les 14 mots libres 0x80028CCC..0x80028D03 entre le code de `ramming` et la cave de
+  `crew`) : hauteur 0x22D, bank1_play(0x20000, 3), hauteur remise, s1 = 1, retour en 0x8005B880.
+- Numéro de version de l'écran titre : v113 montrait encore « v112 » (ops `sign` / `sign_r` pas refaites) ; refaites.
+- Vérifié dans Beetle PSX : `unlock,hardmirror` et tous les mods : HARD MIRROR joue la voix de TM.VB (corrélation 0,97 à
+  6 kHz, 0,08 à 16 kHz), HARD garde le cri du jeu (16, 0,92) ; SFX_PITCH = 0x5CE avant, juste après et sur l'écran
+  BOARDER ; étiquette HARD MIRROR. Paquet : `hardmirror`, `sign`, `sign_r` repris de la reconstruction sous Windows.
