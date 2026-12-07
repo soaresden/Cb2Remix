@@ -8,8 +8,12 @@ HUD, poudreuse, boost) : `--menu-key F:onglet:ligne` (Entrée dans le menu F1 à
 hl_apply dans main.c). Une pastille par nouveauté s'empile sur le côté. Montage façon bande-annonce : zooms « punch-in »
 (saut, virage avec Carré), un ralenti d'un temps sur le 1er saut, changements de vue caméra calés sur les temps.
 Partie 2 : riders cachés, Jicchi / Nick / Kelly puis leur course en écran partagé (chacun sa trajectoire), tenues,
-Boss en noir, planches MAX, menu F1, les lettres R.E.M.I.X du Board Park, le carton « AND MANY OTHERS! », puis le logo
-du jeu et « REMIX by Soaresden ».
+Boss en noir, planches MAX, puis (v5) le site : le costume Père Noël dans l'éditeur de costumes et la planche
+« CB 2 Remix » dans l'éditeur de planches (filmés dans un navigateur sans fenêtre, --site), chargés dans le jeu (--perso :
+le Père Noël à l'écran WEAR, la planche dans la mosaïque) ; le secret des ours de Bear in the Forest (2e piste du Free
+Style) : le Père Noël passe entre les 5 sapins bleus (SECRET TREE n/5, SECRET UNLOCKED), puis le panneau des points de
+figure (Rond + L2) ; menu F1, les lettres R.E.M.I.X du Board Park, le carton « AND MANY OTHERS! », puis le logo du jeu et
+« REMIX by Soaresden ». Le rider a toujours la planche « CB 2 Remix » (sur toutes les places, perso_tous).
 Textes de la vidéo en anglais (bandeaux, pastilles, cartons, logo).
 Pilotage : le rider tourne (appuis Gauche / Droite de 12 à 20 images, seuls ou avec Carré tenu : virage serré), trouvés
 par un pilote glouton qui essaie chaque appui depuis une sauvegarde rapide et garde celui qui avance le plus le long de
@@ -21,8 +25,12 @@ Musique : une piste audio du disque du joueur (--musique, en .wav ; la piste 10,
 batterie (50,59 s dans la piste), les nouveautés s'allument sur les temps et les coupes de la partie 2 aussi.
 Les bruitages du jeu sont mélangés dessous (enregistrés avec --no-cd-audio : pas de musique du jeu).
 
-    python bande_annonce.py --exe ../build/cb2native.exe --remix remix_complet.chd --card carte.mcd --bios scph5502.bin
-        --ffmpeg ffmpeg.exe --musique piste10.wav --work D:/travail --out cb2remix_promo.mp4 [--seulement course,riders] [--monter]
+    python bande_annonce.py --exe ../build/cb2native.exe --remix remix_complet.chd --pal original.chd --card carte.mcd
+        --bios scph5502.bin --ffmpeg ffmpeg.exe --musique piste10.wav --costume pere-noel.cb2skin.json --work D:/travail
+        --out cb2remix_promo.mp4 [--site http://127.0.0.1:8765/index.html] [--seulement course,riders] [--monter]
+
+Le site est servi en local (python -m http.server 8765 dans site/remix de la branche remix) ; Playwright et Edge
+(venv) le filment. La musique : la piste 10 du disque du joueur avec ses 2 s de prégap (le GO tombe à 50,59 s).
 
 Le disque Remix doit avoir tous les mods (code CB2-0BZZ-ZZW5) et la carte tout débloqué. Rien du jeu n'est écrit dans
 le dépôt par ce script : seulement le mp4 final (exception décidée par le propriétaire).
@@ -69,13 +77,16 @@ ETAPES = [   # image du jeu, touches du menu (onglet, ligne), titre, sous-titre,
     # gardées : ce qui se voit à l'image (essais avant / après) ; retirés : éclairage, neige de la piste (écart
     # moyen < 7 / 255), sapins redessinés (aucune recette pour les sapins de cette piste), montagnes et ciel (allumés
     # avec l'image HD : le ciel se voit à peine dans cette forêt)
+    # menu F1 (src/menu.c, depuis le 6 décembre 2026) : onglet 5 GAME du Remix (ligne 5 : WIDESCREEN), 6 ÉCRAN (4 :
+    # résolution, 6 : images fluides, 8 : sommets précis, 9 : perspective), 7 GRAPHISMES (0 : textes redessinés,
+    # 2 : fonds réalistes, 4 : tissus HD, 7 : sensation de vitesse)
     (temps(8), [(5, 5)], 'WIDESCREEN 16:9', 'the whole slope, no black bars', None),
     (temps(14), [], 'CAMERA VIEWS', 'low and far, on Triangle', None),
-    (temps(20), [(6, 3)] * 3 + [(6, 4), (6, 5), (6, 8)], 'HD GRAPHICS', 'four times sharper, rock steady', None),
-    (temps(26), [(6, 12)], '60 FPS', 'smooth, instead of 25', None),
-    (temps(32), [(6, 16)], 'HD FABRIC OUTFITS', 'see every stitch', ZOOM_TISSU),
-    (temps(40), [(6, 6)], 'REDRAWN HUD', 'crisp timer, speedometer and text', ZOOM_HUD),
-    (temps(48), [(6, 14)], 'POWDER SNOW', 'kicked up by the board', None),
+    (temps(20), [(6, 4)] * 3 + [(6, 8), (6, 9), (7, 2)], 'HD GRAPHICS', 'four times sharper, rock steady', None),
+    (temps(26), [(6, 6)], '60 FPS', 'smooth, instead of 25', None),
+    (temps(32), [(7, 4)], 'HD FABRIC OUTFITS', 'see every stitch', ZOOM_TISSU),
+    (temps(40), [(7, 0)], 'REDRAWN HUD', 'crisp timer, speedometer and text', ZOOM_HUD),
+    (temps(48), [(7, 7)], 'POWDER SNOW', 'kicked up by the board', None),
     (temps(56), [], 'BOOST', 'tricks fill it, R2 to blast', None),   # bandeau en haut, retiré avant R2
 ]
 A1 = temps(72)
@@ -162,6 +173,84 @@ PARC = [   # Board Park : vers la lettre R (derrière la porte du slalom, sectio
     (4820, 4831, 'RIGHT'), (4842, 4853, 'LEFT'), (4886, 4897, 'LEFT'), (4908, 4919, 'LEFT'),
 ]
 
+# ------------------------------------------------------------------ v5 : le Père Noël et la planche « CB 2 Remix » du site
+# Écran WEAR (le costume choisi est proposé d'emblée : --perso-ini), écran BOARD (Type 1, puis la mosaïque des motifs :
+# la planche du site est posée sur FREE STYLE 1, place 0), COURSE (Droite x2 : Bear in the Forest), START.
+NOEL_INI = 'costume_yaggi=pere-noel.cb2skin.json'
+NOEL_MENU = [(3450, 'CROSS'), (3710, 'CROSS'), (4000, 'CROSS'), (4200, 'DOWN'), (4270, 'RIGHT'), (4340, 'CROSS'), (4450, 'CROSS'),
+             (4800, 'CROSS'), (5000, 'LEFT'), (5100, 'CROSS'), (5300, 'RIGHT'), (5500, 'RIGHT'), (5700, 'CROSS'), (6000, 'DOWN'),
+             (6100, 'CROSS')]
+NOEL_START = 6690                                     # START / READY de la descente du Père Noël
+NOEL = 6880 - AGO                                     # même départ que la partie 1, 1 400 images plus tard (position identique)
+# Le secret de Bear in the Forest (Remix v111 : sapins bleus, « SECRET TREE n/5 », « SECRET UNLOCKED! ») : les 5 lignes
+# d'attribut 55 (255, 256, 257, 258, 351) coupées dans la même descente. Appuis trouvés par une recherche en faisceau
+# (3 branches, un appui toutes les 36 images : rien, Gauche / Droite de 10 à 31 images, seuls ou avec Carré) ; chaque
+# branche est rejouée depuis un démarrage complet (une partie rechargée d'une sauvegarde rapide diverge à la longue) :
+# avancer le long des sections du parcours (*0x800A3D78, 56 octets, x / z à +0 / +8) et, avant chaque ligne, se
+# rapprocher du segment (sommets x / z de la table de FREE.BIN) ; compte des lignes au rider (*0x800A3DA0) +2124.
+SECRET = [(6880, 6890, 'LEFT'), (6916, 6932, 'RIGHT'), (6916, 6932, 'SQUARE'), (6952, 6962, 'RIGHT'),
+    (6988, 7019, 'RIGHT'), (7024, 7052, 'LEFT'), (7024, 7052, 'SQUARE'), (7060, 7091, 'RIGHT'),
+    (7096, 7112, 'LEFT'), (7096, 7112, 'SQUARE'), (7132, 7152, 'LEFT'), (7204, 7220, 'RIGHT'),
+    (7204, 7220, 'SQUARE'), (7240, 7271, 'RIGHT'), (7276, 7296, 'RIGHT'), (7312, 7332, 'LEFT'),
+    (7348, 7364, 'RIGHT'), (7348, 7364, 'SQUARE'), (7384, 7412, 'LEFT'), (7384, 7412, 'SQUARE'),
+    (7420, 7436, 'LEFT'), (7420, 7436, 'SQUARE'), (7564, 7580, 'RIGHT'), (7564, 7580, 'SQUARE'),
+    (7600, 7610, 'LEFT'), (7636, 7667, 'RIGHT'), (7672, 7688, 'LEFT'), (7672, 7688, 'SQUARE'),
+    (7708, 7739, 'LEFT'), (7744, 7754, 'LEFT'), (7780, 7800, 'LEFT'), (7816, 7847, 'LEFT'), (7852, 7868, 'RIGHT'),
+    (7852, 7868, 'SQUARE'), (7888, 7904, 'RIGHT'), (7888, 7904, 'SQUARE'), (7924, 7940, 'LEFT'),
+    (7924, 7940, 'SQUARE'), (7960, 7976, 'RIGHT'), (7960, 7976, 'SQUARE'), (7996, 8006, 'LEFT'),
+    (8032, 8048, 'RIGHT'), (8032, 8048, 'SQUARE'), (8104, 8120, 'LEFT'), (8104, 8120, 'SQUARE'),
+    (8140, 8156, 'LEFT'), (8140, 8156, 'SQUARE'), (8176, 8196, 'RIGHT'), (8212, 8232, 'RIGHT'),
+    (8248, 8279, 'RIGHT'), (8284, 8300, 'LEFT'), (8284, 8300, 'SQUARE'), (8320, 8340, 'RIGHT'),
+    (8356, 8366, 'RIGHT'), (8392, 8423, 'RIGHT'), (8428, 8444, 'LEFT'), (8428, 8444, 'SQUARE'),
+    (8464, 8484, 'LEFT'), (8500, 8520, 'RIGHT'), (8536, 8567, 'LEFT'), (8572, 8592, 'LEFT'), (8608, 8639, 'RIGHT'),
+    (8644, 8654, 'LEFT'), (8680, 8696, 'LEFT'), (8680, 8696, 'SQUARE'), (8716, 8736, 'LEFT'), (8752, 8768, 'LEFT'),
+    (8752, 8768, 'SQUARE'), (8788, 8808, 'LEFT'), (8824, 8855, 'LEFT'), (8860, 8891, 'LEFT'),
+    (8896, 8924, 'RIGHT'), (8896, 8924, 'SQUARE'), (8932, 8960, 'RIGHT'), (8932, 8960, 'SQUARE'),
+    (8968, 8999, 'LEFT'), (9004, 9035, 'LEFT'), (9040, 9056, 'RIGHT'), (9040, 9056, 'SQUARE'),
+    (9076, 9096, 'RIGHT'), (9112, 9143, 'LEFT'), (9148, 9179, 'LEFT'), (9184, 9215, 'LEFT'), (9220, 9240, 'RIGHT'),
+    (9256, 9272, 'RIGHT'), (9256, 9272, 'SQUARE'), (9292, 9312, 'LEFT'), (9364, 9395, 'LEFT'),
+    (9400, 9428, 'RIGHT'), (9400, 9428, 'SQUARE'), (9436, 9452, 'LEFT'), (9436, 9452, 'SQUARE'),
+    (9472, 9492, 'LEFT'), (9508, 9518, 'RIGHT'), (9544, 9564, 'LEFT'), (9580, 9596, 'LEFT'),
+    (9580, 9596, 'SQUARE'), (9616, 9632, 'LEFT'), (9616, 9632, 'SQUARE'), (9652, 9662, 'RIGHT'),
+    (9688, 9708, 'LEFT'), (9724, 9755, 'LEFT'), (9760, 9776, 'LEFT'), (9760, 9776, 'SQUARE'), (9797, 9825, 'LEFT'),
+    (9797, 9825, 'SQUARE'), (9833, 9861, 'LEFT'), (9833, 9861, 'SQUARE'), (9869, 9885, 'LEFT'),
+    (9869, 9885, 'SQUARE'), (9941, 9972, 'LEFT'), (9977, 10008, 'LEFT'), (10013, 10044, 'LEFT'),
+    (10049, 10077, 'LEFT'), (10049, 10077, 'SQUARE'), (10085, 10116, 'RIGHT'), (10157, 10167, 'RIGHT'),
+    (10193, 10203, 'RIGHT'), (10229, 10260, 'RIGHT'), (10301, 10317, 'RIGHT'), (10301, 10317, 'SQUARE'),
+    (10337, 10353, 'RIGHT'), (10337, 10353, 'SQUARE'), (10373, 10389, 'RIGHT'), (10373, 10389, 'SQUARE'),
+    (10409, 10440, 'LEFT'), (10445, 10461, 'RIGHT'), (10445, 10461, 'SQUARE'), (10481, 10501, 'RIGHT'),
+    (10553, 10569, 'LEFT'), (10553, 10569, 'SQUARE'), (10589, 10605, 'LEFT'), (10589, 10605, 'SQUARE'),
+    (10625, 10656, 'LEFT'), (10661, 10681, 'LEFT'), (10697, 10713, 'RIGHT'), (10697, 10713, 'SQUARE'),
+    (10733, 10753, 'LEFT'), (10769, 10785, 'LEFT'), (10769, 10785, 'SQUARE'), (10805, 10821, 'RIGHT'),
+    (10805, 10821, 'SQUARE'), (10841, 10869, 'LEFT'), (10841, 10869, 'SQUARE'), (10877, 10897, 'LEFT'),
+    (10913, 10929, 'RIGHT'), (10913, 10929, 'SQUARE'), (10949, 10965, 'RIGHT'), (10949, 10965, 'SQUARE'),
+    (10985, 11001, 'RIGHT'), (10985, 11001, 'SQUARE'), (11021, 11052, 'LEFT'), (11057, 11085, 'RIGHT'),
+    (11057, 11085, 'SQUARE'), (11093, 11113, 'LEFT'), (11129, 11145, 'LEFT'), (11129, 11145, 'SQUARE'),
+    (11165, 11175, 'LEFT'), (11201, 11221, 'LEFT'), (11237, 11257, 'RIGHT'), (11273, 11293, 'RIGHT'),
+    (11309, 11319, 'LEFT'), (11345, 11365, 'LEFT'), (11381, 11391, 'LEFT'), (11417, 11433, 'RIGHT'),
+    (11417, 11433, 'SQUARE'), (11453, 11473, 'LEFT'), (11489, 11509, 'LEFT'), (11525, 11535, 'LEFT'),
+    (11561, 11581, 'LEFT'), (11669, 11689, 'RIGHT'), (11741, 11757, 'RIGHT'), (11741, 11757, 'SQUARE'),
+    (11777, 11793, 'LEFT'), (11777, 11793, 'SQUARE'), (11813, 11833, 'LEFT'), (11849, 11865, 'LEFT'),
+    (11849, 11865, 'SQUARE'), (11885, 11916, 'RIGHT'), (11921, 11937, 'RIGHT'), (11921, 11937, 'SQUARE'),
+    (11957, 11988, 'LEFT'), (11993, 12009, 'RIGHT'), (11993, 12009, 'SQUARE'), (12029, 12045, 'RIGHT'),
+    (12029, 12045, 'SQUARE'), (12065, 12096, 'LEFT'), (12101, 12132, 'LEFT'), (12137, 12153, 'LEFT'),
+    (12137, 12153, 'SQUARE'), (12173, 12189, 'LEFT'), (12173, 12189, 'SQUARE'), (12209, 12225, 'LEFT'),
+    (12209, 12225, 'SQUARE'), (12245, 12265, 'RIGHT'), (12281, 12301, 'RIGHT'), (12353, 12369, 'RIGHT'),
+    (12353, 12369, 'SQUARE'), (12389, 12405, 'RIGHT'), (12389, 12405, 'SQUARE'), (12425, 12445, 'RIGHT'),
+    (12461, 12481, 'RIGHT'), (12497, 12513, 'LEFT'), (12497, 12513, 'SQUARE'), (12533, 12549, 'LEFT'),
+    (12533, 12549, 'SQUARE'), (12569, 12585, 'LEFT'), (12569, 12585, 'SQUARE'), (12641, 12672, 'LEFT'),
+    (12677, 12705, 'RIGHT'), (12677, 12705, 'SQUARE'), (12713, 12729, 'RIGHT'), (12713, 12729, 'SQUARE'),
+    (12749, 12765, 'RIGHT'), (12749, 12765, 'SQUARE'), (12785, 12805, 'LEFT'), (12821, 12837, 'RIGHT'),
+    (12821, 12837, 'SQUARE'), (12857, 12877, 'LEFT'), (12893, 12909, 'LEFT'), (12893, 12909, 'SQUARE'),
+    (12929, 12960, 'RIGHT'), (12965, 12985, 'RIGHT'), (13073, 13093, 'RIGHT'), (13217, 13233, 'RIGHT'),
+    (13217, 13233, 'SQUARE'), (13253, 13284, 'LEFT')]
+LIGNES = {255: 7418, 256: 9928, 257: 10959, 258: 12521, 351: 13287}   # image du jeu où chaque ligne est coupée (compte du secret)
+NOEL_FIN = 24                                         # le plan de la ligne 255 s'arrête 0,5 s après, image figée (le rider tombe ensuite)
+SECRET_BIT = '087F'                                   # 0x80057440 : masque des riders de la carte (0x7F) + bit 11 (secret)
+NOEL_COUPES = [(0.2, 1.7, 1), (15.6, 16.7, 1)]         # noel_menu (s) : le Père Noël à l'écran WEAR, la planche dans la mosaïque
+LIGNES_PLANS = {256: (-0.1, 3), 257: (-0.9, 4), 258: (-0.9, 4)}   # plans des sapins 2 à 4 : début (s, avant la coupe), durée (temps)
+POINTS = [(5810 + NOEL, 5910 + NOEL, 'CIRCLE'), (5815 + NOEL, 5910 + NOEL, 'L2')]   # Rond + L2 : les notes de la dernière figure
+
 def seq_course():
     p = MENU + HUB3 + [(f, 'TRIANGLE') for f in CAMERA + CAMERA2] + [(R2[0], R2[1], 'R2')] + VIRAGES
     keys = [(f, t, l) for f, ks, *_ in ETAPES for t, l in ks]
@@ -186,9 +275,155 @@ def seqs():
         S.append(dict(nom=nom, press=[(f, b) for f, b in MENU] + p + TRAJETS[nom], debut=go + 60, fin=go + 360, opts=FULL + WIDE,
                       ecran=go + 300 if nom == 'c_boss' else None))
     p = [(f, b) for f, b in MENU] + [(3450, 'RIGHT'), (3520, 'DOWN'), (3600, 'CROSS')] + [(3700 + 20 * i, 'DOWN') for i in range(12)]
-    S.append(dict(nom='planches', press=p, debut=3660, fin=3960, opts=FULL + NARROW))
+    S.append(dict(nom='planches', press=p, debut=3660, fin=3960, opts=FULL + NARROW, perso='un'))
     S.append(dict(nom='parc', press=BP + PARC, debut=PARC_R - 260, fin=PARC_R + 80, opts=FULL + WIDE))
+    # v5 : le Père Noël (costume du site) choisi à l'écran WEAR, la planche du site dans la mosaïque de l'écran BOARD
+    S.append(dict(nom='noel_menu', press=MENU + NOEL_MENU[:8], debut=3740, fin=4830, opts=FULL + NARROW, perso='un', ini=[NOEL_INI]))
+    # la descente du secret, en morceaux (un enregistrement entier ferait ~20 Go d'images brutes)
+    p = MENU + NOEL_MENU + SECRET
+    if LIGNES:
+        S.append(dict(nom='noel', press=p, debut=NOEL_START, fin=LIGNES[255] + NOEL_FIN, opts=FULL + WIDE, perso='un', ini=[NOEL_INI]))
+        for n, (av, ap) in ((256, (110, 90)), (257, (110, 90)), (258, (110, 90)), (351, (150, 330))):
+            if n in LIGNES: S.append(dict(nom=f'ligne{n}', press=p, debut=LIGNES[n] - av, fin=LIGNES[n] + ap, opts=FULL + WIDE, perso='un', ini=[NOEL_INI]))
+    # le secret débloqué (bit 11 de 0x80057440 posé au hub) : premier saut de la partie 1, puis Rond + L2 tenus
+    p = MENU + NOEL_MENU + [(a + NOEL, b + NOEL, k) for a, b, k in VIRAGES if a <= SAUT1[0] + 33] + POINTS
+    S.append(dict(nom='points', press=p, debut=SAUT1[0] + NOEL - 20, fin=POINTS[0][1] + 10, opts=FULL + WIDE, perso='un', ini=[NOEL_INI],
+                  pokes=[(3400, '80057440', SECRET_BIT)]))
     return S
+
+# ------------------------------------------------------------------ le site : éditeurs de costumes et de planches (v5)
+def images_planche(dossier):
+    """les deux faces de la planche « CB 2 Remix » (512x128) : dessus bleu nuit « CB2 REMIX », dessous orange, montagne"""
+    NAVY, SKY, BLANC = (19, 35, 57), (143, 211, 255), (244, 251, 255)
+    fa, fn = promo.font('ArchivoBlack-Regular.ttf', 60), promo.font('NotoSans-BlackItalic.ttf', 68)
+    im = Image.new('RGB', (512, 128), NAVY); d = ImageDraw.Draw(im)
+    for i, x in enumerate((44, 70, 482, 508)):
+        d.polygon([(x, 0), (x + 18, 0), (x - 22, 128), (x - 40, 128)], fill=ORANGE if i % 2 == 0 else SKY)
+    wa = d.textlength('CB2 ', font=fa); wn = d.textlength('REMIX', font=fn); x0 = (512 - wa - wn) / 2
+    d.text((x0, 66), 'CB2 ', font=fa, fill=BLANC, anchor='lm'); d.text((x0 + wa, 68), 'REMIX', font=fn, fill=ORANGE, anchor='lm')
+    haut = os.path.join(dossier, 'planche_dessus.png'); im.save(haut)
+    im = Image.new('RGB', (512, 128), ORANGE); d = ImageDraw.Draw(im)
+    d.polygon([(50, 128), (100, 50), (125, 75), (160, 30), (225, 128)], fill=NAVY)
+    d.polygon([(160, 30), (176, 52), (166, 49), (157, 58), (146, 47)], fill=BLANC)
+    d.text((450, 68), 'REMIX', font=promo.font('NotoSans-BlackItalic.ttf', 58), fill=NAVY, anchor='rm')
+    bas = os.path.join(dossier, 'planche_dessous.png'); im.save(bas)
+    return haut, bas
+
+CURSEUR = """(() => { const c = document.createElement('div');
+  c.style.cssText = 'position:fixed;left:0;top:0;width:26px;height:26px;z-index:2147483647;pointer-events:none;transform:translate(-3px,-2px)';
+  c.innerHTML = '<svg width="26" height="26" viewBox="0 0 26 26"><path d="M3 2 L3 21 L8 16.5 L11.5 24 L15 22.5 L11.6 15 L18.5 15 Z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  const r = document.createElement('div');
+  r.style.cssText = 'position:fixed;width:44px;height:44px;border-radius:50%;border:3px solid #ff7a1a;z-index:2147483646;pointer-events:none;opacity:0;transform:translate(-22px,-22px) scale(.4)';
+  const add = () => { document.body.appendChild(c); document.body.appendChild(r); };
+  if (document.body) add(); else addEventListener('DOMContentLoaded', add);
+  addEventListener('mousemove', e => { c.style.left = e.clientX + 'px'; c.style.top = e.clientY + 'px'; }, true);
+  addEventListener('mousedown', e => { r.style.transition = 'none'; r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px'; r.style.opacity = 1; r.style.transform = 'translate(-22px,-22px) scale(.4)';
+    requestAnimationFrame(() => { r.style.transition = 'opacity .45s, transform .45s'; r.style.opacity = 0; r.style.transform = 'translate(-22px,-22px) scale(1.2)'; }); }, true);
+})();"""
+
+def filmer_site(a, log):
+    """filme le site du Remix servi en local (--site, dossier site/remix de la branche remix) dans un navigateur sans
+    fenêtre (Playwright + Edge, images du « screencast » CDP) : l'éditeur de costumes (exemple Père Noël, une retouche,
+    « For the PC game »), puis l'éditeur de planches (couleurs, les deux faces en image, nom « CB 2 Remix », place
+    FREE STYLE 1, « For the PC game ») ; -> site.mkv (60 i/s), site_marques.json (secondes) et la planche téléchargée"""
+    import base64, json, time
+    out, mq = os.path.join(a.work, 'site.mkv'), os.path.join(a.work, 'site_marques.json')
+    if os.path.exists(out) and os.path.exists(mq) and not a.refaire: return
+    from playwright.sync_api import sync_playwright
+    d = os.path.join(a.work, 'raw_site'); shutil.rmtree(d, True); os.makedirs(d)
+    haut, bas = images_planche(a.work); images, marques = [], {}
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel='msedge', headless=True)
+        ctx = b.new_context(viewport={'width': W, 'height': H}, accept_downloads=True); ctx.add_init_script(CURSEUR)
+        pg = ctx.new_page(); cdp = ctx.new_cdp_session(pg)
+        def image(ev):
+            open(os.path.join(d, f'f{len(images):05d}.jpg'), 'wb').write(base64.b64decode(ev['data'])); images.append(ev['metadata']['timestamp'])
+            try: cdp.send('Page.screencastFrameAck', {'sessionId': ev['sessionId']})
+            except Exception: pass
+        cdp.on('Page.screencastFrame', image)
+        pos = [640, 400]; wait = pg.wait_for_timeout
+        def move(x, y, dur=0.5):                      # trajet adouci de la souris
+            n = max(2, int(dur * 40)); x0, y0 = pos
+            for i in range(1, n + 1):
+                u = i / n; u = u * u * (3 - 2 * u); pg.mouse.move(x0 + (x - x0) * u, y0 + (y - y0) * u); wait(1000 * dur / n)
+            pos[:] = [x, y]
+        def clicxy(x, y, dur=0.5, apres=400): move(x, y, dur); pg.mouse.down(); wait(70); pg.mouse.up(); wait(apres)
+        def clic(loc, dur=0.5, apres=400):
+            if isinstance(loc, str): loc = pg.locator(loc).first
+            bb = loc.bounding_box(); clicxy(bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2, dur, apres)
+        def marque(nom): marques[nom] = images[-1] if images else 0
+        def carte(q, texte): return pg.locator(f'{q} .cards > *:visible', has_text=texte)
+        pg.goto(a.site); wait(1200); pg.get_by_role('button', name='EN', exact=True).click(); wait(400)
+        cdp.send('Page.startScreencast', {'format': 'jpeg', 'quality': 92, 'maxWidth': W, 'maxHeight': H, 'everyNthFrame': 1})
+        pg.mouse.move(*pos); wait(700); marque('debut')
+        clic(pg.get_by_role('button', name='COSTUME EDITOR').first, 0.7, 900)
+        with pg.expect_file_chooser() as fc: clic('#cQ .cards > *:nth-child(2)', 0.6, 100)   # « My game disc »
+        fc.value.set_files(a.pal)
+        for _ in range(120):
+            if pg.locator('#cWS').is_visible(): break
+            if carte('#cQ', 'Go on with this disc').count(): clic(carte('#cQ', 'Go on with this disc').first, 0.6, 1500)
+            wait(500)
+        wait(1500); marque('cos_atelier')
+        clic('#tools [data-tool=fill]', 0.6, 300); clic('#swatches > *:nth-child(5)', 0.5, 300)   # seau, rouge
+        bb = pg.locator('#tex').bounding_box(); T = lambda x, y: (bb['x'] + x * bb['width'] / 384, bb['y'] + y * bb['height'] / 768)
+        for x, y in ((40, 100), (200, 40), (300, 170), (120, 60), (230, 190)): clicxy(*T(x, y), 0.45, 500)
+        wait(800); marque('cos_rouge')
+        clic(pg.get_by_text('Start from an example'), 0.7, 1200)
+        clic(carte('#cQ', 'Père Noël'), 0.7, 2500); marque('cos_noel')
+        clic('#rotF', 0.6, 2200); wait(1500)
+        clic('#swatches > *:nth-child(2)', 0.5, 300); bb = pg.locator('#tex').bounding_box()
+        clicxy(*T(60, 260), 0.5, 700); wait(1200)            # une retouche : sans elle la tenue n'est pas « modifiée »
+        clic('#cDone', 0.7, 1500); marque('cos_fini')
+        clic(carte('#cQ', 'For the PC game'), 0.7, 900); wait(600)
+        with pg.expect_download() as dl: clic(pg.get_by_role('button', name='Save', exact=True).last, 0.6, 1500)
+        dl.value.save_as(os.path.join(a.work, 'site_costume.cb2skin.json')); marque('cos_pc'); wait(1500)
+        clic(pg.get_by_role('button', name='BOARD EDITOR').first, 0.8, 1200); marque('brd_clic')
+        for _ in range(60):
+            if pg.locator('#bWS').is_visible(): break
+            for t in ('Go on with this disc', 'New board'):
+                if carte('#bQ', t).count(): clic(carte('#bQ', t).first, 0.6, 1500); break
+            else: wait(500)
+        wait(800); marque('brd_atelier')
+        clic('#btools [data-tool=fill]', 0.6, 300); clic('#bSw > *:nth-child(10)', 0.5, 300)
+        clic(pg.locator('#faces .face[data-face="0"] canvas'), 0.6, 900)
+        clic('#bSw > *:nth-child(6)', 0.5, 300); clic(pg.locator('#faces .face[data-face="1"] canvas'), 0.6, 900); marque('brd_couleurs')
+        for k, img in ((0, haut), (1, bas)):
+            with pg.expect_file_chooser() as fc: clic(pg.locator(f'#faces .face[data-face="{k}"] .fhead label'), 0.7, 200)
+            fc.value.set_files(img); wait(1200)
+            if pg.locator('#bCover').is_visible(): clic('#bCover', 0.5, 700)        # « Fill the face »
+            if pg.locator('#bPlaceOk').is_visible(): clic('#bPlaceOk', 0.5, 1200)
+            marque(f'brd_image{k}')
+        wait(1500); clic('#bDone', 0.7, 1500); marque('brd_fini')
+        clic('#bName', 0.6, 200); pg.keyboard.type('CB 2 Remix', delay=110); wait(500)
+        pg.select_option('#bSlot', label='FREE STYLE 1'); wait(800)
+        with pg.expect_download() as dl: clic(carte('#bQ', 'For the PC game'), 0.7, 1500)
+        dl.value.save_as(os.path.join(a.work, 'site_planche.cb2board.png')); marque('brd_pc'); wait(1500)
+        cdp.send('Page.stopScreencast'); marque('fin'); b.close()
+    t0 = images[0]; liste = os.path.join(d, 'images.txt')
+    with open(liste, 'w') as f:                       # images à intervalles irréguliers -> durées du démultiplexeur concat
+        for k, t in enumerate(images):
+            f.write(f"file 'f{k:05d}.jpg'\nduration {(images[k + 1] if k + 1 < len(images) else t + 0.1) - t:.4f}\n")
+    sh([a.ffmpeg, '-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', liste, '-vf', f'fps={FPS},format=yuv420p', '-c:v', 'libx264',
+        '-preset', 'fast', '-crf', '12', out], log)
+    json.dump({k: v - t0 for k, v in marques.items()}, open(mq, 'w'), indent=1)
+    shutil.rmtree(d, True); print('  enregistré : site', flush=True)
+
+def preparer_perso(a):
+    """dossiers --perso du jeu : le costume (--costume) et la planche « CB 2 Remix » (--planche, sinon celle téléchargée
+    du site) ; perso_un : la planche à sa place (FREE STYLE 1, celle de Yaggi) ; perso_tous : la même sur les 21 places
+    (le rider garde la planche CB 2 Remix dans toutes les séquences)"""
+    from PIL import PngImagePlugin
+    planche = a.planche or os.path.join(a.work, 'site_planche.cb2board.png')
+    for nom in ('perso_un', 'perso_tous'):
+        for sd in ('customcostumes', 'customboards'):
+            q = os.path.join(a.work, nom, sd); shutil.rmtree(q, True); os.makedirs(q)
+        shutil.copy(a.costume, os.path.join(a.work, nom, 'customcostumes', NOEL_INI.split('=')[1]))
+    shutil.copy(planche, os.path.join(a.work, 'perso_un', 'customboards', 'cb2remix.cb2board.png'))
+    im = Image.open(planche); im.load()
+    for k in range(21):
+        info = PngImagePlugin.PngInfo()
+        for c, v in im.text.items(): info.add_text(c, str(k) if c == 'cb2slot' else v)
+        im.save(os.path.join(a.work, 'perso_tous', 'customboards', f'cb2remix_{k:02d}.cb2board.png'), pnginfo=info)
 
 # ------------------------------------------------------------------ enregistrement
 def sh(cmd, log):
@@ -206,6 +441,10 @@ def enregistrer(a, s, log):
            '--record', f"{s['debut']}-{s['fin']}:{d}:{W}x{H}"] + s['opts']
     for x in s['press']: cmd += ['--press', f'{x[0]}-{x[1] if len(x) == 3 else x[0] + 4}:{x[-1]}']
     for f, t, l in s.get('keys', []): cmd += ['--menu-key', f'{f}:{t}:{l}']
+    for f, ad, v in s.get('pokes', []): cmd += ['--poke', f'{f}:{ad}:{v}']
+    if s.get('disque') != 'pal':                      # la planche « CB 2 Remix » du site partout (et le costume du site)
+        cmd += ['--perso', os.path.join(a.work, 'perso_un' if s.get('perso') == 'un' else 'perso_tous')]
+        for l in s.get('ini', []): cmd += ['--perso-ini', l]
     if s.get('ecran'): cmd += ['--menu-taille', '1280x720', '--ecran', f"{s['ecran']}:{os.path.join(a.work, 'menu_f1.png')}"]
     sh(cmd + [a.pal if s.get('disque') == 'pal' else a.remix], log)
     sh([a.ffmpeg, '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', os.path.join(d, 'video.rgb'),
@@ -264,7 +503,7 @@ def intro_png(path, ligne1, ligne2=None):
 AUTRES = [   # ce que la vidéo ne montre pas (mods du Remix, options du portage)
     'Announcer subtitles', 'km/h or mph speedometer', 'Rival radar', 'JUMP AT MAX', 'Real PlayStation buttons, in colour',
     'Quick rider select', 'Endings for Boss, Gray & Snowman', '16:9 menus and 2D screens',
-    'Custom outfits & boards (online editors)', 'Air control & Boarder Cross ramming', 'Hard + Mirror together',
+    'PROGRESS page', 'Air control & Boarder Cross ramming', 'Hard + Mirror together',
     'Big Air Master coach', 'Batocera patcher', 'PC version', '...']
 
 def autres_anim(a, P, dl):
@@ -365,12 +604,14 @@ ECLAIRS = [('course', (6700 - A0) / 50), ('c_boss', 2.2), ('parc', 4.0), ('cours
 def monter(a, log):
     w = a.work; P = lambda n: os.path.join(w, n)
     g = Graphe(); fc = g.fc
-    def clip(nom, t0, dur, crop=None):
-        """morceau d'un enregistrement (t0 en s depuis le début), -> étiquette vidéo 1280x720 et étiquette son"""
-        i = g.entree('-i', P(nom + '.mkv')); v, au = g.lab(), g.lab()
+    def clip(nom, t0, dur, crop=None, gel=0):
+        """morceau d'un enregistrement (t0 en s depuis le début), -> étiquette vidéo 1280x720 et étiquette son ;
+        gel : les dernières secondes sont la dernière image figée (le son se tait)"""
+        i = g.entree('-i', P(nom + '.mkv')); v, au = g.lab(), g.lab(); t1 = t0 + dur - gel
         cr = f",crop={crop[0]}:{H}:{crop[1]}:0" if crop else ''
-        fc.append(f"[{i}:v]trim={t0:.3f}:{t0 + dur:.3f},setpts=PTS-STARTPTS{cr},fps={FPS},format=yuv420p,setsar=1[{v}]")
-        fc.append(f"[{i}:a]atrim={t0:.3f}:{t0 + dur:.3f},asetpts=PTS-STARTPTS[{au}]")
+        tp = f",tpad=stop_mode=clone:stop_duration={gel:.3f}" if gel else ''
+        fc.append(f"[{i}:v]trim={t0:.3f}:{t1:.3f},setpts=PTS-STARTPTS{cr},fps={FPS}{tp},trim=0:{dur:.3f},format=yuv420p,setsar=1[{v}]")
+        fc.append(f"[{i}:a]atrim={t0:.3f}:{t1:.3f},asetpts=PTS-STARTPTS,apad,atrim=0:{dur:.3f}[{au}]")
         return v, au
     def calque(v, png, t0=0.0, t1=None, fondu=0.25):
         i = g.entree('-loop', '1', '-framerate', str(FPS), '-i', png); o, c = g.lab(), g.lab()
@@ -429,8 +670,8 @@ def monter(a, log):
     v, au = colle(parts); segs.append((v, au, dur + BEAT))
 
     # partie 2 : les menus et les riders
-    def morceau(nom, t0, d, titre=None, sous=None, haut=False, fen=None):
-        v, au = clip(nom, t0, d)
+    def morceau(nom, t0, d, titre=None, sous=None, haut=False, fen=None, gel=0):
+        v, au = clip(nom, t0, d, gel=gel)
         if fen: v = zoom(v, fen)
         if titre: png = P(f'b_{nom}_{int(t0 * 10)}.png'); bandeau_png(png, titre, sous, haut); v = calque(v, png, 0.1, d)
         segs.append((v, au, d))
@@ -446,29 +687,62 @@ def monter(a, log):
         fc.append(''.join(f'[{x}]' for x in aus) + f"amix=inputs={n}:normalize=0,volume={1 / n:.2f}[{oa}]")
         png = P(f'b_partage_{n}.png'); bandeau_png(png, titre, sous); o = calque(o, png, 0.35, d)
         segs.append((o, oa, d))
+    def suite(nom, coupes, d, titre=None, sous=None, haut=True, son=True):
+        """plusieurs passages d'un enregistrement, chacun accéléré (t0, t1, vitesse), recollés et mis à la durée d"""
+        nat = sum((t1 - t0) / k for t0, t1, k in coupes); r = nat / d; parts = []
+        i = g.entree('-i', P(nom + '.mkv')); vs, aus = [g.lab() for _ in coupes], [g.lab() for _ in coupes]
+        fc.append(f"[{i}:v]split={len(coupes)}" + ''.join(f'[{x}]' for x in vs))
+        if son: fc.append(f"[{i}:a]asplit={len(coupes)}" + ''.join(f'[{x}]' for x in aus))
+        for (t0, t1, k), x, y in zip(coupes, vs, aus):
+            o, oa = g.lab(), g.lab(); f = 1 / (k * r); parts.append((o, oa))
+            fc.append(f"[{x}]trim={t0:.3f}:{t1:.3f},setpts={f:.5f}*(PTS-STARTPTS),fps={FPS},format=yuv420p,setsar=1[{o}]")
+            if not son: fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{(t1 - t0) / (k * r):.3f}[{oa}]"); continue
+            fc.append(f"[{y}]atrim={t0:.3f}:{t1:.3f},asetpts=PTS-STARTPTS" + (f",atempo={min(4, k * r):.4f}" if abs(k * r - 1) > 0.01 else '')
+                      + (f",volume=0" if k * r > 1.5 else '') + f",apad,atrim=0:{(t1 - t0) / (k * r):.3f}[{oa}]")
+        v, au = colle(parts)
+        if titre: png = P(f'b_{nom}_{len(segs)}.png'); bandeau_png(png, titre, sous, haut); v = calque(v, png, 0.1, d)
+        segs.append((v, au, d))
     morceau('riders', 0.2, 6 * BEAT, 'JICCHI, NICK & KELLY', 'the CPU riders, finally playable', True)
-    partage(['c_jicchi', 'c_nick', 'c_kelly'], 0.6, 10 * BEAT, 'ALL THREE RACING', 'each on their own line')
+    partage(['c_jicchi', 'c_nick', 'c_kelly'], 0.6, 8 * BEAT, 'ALL THREE RACING', 'each on their own line')
     morceau('riders', 3.8, 6 * BEAT, 'BOSS, GRAY & SNOWMAN', 'hidden riders, unlocked from the start', True)
-    morceau('tenues_cindy', 0.4, 6 * BEAT, 'HIDDEN OUTFITS IN THE GAME', 'Cindy…', True)
-    morceau('tenues_irin', 0.4, 6 * BEAT, 'HIDDEN OUTFITS IN THE GAME', '…and Irin', True)
-    partage(['c_cindy', 'c_irin'], 0.6, 10 * BEAT, 'ON THE SLOPE TOO', 'race in any outfit')
+    morceau('tenues_cindy', 0.4, 4 * BEAT, 'HIDDEN OUTFITS IN THE GAME', 'Cindy…', True)
+    morceau('tenues_irin', 0.4, 4 * BEAT, 'HIDDEN OUTFITS IN THE GAME', '…and Irin', True)
+    partage(['c_cindy', 'c_irin'], 0.6, 6 * BEAT, 'ON THE SLOPE TOO', 'race in any outfit')
     morceau('tenue_boss', 0.3, 4 * BEAT, 'BOSS IN BLACK', [('his black outfit, ', (201, 218, 236)), ('FINALLY', ORANGE), (' playable!', (201, 218, 236))], True)
-    morceau('c_boss', 0.6, 6 * BEAT)
-    morceau('planches', 0.4, 6 * BEAT, 'MAX BOARDS', 'every board, maxed out', True)
+    morceau('c_boss', 0.6, 4 * BEAT)
+    morceau('planches', 0.4, 4 * BEAT, 'MAX BOARDS', 'every board, maxed out', True)
+    # v5 : le site (éditeurs en ligne), puis le costume et la planche dans le jeu
+    import json
+    m = json.load(open(P('site_marques.json'))); coupes = [len(segs)]; affiche = [9]
+    suite('site', [(m['cos_noel'] - 3.6, m['cos_noel'] + 0.2, 3), (m['cos_noel'] + 0.2, m['cos_noel'] + 3.5, 2.5),
+                   (m['cos_fini'] - 0.6, m['cos_pc'] + 0.3, 4.5)], 9 * BEAT, 'DESIGN YOUR OWN OUTFIT', 'online costume editor', son=False)
+    suite('site', [(m['brd_couleurs'] + 0.3, m['brd_image1'] + 1.0, 5), (m['brd_image1'] + 1.0, m['brd_image1'] + 1.8, 1),
+                   (m['brd_fini'] + 0.6, m['brd_fini'] + 4.0, 2.5)], 11 * BEAT, 'AND YOUR OWN BOARD', 'online board editor', son=False)
+    suite('noel_menu', NOEL_COUPES, 7 * BEAT, 'STRAIGHT INTO THE GAME', 'outfit & board from the site')
+    # le secret des ours (Bear in the Forest) : les 5 sapins bleus, SECRET TREE n/5, puis SECRET UNLOCKED
+    if os.path.exists(P('noel.mkv')):
+        coupes.append(len(segs))
+        dn, gn = 10 * BEAT, 2 * BEAT; tn = (LIGNES[255] + NOEL_FIN - NOEL_START) / 50 - (dn - gn) - 0.05
+        morceau('noel', tn, dn, "THE BEARS' SECRET", 'pass between the 5 blue trees', True, gel=gn)
+        for n in (256, 257, 258): morceau(f'ligne{n}', 110 / 50 + LIGNES_PLANS[n][0], LIGNES_PLANS[n][1] * BEAT)
+        morceau('ligne351', 150 / 50 - 4 * BEAT, 11 * BEAT)        # le 5e sapin, SECRET UNLOCKED!, l'arrivée
+        affiche[0] = sum(d for *_, d in segs[:-1]) + 4 * BEAT + 0.9    # l'image du .jpg : le Père Noël, SECRET UNLOCKED!
+        dq = 8 * BEAT; tq = (POINTS[0][1] + 10 - (SAUT1[0] + NOEL - 20)) / 50 - dq - 0.1   # le saut, BOO!, puis le panneau
+        morceau('points', tq, dq, 'TRICK POINTS', '○ + L2 once the secret is found', True, fen=[(dq - 1.9, dq + 0.6, (0.2, 0.56, 1.7))])
     menu_png(P('menu_f1.png'), P('menu_f1_carte.png'))
-    dm = 6 * BEAT; i = g.entree('-loop', '1', '-framerate', str(FPS), '-t', f'{dm:.3f}', '-i', P('menu_f1_carte.png')); v = g.lab(); au = g.lab()
+    dm = 4 * BEAT; i = g.entree('-loop', '1', '-framerate', str(FPS), '-t', f'{dm:.3f}', '-i', P('menu_f1_carte.png')); v = g.lab(); au = g.lab()
     n = int(dm * FPS)
     fc.append(f"[{i}:v]scale={int(W * 1.05)}:{int(H * 1.05)},zoompan=z='1.05-0.05*on/{n}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={W}x{H}:fps={FPS},format=yuv420p,setsar=1[{v}]")
     fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{dm:.3f}[{au}]"); segs.append((v, au, dm))
     # le point fort : les lettres R.E.M.I.X du Board Park, « punch-in » quand la lettre R est prise
-    dp = 12 * BEAT; tp = (PARC_R - (PARC_R - 260)) / 50 - (dp - 2.2)        # la prise à 2,2 s de la fin du plan
+    dp = 10 * BEAT; tp = (PARC_R - (PARC_R - 260)) / 50 - (dp - 2.2)        # la prise à 2,2 s de la fin du plan
     morceau('parc', tp, dp, 'R.E.M.I.X LETTERS', 'hidden in the Board Park', True,
             fen=[(dp - 3.4, dp - 1.0, (0.5, 0.55, 1.45)), (dp - 1.3, dp + 0.6, (0.08, 0.06, 2.2))])
     # « AND MANY OTHERS! », puis le logo
     da = 12 * BEAT; i = g.entree('-i', autres_anim(a, P, da)); v = g.lab(); au = g.lab()
     fc.append(f"[{i}:v]fps={FPS},format=yuv420p,setsar=1[{v}]")
     fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{da:.3f}[{au}]"); segs.append((v, au, da))
-    dl = 16 * BEAT; i = g.entree('-i', logo_final(a, P, dl)); v = g.lab(); au = g.lab()
+    dl = 12 * BEAT; i = g.entree('-i', logo_final(a, P, dl)); v = g.lab(); au = g.lab()
     fc.append(f"[{i}:v]fps={FPS},format=yuv420p,setsar=1[{v}]")
     fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{dl:.3f}[{au}]"); segs.append((v, au, dl))
 
@@ -476,20 +750,20 @@ def monter(a, log):
     tot = sum(d for *_, d in segs); bornes = [sum(d for *_, d in segs[:k]) for k in range(1, len(segs))]
     vc, ac = g.lab(), g.lab()
     fc.append(''.join(f'[{v}][{au}]' for v, au, _ in segs) + f"concat=n={len(segs)}:v=1:a=1[{vc}][{ac}]")
-    vc = eclair(vc, bornes[:2] + bornes[-3:-1], 0.45)        # READY, fin de la descente, avant le Board Park, avant le carton
+    vc = eclair(vc, bornes[:2] + [bornes[k - 1] for k in coupes] + bornes[-3:-1], 0.45)   # READY, fin de la descente, site, secret, Board Park, carton
     mi = g.entree('-ss', f'{a.depart:.3f}', '-t', f'{tot:.3f}', '-i', a.musique); mus, fin, sfx = g.lab(), g.lab(), g.lab()
     fc.append(f"[{mi}:a]volume=0.9,afade=t=in:st=0:d={INTRO:.3f}:curve=exp,afade=t=out:st={tot - 2.2:.3f}:d=2.2[{mus}]")
     fc.append(f"[{ac}]volume=0.45[{sfx}]")
     fc.append(f"[{mus}][{sfx}]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95[{fin}]")
     vf = vc
     script = P('montage.txt'); open(script, 'w', encoding='utf-8').write(';\n'.join(fc))
-    for crf in (28, 30, 32):   # 76 s en 1280x720 à 60 i/s : ~27 Mo en crf 28 (≤ 30 Mo : envoi sur téléphone)
+    for crf in (28, 29, 30, 32):   # 93 s en 1280x720 à 60 i/s : ~33 Mo en crf 28, ~26 en crf 30 (≤ 30 Mo : envoi sur téléphone)
         sh([a.ffmpeg, '-y', '-v', 'error'] + g.ins + ['-/filter_complex', script, '-map', f'[{vf}]', '-map', f'[{fin}]', '-t', f'{tot:.3f}',
             '-c:v', 'libx264', '-preset', 'slow', '-crf', str(crf), '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', str(FPS),
             '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', a.out], log)
         mo = os.path.getsize(a.out) / 1e6; print(f'  {a.out} : {mo:.1f} Mo, {tot:.1f} s (crf {crf})', flush=True)
         if mo <= a.max_mo: break
-    sh([a.ffmpeg, '-y', '-v', 'error', '-ss', '9', '-i', a.out, '-frames:v', '1', '-q:v', '3', os.path.splitext(a.out)[0] + '.jpg'], log)
+    sh([a.ffmpeg, '-y', '-v', 'error', '-ss', f'{affiche[0]:.2f}', '-i', a.out, '-frames:v', '1', '-q:v', '3', os.path.splitext(a.out)[0] + '.jpg'], log)
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -502,9 +776,14 @@ def main():
     p.add_argument('--jobs', type=int, default=3); p.add_argument('--seulement', default=''); p.add_argument('--refaire', action='store_true')
     p.add_argument('--monter', action='store_true', help='montage seul (enregistrements déjà faits)')
     p.add_argument('--max-mo', type=float, default=30)
+    p.add_argument('--site', default='http://127.0.0.1:8765/index.html', help='site du Remix servi en local (site/remix de la branche remix)')
+    p.add_argument('--costume', required=True, help='costume du Père Noël (.cb2skin.json, exemple du site)')
+    p.add_argument('--planche', default='', help='planche « CB 2 Remix » (.cb2board.png) ; sinon celle téléchargée du site')
     a = p.parse_args(); os.makedirs(a.work, exist_ok=True); log = os.path.join(a.work, 'bande_annonce.log')
     if not a.musique: sys.exit('--musique : la piste 10 du disque du joueur, extraite en .wav (44,1 kHz stéréo)')
     if not a.monter:
+        if not a.seulement or 'site' in a.seulement.split(','): filmer_site(a, log)
+        preparer_perso(a)
         S = [s for s in seqs() if not a.seulement or s['nom'] in a.seulement.split(',')]
         with ThreadPoolExecutor(a.jobs) as ex: list(ex.map(lambda s: enregistrer(a, s, log), S))
     if not a.seulement: monter(a, log)
