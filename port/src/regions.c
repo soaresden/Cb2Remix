@@ -146,7 +146,7 @@ static void prepare(const char *path_own, const char *path_other, int kind, cons
 static const char *const LOADMUS_BANK[2] = { "/SOUND/ETC/SEL_SE.VB", "/SOUND/ETC/SBC_SEL.VB" };
 static struct { u8 *own, *mus; u32 own_len, mus_len; } T[2];   /* son du jeu (début), son de l'autre disque */
 u32 regions_spu_alt;                              /* voix qui font entendre le son de l'autre disque */
-static void lm_key_on(int v, const u8 *spu_ram, u32 addr);   /* musique qui continue pendant les chargements (plus bas) */
+static void lm_key_on(int v, const u8 *spu_ram, u32 addr, u32 pitch);   /* musique qui continue pendant les chargements (plus bas) */
 extern int reg_usmus;
 static struct { const u8 *mus; u32 len, pos, counter, rep; s16 dec[28], old, older, last; u8 flags; } A[24];
 static const int fpos[5] = { 0, 60, 115, 98, 122 }, fneg[5] = { 0, 0, -52, -55, -60 };
@@ -168,9 +168,9 @@ static void alt_decode(int v) {
 }
 /* une voix part (spu.c, key_on) à l'adresse addr de la mémoire du SPU : si c'est le début d'un des deux sons de
  * chargement du jeu (mêmes octets), elle fera entendre celui de l'autre disque */
-void regions_spu_key_on(int v, const u8 *spu_ram, u32 addr) {
+void regions_spu_key_on(int v, const u8 *spu_ram, u32 addr, u32 pitch) {
     regions_spu_alt &= ~(1u << v);
-    lm_key_on(v, spu_ram, addr);
+    lm_key_on(v, spu_ram, addr, pitch);
     if (!reg_loadmus) return;
     for (int k = 0; k < 2; k++) {
         if (!T[k].mus || addr + T[k].own_len > 512 * 1024 || memcmp(spu_ram + addr, T[k].own, T[k].own_len)) continue;
@@ -212,8 +212,8 @@ s32 regions_spu_sample(int v, u32 pitch) {
  * le jeu : pas de musique au lancement, jusqu'à l'écran titre. */
 int cd_lit_donnees(void);
 #define LM_HZ 44100
-static struct { s16 *pcm; u32 n, loop; u8 head[64]; } LMS[2];
-static struct { u64 t, rd, loud, t0; int k, on, recent, ever; u32 pos; float g; } LM;
+static struct { s16 *pcm; u32 n, loop, pitch; u8 head[64]; } LMS[2];   /* pitch : la dernière hauteur du jeu pour ce son */
+static struct { u64 t, rd, loud, t0, pos; int k, on, recent, ever; float g; } LM;   /* pos : en 1/4096 d'échantillon */
 static float lm_gain = 0.68f;                     /* niveau du son 8 dans le jeu (voix 23, volume 0xC0) : mesuré */
 static void lm_prepare(void) {
     for (int k = 0; k < 2; k++) {
@@ -241,14 +241,16 @@ static void lm_prepare(void) {
         memcpy(LMS[k].head, f + LOADMUS_OFF, 64);
         free(f);
         if (n < LM_HZ) { free(pcm); continue; }
-        LMS[k].pcm = pcm; LMS[k].n = n; LMS[k].loop = loop < n ? loop : 0;
+        LMS[k].pcm = pcm; LMS[k].n = n; LMS[k].loop = loop < n ? loop : 0; LMS[k].pitch = 0x1000;
     }
     { const char *e = getenv("CB2_LM_GAIN"); if (e) lm_gain = (float)atof(e); }
 }
-static void lm_key_on(int v, const u8 *spu_ram, u32 addr) {
+/* le jeu ne joue pas toujours ce son à la même hauteur : 0x1000 sur les écrans des modes et du rider, 0x0DC9 sur
+ * l'écran TOUR COMPETITION (« le son s'accélère », 7 décembre 2026) : on garde celle du dernier départ */
+static void lm_key_on(int v, const u8 *spu_ram, u32 addr, u32 pitch) {
     (void)v;
     for (int k = 0; k < 2; k++)
-        if (LMS[k].pcm && addr + 64 <= 512 * 1024 && !memcmp(spu_ram + addr, LMS[k].head, 64)) { LM.k = k; LM.t0 = LM.t; LM.recent = 1; LM.ever = 1; return; }
+        if (LMS[k].pcm && addr + 64 <= 512 * 1024 && !memcmp(spu_ram + addr, LMS[k].head, 64)) { LM.k = k; LM.t0 = LM.t; LM.recent = 1; LM.ever = 1; if (pitch >= 0x400 && pitch <= 0x2000) LMS[k].pitch = pitch; return; }
 }
 void regions_loadmus_mix(s32 *L, s32 *R) {
     LM.t++;
@@ -264,8 +266,9 @@ void regions_loadmus_mix(s32 *L, s32 *R) {
     if (!LM.on) {
         int suite = LM.recent && LM.t - LM.t0 < (u64)LM_HZ * 60;   /* le jeu vient de jouer ce son : on le continue */
         if (lit && sil > (u64)(suite ? LM_HZ / 8 : LM_HZ * 6 / 10)) {
-            const u32 n = LMS[LM.k].n, lp = LMS[LM.k].loop; u64 x = suite ? LM.t - LM.t0 : 0;
-            LM.pos = x < n ? (u32)x : lp + (u32)((x - n) % (n - lp ? n - lp : 1));
+            const u32 n = LMS[LM.k].n, lp = LMS[LM.k].loop; u64 x = suite ? (LM.t - LM.t0) * LMS[LM.k].pitch >> 12 : 0;
+            x = x < n ? x : lp + (x - n) % (n - lp ? n - lp : 1);
+            LM.pos = x << 12;
             LM.on = 1; LM.g = 0;
         }
         return;
@@ -273,9 +276,11 @@ void regions_loadmus_mix(s32 *L, s32 *R) {
     int fin = sil < LM_HZ / 100 || LM.t - LM.rd > (u64)LM_HZ * 3 / 2;   /* le jeu se fait entendre, ou le chargement est fini */
     if (fin) { LM.g -= 1.0f / (LM_HZ * 0.3f); if (LM.g <= 0) { LM.on = 0; LM.recent = 0; return; } }
     else if (LM.g < 1) { LM.g += 1.0f / (LM_HZ * 0.25f); if (LM.g > 1) LM.g = 1; }
-    const s16 *p = LMS[LM.k].pcm;
-    s32 s = (s32)(p[LM.pos] * LM.g * lm_gain);
-    if (++LM.pos >= LMS[LM.k].n) LM.pos = LMS[LM.k].loop;
+    const s16 *p = LMS[LM.k].pcm; const u32 n = LMS[LM.k].n, i = (u32)(LM.pos >> 12), fr = (u32)(LM.pos & 4095);
+    s32 a0 = p[i], a1 = p[i + 1 < n ? i + 1 : LMS[LM.k].loop];
+    s32 s = (s32)((a0 + (((a1 - a0) * (s32)fr) >> 12)) * LM.g * lm_gain);
+    LM.pos += LMS[LM.k].pitch;                  /* à la hauteur du jeu */
+    if ((LM.pos >> 12) >= n) LM.pos -= (u64)(n - LMS[LM.k].loop) << 12;
     *L += s; *R += s;
 }
 
