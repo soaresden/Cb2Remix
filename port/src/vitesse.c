@@ -528,6 +528,7 @@ static struct {
     int zmerge;                 /* la profondeur est remplie par copy_part */
     float fx, fy, rb, vig;      /* point de fuite (pixels), flou radial, vignettage */
     float px0, py0;             /* centre de la projection dans l'image (pixels) */
+    float ls, lp;               /* lumière du lieu (0,22 à 1) : scène (flocons), sol autour de la planche (poudre) */
 } dp;
 static size_t drow[4096];
 
@@ -781,6 +782,26 @@ static void mark(int x, int y, u32 col) {
  * machine que le temps sur 15 cœurs) */
 static void par(void (*f)(int, int)) { if (prof == 2) f(0, 1); else gpu_parallel(f); }
 
+/* lumière du lieu (0,22 à 1) : niveau de gris atteint par la part pct des pixels de la boîte (interface exclue), un pixel
+ * sur « pas ». Neige au soleil : vers 230, d'où 1 ; sol d'une grotte : 60 à 90, d'où un tiers environ. */
+static float lumiere(int x0, int y0, int x1, int y1, float pct) {
+    int hist[256] = { 0 }, n = 0, pas = dp.S > 1 ? dp.S * 2 : 2;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > dp.W) x1 = dp.W;
+    if (y1 > dp.H) y1 = dp.H;
+    for (int j = y0; j < y1; j += pas)
+        for (int i = x0; i < x1; i += pas) {
+            if (is_hud(i, j)) continue;
+            u32 c = dp.fb[(size_t)j * dp.W + i];
+            hist[(299 * (c >> 16 & 255) + 587 * (c >> 8 & 255) + 114 * (c & 255)) / 1000]++; n++;
+        }
+    if (n < 16) return -1;
+    int k = 0, lim = (int)(n * pct);
+    for (int a = 0; a < 256; a++) { k += hist[a]; if (k > lim) return clampf((a + 20) / 230.0f, 0.22f, 1); }
+    return 1;
+}
+
 void vit_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     static int pn; static double PT[5][32];   /* mesure (VIT_PROF) : total, profondeur et copie, flou, traînées, gouttes */
     if (prof < 0) { const char *e = getenv("VIT_PROF"); prof = e ? atoi(e) : 0; }
@@ -829,17 +850,32 @@ void vit_post(u32 *fb, const u16 *buf, int S, int X, int Y, int W, int H) {
     float shut = P_(SH) / (fz.mv.dv ? fz.mv.dv : 2);
     float dens = P_(AMIN) + (1 - P_(AMIN)) * k;
     int nair = (int)fminf(P_(NAIR), NAIRM);
+    /* « la poudreuse c'est pas bon partout » (le propriétaire, 7 décembre 2026) : dans une grotte, la poudre de la planche
+     * restait blanc éclatant et les flocons brillaient dans le noir. Leur teinte suit maintenant la lumière du lieu : la
+     * scène entière pour les flocons, le sol autour de la planche pour la poudre ; lissée (pas de saut à l'entrée). */
+    {
+        static float ls = 1, lp = 1;
+        float l = lumiere(0, 0, W, H, 0.7f);
+        if (l > 0) ls += (l - ls) * 0.12f;
+        if (fz.st.rider && fz.st.feet[2] > 10) {
+            int fx = (int)(dp.px0 + h * fz.st.feet[0] / fz.st.feet[2]), fy = (int)(dp.py0 + h * fz.st.feet[1] / fz.st.feet[2]);
+            l = lumiere(fx - W / 6, fy - H / 30, fx + W / 6, fy + H / 8, 0.6f);
+        } else l = -1;
+        if (l < 0) l = ls;
+        lp += (l - lp) * 0.12f;
+        dp.ls = ls; dp.lp = lp;
+    }
     for (int i = 0; i < nair; i++) {
         const Pt *f = &fz.air[i];
         float vis = sstep(dens, dens - 0.08f, f->rank) * sstep(0, 0.35f, f->age);
         if (vis <= 0) continue;
-        add_seg(f, al, shut, f->r, P_(FA) * f->a * vis, 246, 249, 255, 0, 35);   /* un flocon plus près que 35 a déjà frôlé la caméra (et coûterait un disque énorme) */
+        add_seg(f, al, shut, f->r, P_(FA) * f->a * vis, 246 * dp.ls, 249 * dp.ls, 255 * dp.ls, 0, 35);   /* un flocon plus près que 35 a déjà frôlé la caméra (et coûterait un disque énorme) */
     }
     int nsa = nseg;
     for (int i = 0; i < NSPR; i++) {
         const Pt *f = &fz.spr[i]; if (!f->kind) continue;
         float ph = f->age / f->life, vis = sstep(0, 0.08f, ph) * (1 - sstep(0.35f, 1.0f, ph));
-        add_seg(f, al, shut, f->r, P_(SPA) * f->a * vis, 252 * f->c[0], 252 * f->c[1], 255 * f->c[2], 1, 10);
+        add_seg(f, al, shut, f->r, P_(SPA) * f->a * vis, 252 * f->c[0] * dp.lp, 252 * f->c[1] * dp.lp, 255 * f->c[2] * dp.lp, dp.lp, 10);
     }
     if (dbg >= 0) {
         int na = 0, ns = 0; for (int i = 0; i < NSPR; i++) ns += fz.spr[i].kind != 0;
