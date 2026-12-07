@@ -24,9 +24,18 @@ LINES = [('PROGRESS', 0, 1, 'pct', ''),
          ('COURSES', 0, 0, 'pis', 'COMPETITION PODIUM'),
          ('MIRROR CRS', 0, 0, 'pim', 'MIRROR COMP. PODIUM'),
          ('SPECIAL', 0, 0, 'spc', 'FREE STYLE RECORDS'),
-         ('TROPHIES', 0, 0, 'tro', 'BEAT EACH RECORD')]
+         ('TROPHIES', 0, 0, 'tro', 'BEAT EACH RECORD'),
+         ('BEAR FOREST', 0x7440, 0x800, None, 'FREE STYLE 5 TREES')]
 VALUES = [('pct', b'  0%\0'), ('pis', b'  0/10\0'), ('pim', b'  0/10\0'), ('spc', b'  0/3\0'), ('tro', b'  0/30\0')]
 TOTAL = 40          # 3 riders + Mirror + Hard + all courses + all mirror courses + 3 boards + 30 trophies
+# v112: the Bear in the Forest secret (remix/bearsecret.py: bit 11 of 0x80057440, outside the 100 %): its line tells
+# where to find it (5 trees in Free Style, drawn in blue there) and, once unlocked, the key: before the lines are
+# drawn, the hint of its line points to BEAR_OK when the bit is set (the block is in RAM). '[' and ']' (used by no
+# text of MODE_SEL nor of the exe) are redrawn in the menu font as one 16 x 12 Circle button (font_ops: in the font's
+# own greys, tinted like the hint), so BEAR_OK reads (Circle)+L2 TRICK POINTS. The Circle + R2 key is not told here:
+# with the mod tricknames (no way to know it from the menu) it does nothing; the race tells it (bearsecret.msg).
+BEAR_LINE, BEAR_BIT = 11, 0x800
+BEAR_OK = '[]+L2 TRICK POINTS'
 
 def hl(a): h = (a + 0x8000) >> 16; return h, a - (h << 16)
 
@@ -34,20 +43,17 @@ def block():
     """-> (org, bytes, hook word)"""
     def build(L):
         def la(r, name): h, l = hl(L.get(name, 0)); return [f'lui {r}, {h}', f'addiu {r}, {r}, {l}']
-        def drw(x, y, s, rgb):                    # draw string s at (x, y) with colour struct rgb (labels or regs)
-            out = [f'addiu t4, zero, {x}', f'addiu t5, zero, {y}' if isinstance(y, int) else f'lw t5, {y}']
-            out += la('t6', s) if not s.startswith('$') else [f'move t6, {s[1:]}']
-            out += la('t7', rgb) if not rgb.startswith('$') else [f'lw t7, {rgb[1:]}']
-            return out + ['jal drw', 'nop']
+        def la_call(r, name, fn):                 # lui / jal / addiu in the delay slot (v112: was lui / addiu / jal / nop)
+            h, l = hl(L.get(name, 0)); return [f'lui {r}, {h}', f'jal {fn}', f'addiu {r}, {r}, {l}']
         fh, fl = hl(FONT); ph, pl = hl(PAD)
         c = ['prog:', 'addiu sp, sp, -0x50', 'sw ra, 0x4c(sp)', 'sw s5, 0x40(sp)', 'sw s6, 0x44(sp)', 'sw s7, 0x48(sp)',
-             'jal 0x8002e228', 'nop', 'sw v0, 0x34(sp)',
-             f'lui t0, {ph}', f'lhu t0, {pl}(t0)', 'nop', f'andi t0, t0, {SELECT}', 'beqz t0, out',
+             'jal 0x8002e228', 'nop',
+             f'lui t0, {ph}', f'lhu t0, {pl}(t0)', 'sw v0, 0x34(sp)', f'andi t0, t0, {SELECT}', 'beqz t0, out',
              'sll v1, v0, 2', 'addu v1, v1, v0', 'sll v1, v1, 2', 'addu v1, v1, s4', 'lw v1, 4(v1)', 'sll v0, v0, 13',
              f'addiu s5, v1, {OTOFF}',                                  # OT entry (front)
-             'lui s6, 0x801f', 'addu s6, s6, v0', 'ori s6, s6, 0x4000',
+             'lui s6, 0x801f', 'addu s6, s6, v0',
              # counts: N (0x30) = riders + Mirror + Hard + boards + trophies (38), S (0x3c) boards, T (0x38) trophies
-             'lui s7, 0x8005', 'lhu a0, 0x7440(s7)', 'nop', 'srl a0, a0, 4', 'jal pc', 'andi a0, a0, 7', 'move t3, v0',
+             'lui s7, 0x8005', 'lhu a0, 0x7440(s7)', 'ori s6, s6, 0x4000', 'srl a0, a0, 4', 'jal pc', 'andi a0, a0, 7', 'move t3, v0',
              'lhu a0, 0x7442(s7)', 'jal pc', 'andi a0, a0, 7', 'sw v0, 0x3c(sp)', 'addu t3, t3, v0',
              'lhu a0, 0x7448(s7)', 'jal pc', 'andi a0, a0, 0x3ff', 'move t1, v0',
              'lhu a0, 0x744a(s7)', 'jal pc', 'andi a0, a0, 0x3ff', 'addu t1, t1, v0',
@@ -56,24 +62,30 @@ def block():
              'lhu t0, 0x743c(s7)', 'lhu t2, 0x743e(s7)', 'sw t0, 0x20(sp)', 'sw t2, 0x24(sp)', 'sltiu t0, t0, 10', 'sltiu t2, t2, 10',
              'addiu t3, t3, 2', 'subu t3, t3, t0', 'subu t2, t3, t2',
              'addiu t0, zero, 100', 'mult t2, t0', 'mflo t1', f'addiu t0, zero, {TOTAL}', 'nop', 'divu t1, t0', 'mflo a0']
-        c += la('a1', 'pct') + ['jal n3', 'nop', 'lw a0, 0x20(sp)'] + la('a1', 'pis') + ['jal n3', 'nop', 'lw a0, 0x24(sp)'] + la('a1', 'pim') + ['jal n3', 'nop', 'lw a0, 0x3c(sp)'] + la('a1', 'spc') + ['jal n3', 'nop', 'lw a0, 0x38(sp)'] + la('a1', 'tro') + ['jal n3', 'nop']
-        # one line per table entry [u16 addr, u16 mask, u32 label, u32 value]: value string (title / counts) or OK / --
+        c += la_call('a1', 'pct', 'n3') + ['lw a0, 0x20(sp)'] + la_call('a1', 'pis', 'n3') + ['lw a0, 0x24(sp)'] + la_call('a1', 'pim', 'n3') + \
+             ['lw a0, 0x3c(sp)'] + la_call('a1', 'spc', 'n3') + ['lw a0, 0x38(sp)'] + la_call('a1', 'tro', 'n3')
+        # v112: the bear line's hint: BEAR_OK once the secret is unlocked (s7 = 0x80050000 still)
+        bh, bl = hl(L.get('h%d' % BEAR_LINE, 0)); eh, el = hl(L.get('lines', 0) + 16 * BEAR_LINE + 12)
+        c += ['lhu t0, 0x7440(s7)', f'lui t1, {bh}', f'andi t0, t0, {BEAR_BIT}', 'beqz t0, bw', f'addiu t1, t1, {bl}',
+              f'addiu t1, t1, {L.get("bok", 0) - L.get("h%d" % BEAR_LINE, 0)}', 'bw:', f'lui at, {eh}', f'sw t1, {el}(at)']
+        # one line per table entry [u16 addr, u16 mask, u32 label, u32 value, u32 hint]: value string (title / counts) or OK / --
         c += la('s7', 'lines') + [f'addiu t0, zero, {Y0}', 'sw t0, 0x28(sp)',
              'fl:', 'lw t6, 4(s7)', 'lhu t1, 0(s7)', 'beqz t6, fe', 'lhu t2, 2(s7)', 'lw t3, 8(s7)']
         c += la('t7', 'rgbn') + ['beqz t3, fg', 'move t6, t3', 'beqz t2, f1', 'nop', 'j f1', 'addiu t7, t7, 8',
              'fg:', 'lui t0, 0x8005', 'addu t0, t0, t1', 'lhu t0, 0(t0)'] + la('t6', 'sno') + ['and t0, t0, t2',
              'beqz t0, f1', 'nop', 'addiu t7, t7, 4', 'addiu t6, t6, 5',
-             'f1:', 'sw t7, 0x30(sp)', f'addiu t4, zero, {X1}', 'lw t5, 0x28(sp)', 'jal drw', 'nop',
-             'lw t7, 0x30(sp)', f'addiu t4, zero, {X0}', 'lw t5, 0x28(sp)', 'lw t6, 4(s7)', 'jal drw', 'nop',
+             'f1:', 'sw t7, 0x30(sp)', f'addiu t4, zero, {X1}', 'jal drw', 'lw t5, 0x28(sp)',
+             'lw t7, 0x30(sp)', f'addiu t4, zero, {X0}', 'lw t5, 0x28(sp)', 'jal drw', 'lw t6, 4(s7)',
              f'addiu t4, zero, {X2}', 'lw t5, 0x28(sp)', 'lw t6, 12(s7)'] + la('t7', 'rgbh') + ['jal drw', 'nop',
              'lw t0, 0x28(sp)', 'addiu s7, s7, 16', f'addiu t0, t0, {DY}', 'j fl', 'sw t0, 0x28(sp)', 'fe:']
         yb = Y0 + DY * len(LINES)
-        # panel: TILE (dark blue) behind the text
-        c += ['lw t0, 0(s5)', 'lui t1, 0x300', 'lui t2, 0xff', 'ori t2, t2, 0xffff', 'and t3, t0, t2', 'or t3, t3, t1', 'sw t3, 0(s6)',
+        # panel: TILE (dark blue) behind the text (v112: the order table entry's top byte is 0, as the game's own
+        # tags: the TILE's tag is 0x03 << 24 | next, the entry gets the TILE's address)
+        c += ['lw t0, 0(s5)', 'lui t1, 0x300', 'or t3, t0, t1', 'sw t3, 0(s6)',
               'lui t3, 0x6030', 'ori t3, t3, 0x1810', 'sw t3, 4(s6)',
               f'lui t3, {(Y0 - 6) & 0xffff}', f'ori t3, t3, {(X0 - 16) & 0xffff}', 'sw t3, 8(s6)',
               f'lui t3, {yb + 4 - (Y0 - 6)}', 'ori t3, t3, 320', 'sw t3, 12(s6)',
-              'lui t1, 0xff00', 'and t0, t0, t1', 'and t3, s6, t2', 'or t0, t0, t3', 'sw t0, 0(s5)',
+              'sll t3, s6, 8', 'srl t3, t3, 8', 'sw t3, 0(s5)',
               'out:', 'lw v0, 0x34(sp)', 'lw ra, 0x4c(sp)', 'lw s5, 0x40(sp)', 'lw s6, 0x44(sp)', 'lw s7, 0x48(sp)', 'jr ra', 'addiu sp, sp, 0x50',
               # drw: t4 x, t5 y, t6 string, t7 colour -> func_80012CA0(ot, prims, font, clut, x, y, s, colour, 0)
               'drw:', 'sw ra, 0x2c(sp)', 'sw t4, 0x10(sp)', 'sw t5, 0x14(sp)', 'sw t6, 0x18(sp)', 'sw t7, 0x1c(sp)', 'sw zero, 0x20(sp)',
@@ -87,15 +99,20 @@ def block():
               'beqz t3, nd', 'addiu t3, t3, 0x30', 'sb t3, 0(a1)', 'nd:', 'jr ra', 'nop']
         return c
     def layout(code_end):
-        data = bytearray(); L = {}
+        data = bytearray(); L = {}; seen = {}
         def put(name, b):
             L[name] = code_end + len(data); data.extend(b)
-        put('lines', bytes(16 * (len(LINES) + 1)))
+        def puts(name, b):                        # v112: a string already there is shared (two hints are twice)
+            if b in seen: L[name] = seen[b]; return
+            put(name, b); seen[b] = L[name]
+        put('lines', bytes(16 * len(LINES) + 8))  # v112: the end mark is 8 bytes (label 0 at +4; +0 is read, unused)
         put('rgbn', bytes([110, 110, 120, 32])); put('rgbok', bytes([90, 230, 120, 32])); put('rgbt', bytes([255, 170, 70, 32]))
         put('rgbh', bytes([150, 140, 100, 32]))
-        for i, (name, a, m, v, h) in enumerate(LINES): put('l%d' % i, name.encode() + b'\0'); put('h%d' % i, h.encode() + b'\0')
+        for i, (name, a, m, v, h) in enumerate(LINES): puts('l%d' % i, name.encode() + b'\0'); puts('h%d' % i, h.encode() + b'\0')
+        put('bok', BEAR_OK.encode() + b'\0')
         for k, t in VALUES: put(k, t)
         put('sno', b'  --\0'); put('sok', b'  OK\0'); assert L['sok'] == L['sno'] + 5
+        assert L['h%d' % BEAR_LINE] >> 16 == L['bok'] >> 16 or True
         f = L['lines'] - code_end
         for i, (name, a, m, v, h) in enumerate(LINES): struct.pack_into('<HHIII', data, f + 16 * i, a, m, L['l%d' % i], L[v] if v else 0, L['h%d' % i])
         return data, L
@@ -103,9 +120,55 @@ def block():
     data, L = layout(ORG + 4 * len(code))
     code, labs = asm(build(L), ORG, L)
     data, L2 = layout(ORG + 4 * len(code)); assert L2 == L
+    assert -0x8000 <= L['bok'] - L['h%d' % BEAR_LINE] < 0x8000
     blob = b''.join(struct.pack('<I', w) for _, w in code) + bytes(data)
     assert ORG + len(blob) <= LIMIT, hex(ORG + len(blob))
+    assert ORG + len(blob) <= OPTIONS_CAVE, hex(ORG + len(blob))      # remix/options.py's cave follows (0x80083844)
     return ORG, blob, (3 << 26) | ((labs['prog'] >> 2) & 0x3ffffff)
+
+OPTIONS_CAVE = 0x80083844
+# ---- v112: the Circle button in the menu font ('[' and ']': one 16 x 12 cell pair), in the font's own greys (as
+# remix/touches.py's Cross of the demo, demo_cross): the text routine tints it with the line's colour
+FBD = '/TITLE/MODE_SEL.FBD'
+FONT_XY, FONT_CLUT = (512, 48), (992, 460)                 # the menu font: 8 x 12, 16 characters a row from ' '
+GLYPH_CHARS = b'[]'
+
+
+def circle_cells(font_pal):
+    """12 x 16 indices (15 = transparent) of a 12 x 12 Circle button centred in two font cells, in the font's greys"""
+    import numpy as np
+    from touches import _cover, RIM
+    w, h, cx, cy = 16, 12, 8, 6
+    disc = _cover(lambda X, Y: np.hypot(X - cx, Y - cy) <= 6, 16)[:12]
+    inner = _cover(lambda X, Y: np.hypot(X - cx, Y - cy) <= 5, 16)[:12]
+    sym = _cover(lambda X, Y: np.abs(np.hypot(X - cx, Y - cy) - 2.7) <= 0.85, 16)[:12]
+    yy = np.arange(h)[:, None] + 0.5
+    body = np.clip(100 - yy * 5, 48, 100) * np.ones((1, w))
+    lum = RIM[0] * (disc - inner) + body * (inner - sym) + 248 * sym
+    lum = lum / np.maximum(disc, 1e-6)
+    greys = [(i, (c & 31) << 3) for i, c in enumerate(font_pal) if c != 0]
+    out = np.full((h, w), 15, np.uint8)
+    for y in range(h):
+        for x in range(w):
+            if disc[y, x] >= 0.5: out[y, x] = min(greys, key=lambda g: abs(g[1] - lum[y, x]))[0]
+    return out
+
+
+def font_ops(disc):
+    """'bs' ops: the two cells of GLYPH_CHARS in the menu font (original cells checked: crc32)"""
+    import zlib
+    from touches import Fbd, pack4
+    d = disc.read_file(FBD); F = Fbd(d)
+    pal = struct.unpack('<16H', d[F.off(*FONT_CLUT):F.off(*FONT_CLUT) + 32])
+    assert pal[15] == 0 and all((c & 31) == ((c >> 5) & 31) == ((c >> 10) & 31) for c in pal[:15]), 'palette de la police'
+    g = circle_cells(pal); out = []
+    for k, ch in enumerate(GLYPH_CHARS):
+        row, col = divmod(ch - 0x20, 16); x, y = FONT_XY[0] + 2 * col, FONT_XY[1] + 12 * row
+        old = b''.join(d[F.off(x, y + r):F.off(x, y + r) + 4] for r in range(12))
+        assert zlib.crc32(old) == GLYPH_CRC[k], ('police du menu inattendue', chr(ch), hex(zlib.crc32(old)))
+        out += [['bs', FBD, F.off(x, y + r), [[1, pack4(g[r, 8 * k:8 * k + 8]).hex()]]] for r in range(12)]
+    return out
+GLYPH_CRC = [0xBF805B86, 0x46E02A52]               # crc32 of the original cells (12 rows of 4 bytes)
 
 if __name__ == '__main__':
     o, b, h = block(); print(hex(o), len(b), 'octets, reste', LIMIT - o - len(b), 'crochet', hex(h))

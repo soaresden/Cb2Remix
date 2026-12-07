@@ -53,6 +53,7 @@ pkg['ops']['hardmirror'] = [op for op in pkg['ops']['hardmirror'] if op[0] != 'p
 import tricknames; pkg['ops']['tricknames'] = tricknames.ops(O); print('tricknames', len(pkg['ops']['tricknames']))
 import nosect; pkg['ops']['nosect'] = nosect.ops(O); print('nosect', len(pkg['ops']['nosect']))
 import bearsecret; pkg['ops'][modular.BEAR] = bearsecret.ops(O); print('bear', len(pkg['ops'][modular.BEAR]))   # v109: with any mod
+import cups; pkg['ops'][modular.CUPS] = cups.ops(O); print('cups', len(pkg['ops'][modular.CUPS]))   # v111: with any mod
 import options; pkg['ops']['options'] = options.ops(O, pkg); print('options', len(pkg['ops']['options']))
 import titlesign; pkg['ops']['sign'], pkg['ops']['sign_r'] = titlesign.ops(O, pkg); print('sign', len(pkg['ops']['sign']), len(pkg['ops']['sign_r']))
 pkg['features'] = [{'id': f, 'fr': a, 'en': b, 'dfr': cc, 'den': d} for f, a, b, cc, d in modular.FEATURES]

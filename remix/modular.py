@@ -99,8 +99,10 @@ FEATURES = [   # id, French name, English name, description FR, description EN
      'On the title screen, under the copyright line: “Mod by soaresden - 11-2026”, small, in the copyright’s style. Untick for a title screen without it.'),
 ]
 INPUT = 'input'   # shared pad hook (needed by 'max' and 'air')
+PAD_USERS = ('max', 'air', 'rear', 'skipq', 'radar')   # v111: the mods that read its pad copy 0x8004FBF0 (audit of 7 Dec. 2026)
 BRAND = 'brand'   # "REMIX" on the title screen: with any mod (already inside the moved title files when 'riders' is on)
 BEAR = 'bear'     # v109: the Bear in the Forest secret moved off the switches' word (remix/bearsecret.py): with any mod
+CUPS = 'cups'     # v111: the record cups of the COURSE screen moved off TIME / TRICK / TOTAL (remix/cups.py): with any mod
 
 def _r(*xs): return xs
 EXE_MAP = [   # (lo, hi, feature) in the executable
@@ -336,11 +338,12 @@ def apply(disc, pkg, feats, log=lambda m: None):
     exe = disc.read_file('/SCES_009.92')
     if len(exe) != pkg['exe_size'] or zlib.crc32(exe) != pkg['exe_crc']: raise cb2disc.SourceError("ce disque n'est pas le Cool Boarders 2 (PAL) d'origine")
     feats = [f for f in pkg['ops'] if f in feats]
-    if 'max' in feats or 'air' in feats: feats.append(INPUT)
+    if any(f in feats for f in PAD_USERS): feats.append(INPUT)   # v111: rear, skipq, radar (boost) read the pad copy too
     if INPUT in feats and 'air' not in feats: feats.append('input_noair')
     if feats and 'riders' not in feats and pkg['ops'].get(BRAND): feats.append(BRAND)
-    feats = [f for f in feats if f != BEAR]
+    feats = [f for f in feats if f != BEAR and f != CUPS]
     if feats and pkg['ops'].get(BEAR): feats.append(BEAR)        # v109: FREE.BIN's secret, with any mod (not a choice)
+    if feats and pkg['ops'].get(CUPS): feats.append(CUPS)        # v111: MAIN_SEL's record cups, with any mod (not a choice)
     feats = [f for f in feats if f not in ('sign', 'sign_r')]
     if feats and pkg['ops'].get('sign'): feats.append('sign_r' if 'riders' in feats else 'sign')   # v84: the title's signature, with any mod
     files = {}; recs = {}; secs = {}
@@ -351,7 +354,7 @@ def apply(disc, pkg, feats, log=lambda m: None):
     def buf(p):
         if p not in files: files[p] = bytearray(orig(p))
         return files[p]
-    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'options', INPUT, 'input_noair', BRAND, BEAR, 'sign', 'sign_r') if f in feats]
+    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'options', INPUT, 'input_noair', BRAND, BEAR, CUPS, 'sign', 'sign_r') if f in feats]
     for feat in order:
         for op in pkg['ops'][feat]:
             t = op[0]

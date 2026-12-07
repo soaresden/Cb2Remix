@@ -733,12 +733,13 @@
       const exe = await d.readFile('/SCES_009.92').catch(() => null);
       if (!exe || exe.length !== pkg.exe_size || d.crc32(exe) !== pkg.exe_crc) { const e = new Error('source'); e.code = 'source'; throw e; }
       const on = new Set(feats.filter((f) => pkg.ops[f]));
-      if (on.has('max') || on.has('air')) on.add('input');
+      if (['max', 'air', 'rear', 'skipq', 'radar'].some((f) => on.has(f))) on.add('input');   // v111: rear, skipq, radar (boost) read the pad copy 0x8004FBF0 too
       if (on.has('input') && !on.has('air')) on.add('input_noair');
       if (on.size && !on.has('riders') && (pkg.ops.brand || []).length) on.add('brand');   // REMIX on the title screen (moved with 'riders')
       on.delete('bear'); if (on.size && (pkg.ops.bear || []).length) on.add('bear');   // v109: the Bear in the Forest secret off the switches' word (remix/bearsecret.py), with any mod
+      on.delete('cups'); if (on.size && (pkg.ops.cups || []).length) on.add('cups');   // v111: the record cups of the COURSE screen off the labels (remix/cups.py), with any mod
       on.delete('sign'); on.delete('sign_r'); if (on.size && pkg.ops.sign) on.add(on.has('riders') ? 'sign_r' : 'sign');   // v84: the title's signature, with any mod (switched in the game)
-      const order = ['unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'options', 'input', 'input_noair', 'brand', 'bear', 'sign', 'sign_r'].filter((f) => on.has(f));
+      const order = ['unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'options', 'input', 'input_noair', 'brand', 'bear', 'cups', 'sign', 'sign_r'].filter((f) => on.has(f));
       const files = {}, recs = {}, secs = {};
       const origs = {}, orig = async (p) => origs[p] || (origs[p] = await d.readFile(p));
       const buf = async (p) => { if (!files[p]) files[p] = (await orig(p)).slice(); return files[p]; };

@@ -1463,3 +1463,57 @@ v110 : **son du boost, sapins du secret en bleu, gommette CUSTOM, peau des costu
   sapin bleu dans Beetle, les 5 dans le portage ; gommette
   dans le portage (cb2slot, planche de la carte, x4 16:9 et 4:3) et Beetle PSX, sans planche perso écran inchangé.
   Non vérifié : Remix US (ni `bear` ni `boardlist` n'y sont portés), 2 joueurs.
+
+v111 : **coupes lisibles sur l'écran COURSE, secret de l'ours expliqué, code des 10 pistes, corrections de l'audit**
+- Le propriétaire : « c'est une erreur du jeu d'origine, il faut pouvoir voir le texte ». Sur l'écran COURSE (panneau
+  BEST à droite), la petite coupe dorée d'un record détenu (bits de 0x80057448 / 0x8005744A / 0x8005744C) était
+  dessinée en x 200..215, sur les 7 premiers pixels de TIME, TRICK et TOTAL (leur encre commence en x 209) : erreur du
+  jeu d'origine (PAL et US). Correctif `cups` (remix/cups.py, appliqué avec n'importe quel mod, comme `brand` et
+  `bear`, sans ligne sur le site) : main_sel_record_mark (MAIN_SEL 0x800694B4, une POLY_FT4 16 x 16) dessine la coupe
+  en x 190..205 (2 mots : 0x800695A0 `addiu a2, zero, 40` -> 30, 0x800695EC `addiu v1, zero, 56` -> 46), mêmes
+  lignes : 3 pixels libres avant les mots, 3 au moins après la flèche des parcours (son encre va jusqu'à x 187 sur
+  toutes ses images). Le modèle 3D qui tourne passe derrière la coupe (DIVE INTO THE CAVE : rochers jusqu'à x 194).
+- Vérifié : paquet complet appliqué au PAL d'origine (tous les mods : seul le secteur de MAIN_SEL déplacé change ; un
+  seul mod : la coupe suit) ; portage x1 et x4, 4:3 et 16:9 recomposé (seules les coupes bougent) ; Beetle PSX.
+  Non porté : Remix US (même fonction, MAIN_SEL.BIN 0xE700 : 0x80069268 / 0x800692B4).
+- `options` : le code manette « 10 pistes du Free Style » du jeu (sur l'écran des modes, depuis FREE STYLE : Bas, Bas,
+  Bas, Droite, Bas, Bas, puis valider en tenant une gâchette ; dans le Remix, gâchette tenue tout du long, voir plus bas ; mode_sel_code1 0x8005CE20, suite des lignes 3 1 2 4 5 0 3
+  en 0x800701DC) ne marchait plus dans le Remix : Bas sur OPTIONS ouvre l'entrée REMIX et efface la manette du jeu
+  (`pw`), donc le pas 5 -> 0 n'avait jamais lieu (trouvé par la chasse aux secrets du 7 décembre). `pw` laisse
+  désormais ce Bas au jeu quand une gâchette est tenue (L1 L2 R1 R2, comme pour valider le code) et que les 5
+  premières lignes du code sont notées (0x80071A90 = 5, lignes 3 1 2 4 5 en 0x80071A94) : ces 5 lignes sont aussi le
+  chemin naturel vers OPTIONS (Bas depuis COMPETITION), d'où la gâchette. Sinon Bas ouvre toujours l'entrée REMIX
+  (15 mots de plus). Le code dans le Remix : **gâchette tenue, Bas, Bas, Bas, Droite, Bas, Bas, Croix**.
+  Vérifié dans le portage : avec L1 tenu, 0x8005743C passe de 1 à 10 ; sans gâchette, rien ; FREE STYLE -> Bas Bas Bas
+  Droite (OPTIONS) -> Bas -> Croix ouvre l'écran REMIX.
+- Audit de la mémoire du Remix (7 décembre, statique, exe et 14 overlays) : rien de grave ; deux corrections.
+  - Kit à la carte : la copie de la manette 0x8004FBF0 (crochet `input`) n'était ajoutée qu'avec `max` ou `air`, or
+    `rear` (Rond), `skipq` (SELECT), `radar` (boost, R2) la lisent aussi : choisis sans `max` ni `air`, leurs touches ne
+    réagissaient jamais. `input` est désormais ajouté avec l'un de ces cinq mods (modular.py PAD_USERS, disc.js).
+    Vérifié : `rear` seul, Rond tenu, 0x8004FBF0 = 0x20 (0 avant) ; idem `skipq`, `radar`, `max`. Remix complet inchangé.
+  - Vieille sauvegarde du secret de l'ours (jeu d'origine ou Remix d'avant v109) : le jeu y avait mis 0xFFFF dans les deux
+    moitiés de 0x80057438, que le Remix lisait comme 32 interrupteurs coupés. `opt` (écran des modes, chaque image)
+    remet le mot à 0 (valeurs par défaut, comme INIT) et pose le bit 11 de 0x80057440 (le secret, à sa place du
+    Remix) ; 8 mots. Vérifié (poke 0xFFFFFFFF) : mot à 0, masque 0x7F -> 0x87F ; un autre mot n'est pas touché.
+  - Reste noté pour plus tard (rapport d'audit) : la pile de la fin (ENDING, veste != 0) recouvre la fin du TOD de
+    Snowman, sans effet (rechargé) ; la cause du plantage du podium avec 32 octets de plus (endvoice) reste inconnue.
+    Les têtes de crewrank en VRAM (448,0) ne sont pas une zone vide d'ENEMY1, sans effet (modes solos).
+- Le secret de l'ours se dit en course et sur la page PROGRESS :
+  - Le propriétaire : « c'est surtout cryptique parce que le jeu ne dit pas que tu l'as débloqué, et on ne nous dit
+    jamais "fais cette combinaison de touches" ».
+  - `bear` (remix/bearsecret.py) : après les sapins, `msg` suit le compteur de lignes du coureur (+2124). Tant que le
+    secret est verrouillé, une nouvelle ligne affiche « SECRET TREE n/5 » (bleu, police de course, ligne 9 centrée,
+    75 images = 3 s). À la 5e : « SECRET UNLOCKED! » (or) puis « (Rond)+L2 : TRICK POINTS » et, si `tricknames` n'a pas
+    pris R2 (mot 0x8005C804 encore `beq`), « (Rond)+R2 : TRICK NAMES » (90 images = 3,6 s). Le Rond est celui des effets
+    de course (VRAM 444,384, palette 992,469, redessiné par touches). Les drapeaux A/B (0x8005744E / 0x80057450) sont
+    posés tout de suite : les touches marchent dès cette course. Le code va dans la fonction morte 0x80074DC0..0x80074F70
+    (106 mots sur 108, vérifiée : aucun appel, saut, branche ou pointeur dans FREE patché par tout le paquet ni dans l'exe).
+    La caverne des sapins va maintenant jusqu'à 0x800751A4.
+  - `progress` (remix/progress.py) : nouvelle ligne BEAR FOREST : « -- FREE STYLE 5 TREES », ou « OK (Rond)+L2 TRICK
+    POINTS » une fois débloqué (bit 11 de 0x80057440). Elle ne compte pas dans le pourcentage. Le Rond remplace les
+    caractères '[' ']' de la police du menu (MODE_SEL.FBD, 2 cellules 8x12 vérifiées par CRC, non utilisées par les
+    textes). Bloc compacté : 1 397 octets, il finit en 0x8008383D, avant la caverne d'options (0x80083844).
+    R2 n'est pas cité dans le menu, qui ne sait pas si `tricknames` est installé.
+  - Vérifié : paquet complet appliqué au PAL. Changements limités à 0x80074DC0..0x800751A4 (FREE), au bloc de progress
+    et aux 2 cellules de police. Portage x1/x4 et Beetle PSX ; lignes simulées dans la liste du coureur.
+    Non vérifié : vraie descente jusqu'au 5e sapin, US (non porté), 2 joueurs.

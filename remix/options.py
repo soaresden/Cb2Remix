@@ -141,6 +141,8 @@ UP, RIGHT, DOWN, LEFT, TRI, CIRC, CROSS = 0x1000, 0x2000, 0x4000, 0x8000, 0x10, 
 PADV = 0x800832BA                      # MODE_SEL's pad words (held, ...: 0x800832BA..0x800832C5), set by func_8005CCE4
 PAD_CALL, PAD_FN = 0x8005CB94, 0x8005CCE4
 CURSOR, OPTIONS_ITEM = 0x80070B2C, 5   # the mode select cursor (COMPETITION 0 .. BOARD PARK 4, OPTIONS 5)
+BEAR_WORD, BEAR_BIT = 0x80057440, 1 << 11                # v111: the bear secret's Remix bit (bearsecret.py)
+CODE1_COUNT, CODE1_SEQ = 0x80071A90, 0x80071A94   # v111: mode_sel_code1's noted lines (count s16, lines s16 x 8)
 LABEL_XY = (78, 92)                    # "REMIX" under the OPTIONS sign (menu font, before v45)
 # v45: the label and the screen's title are the title screen's REMIX (title.word: Noto Sans Black Italic, gold gradient,
 # outline, tilted), made small at build time, 16 colours, sent to free VRAM of the mode select (x 448.., y 0; palette
@@ -236,7 +238,13 @@ def routines(D):
          *lw('t3', 'pg'), 'beqz t3, pwa', f'andi t5, t2, {TRI | CIRC | CROSS}', 'beqz t5, pwz', 'nop', *sw('zero', 'pg'), 'j pwz', 'nop', 'pwa:',
          *lw('t3', 'open'), 'bnez t3, pwo', 'nop', *lw('t3', 'sel'), 'bnez t3, pws', 'nop',
          f'lui t4, {H(CURSOR)}', f'lw t4, {L(CURSOR)}(t4)', f'addiu t5, zero, {OPTIONS_ITEM}', 'bne t4, t5, pw9', f'andi t5, t2, {DOWN}',
-         'beqz t5, pw9', 'addiu t5, zero, 1', *sw('t5', 'sel'), 'j pwz', 'nop',
+         # v111: the game's code "10 Free Style courses" (cursor 3 1 2 4 5 0 3, mode_sel_code1 0x8005CE20) needs Down
+         # from OPTIONS to the top line: with a trigger held (L1 L2 R1 R2, as the code's validation) and its first 5 lines
+         # noted (count 5, lines 3 1 2 4 5: also the natural way down to OPTIONS, hence the trigger), the Down is the game's
+         'beqz t5, pw9', 'andi t7, t1, 15', 'beqz t7, pwr', f'lui t6, {H(CODE1_COUNT)}', f'lh t7, {L(CODE1_COUNT)}(t6)', 'addiu t8, zero, 5', 'bne t7, t8, pwr',
+         f'lw t7, {L(CODE1_SEQ)}(t6)', 'lui t8, 1', 'ori t8, t8, 3', 'bne t7, t8, pwr', f'lw t7, {L(CODE1_SEQ + 4)}(t6)',
+         'lui t8, 4', 'ori t8, t8, 2', 'beq t7, t8, pw9', 'nop',
+         'pwr:', 'addiu t5, zero, 1', *sw('t5', 'sel'), 'j pwz', 'nop',
          'pws:', 'addiu t4, zero, 2', 'beq t3, t4, pwp', 'nop',
          f'andi t5, t2, {UP}', 'beqz t5, ps0', 'nop', *sw('zero', 'sel'), 'j pwz', 'nop',
          'ps0:', f'andi t5, t2, {DOWN}', 'beqz t5, ps1', 'nop', 'jal pga', 'nop', 'beqz v0, pwz', 'addiu t5, zero, 2', *sw('t5', 'sel'), 'j pwz', 'nop',
@@ -276,7 +284,13 @@ def routines(D):
     # opt (the TV function's GetClut call, every frame of the mode select screen): switches applied, the switches'
     # block installed, then the REMIX label (or the screen)
     S += ['opt:', 'addiu sp, sp, -0x50', 'sw ra, 0x4c(sp)', 'sw s5, 0x40(sp)', 'sw s6, 0x44(sp)', 'sw s7, 0x48(sp)',
-          f'jal {HOOK_FN}', 'nop', 'sw v0, 0x34(sp)', 'jal pmd', 'nop', 'jal oap', 'nop', 'jal tins', 'nop', 'jal sgn', 'nop',
+          f'jal {HOOK_FN}', 'nop', 'sw v0, 0x34(sp)',
+          # v111: a save of the original game (or of a Remix before v109) made after the Bear in the Forest secret holds
+          # 0xFFFFFFFF in the switches' word (the game's 0xFFFF in both halves): switches back to their defaults (0, as INIT)
+          # and the secret moved to its Remix bit (bit 11 of 0x80057440, remix/bearsecret.py)
+          f'lui t0, {H(FLAGS)}', f'lw t1, {L(FLAGS)}(t0)', f'lhu t3, {L(BEAR_WORD)}(t0)', 'addiu t2, zero, -1', 'bne t1, t2, omg',
+          f'ori t3, t3, {BEAR_BIT:#x}', f'sh t3, {L(BEAR_WORD)}(t0)', f'sw zero, {L(FLAGS)}(t0)', 'omg:',
+          'jal pmd', 'nop', 'jal oap', 'nop', 'jal tins', 'nop', 'jal sgn', 'nop',
           'addiu t0, zero, 2', *sw('t0', 'alive'),
           'sll v1, s1, 2', 'addu v1, v1, s1', 'sll v1, v1, 2', 'addu v1, v1, s4', 'lw s5, 4(v1)', 'sll v0, s1, 13',
           f'lui s6, {H(PRIMS)}', 'addu s6, s6, v0', f'addiu s6, s6, {L(PRIMS)}',
