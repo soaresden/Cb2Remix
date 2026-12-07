@@ -1726,3 +1726,74 @@ v116 : **le vrai Boss de l'ordinateur en Compétition** (`riders`, `remix/bosscp
 - Déjà là, pas touché : avec Boss, Gray ou Snowman, le modèle principal de la fin est le fichier 0 (table
   0x80010C94 : 0 pour les riders 4 à 6). La planche du CPU Jicchi garde la palette de la ligne 504, qui n'est pas
   réécrite puisque la place 4 est celle du joueur.
+
+vNN (saves) : **plusieurs sauvegardes de Compétition** (`saves`, `remix/saves.py`)
+- Demande du propriétaire : « on devrait pouvoir faire plusieurs sauvegardes non ? personnage / points / type de
+  compétition ». Décisions : dans le Remix (patch du disque : Batocera et PC), 4 cases, choix de la case au LOAD
+  comme au SAVE, vraies sauvegardes PS1, les anciennes sauvegardes (jeu d'origine, Remix ≤ v116) = case 1, un
+  interrupteur sur l'écran REMIX (coupé = le jeu d'origine), le choix dans la police et le style des menus, à la
+  manette seulement (Haut / Bas, Croix = OK, Rond = annuler).
+- Fichier : toujours `BESCES-00992SAVE0`, 1 bloc. Case 1 = le bloc du jeu (0xBB4, offset 0x210, somme 0x218). Cases
+  2..4 dans la partie que le jeu relit et réécrit telle quelle : fichier 0xC78 + 0xC8·(k - 2) = [u32 somme (exe
+  0x80018320, celle du jeu)][bloc de 0xC4 octets, le même format] ; la dernière finit en 0xED0. Case vide : taille
+  ≠ 0xC4. Le jeu d'origine ne voit que la case 1 ; ses SAVE gardent les autres (lecture-modification-écriture du
+  fichier entier, vérifié).
+- Résumé d'une case : rider (+6), HARD (+0x10), MIRROR (+0x12), manche (+4, « Round n/10 » en HARD, n/9 sinon),
+  points = somme, sur les 10 manches, de la table du jeu 0x80010CD4 {9,7,5,4,3,2,1,0} pour les places du rider
+  (+0x24 + 0x14·rider). Lecture : `card` (comme le LOAD du jeu 0x8001961C : 0x80017A04 / 0x80017C9C / 0x80017E34,
+  open / seek 0x200 / read 0xD00 / close, 0x80017B38), tampon de 0xD00 octets sur la pile.
+- MODE_SEL (dialogue de carte func_80067E28, état 0x8007222C = 5 : LOAD) :
+  - action de l'état 5 (table 0x800705B8 + 4·12 : 0x800684BC) -> `ld_act` : le résumé ; pas de fichier, aucune
+    case pleine, erreur de carte : le LOAD du jeu et ses messages. Sinon le choix (curseur sur la 1re case pleine) ;
+    Croix sur la case 1 : le LOAD du jeu ; sur la case k > 1 : en-tête (0x80019724) puis 0x800197EC(case - 0x18,
+    bloc) et la suite du jeu (0x800684C4) ; Rond : 0x80068628.
+  - dessin de l'état 5 (table 0x80070568 + 4·12 : 0x80068070) -> `ld_draw` : `chs` (titre, 4 cases, aide, case du
+    curseur et bande semi-transparentes) dans un tampon de primitives à part 0x801F8800 + 0x2000·tampon d'image,
+    entrée 1 de l'OT comme le dialogue ; puis le compteur 0x80072234 et l'aiguillage du jeu (0x80068664 /
+    0x8006834C).
+  - code et données (2788 octets) : MODE_SEL passe à 88 secteurs (`padto` 0x2C000), code en 0x80085EA8..0x80086EA8,
+    le tas de MODE_SEL (mot de l'exe 0x800100B4) part en 0x80086EA8 (mod appliqué après `options`).
+- SBC2 (menu de manche func_80082854, état 11 « Now saving... ») :
+  - 0x8008340C (`beqz v0, 0x8008345C`) -> `j sv_in` : résumé, puis le choix (curseur : la case du même rider et du
+    même type, sinon la 1re vide, sinon la 1) ; Croix sur une case vide ou sans fichier : sauvegarde (0x8008345C) ;
+    case pleine : « Overwrite Ok? » du jeu (état 13, revient avec 0x800913C0 = 0) ; Rond : retour au menu
+    (0x80083534), SAVE reste proposé. Carte absente / non formatée : chemin et messages du jeu.
+  - dessin de l'état 11 (table 0x8008E850 + 4·11 : 0x80083B00) -> `sv_draw` (classement assombri puis `chs`, tampon
+    de primitives du jeu).
+  - 0x80086090 (`jal 0x80086140`, remplissage du bloc) -> `jal sv_fill` : case 1 = le jeu ; case k > 1 : le bloc
+    rempli par la fonction du jeu à sa place et sa somme devant ; la case 1 reste comme sur la carte, et si ce n'était
+    pas une vraie sauvegarde, l'offset 0x210 passe à 0 (« No data! » pour le jeu d'origine).
+  - code et données (3072 octets) dans des fonctions mortes de SBC2 (aucun appel, saut, branche ni pointeur) :
+    0x8006C688..0x8006C880, 0x80075148..0x800752A8, 0x80086218..0x8008655C, 0x8007F020..0x8007F368,
+    0x80081B68..0x80081D14, 0x8008AC24..0x8008ADBC. **Les 512 premiers octets de 0x8006C488 et de 0x80074F48 sont
+    les anneaux de `radar` (RAM écrite pendant la course)** : la 1re version y mettait du code, effacé en course
+    (plantage « reserved instruction » au SAVE).
+- Interrupteur : écran REMIX, onglet COMP, MULTIPLE SAVES (4 SLOTS) après PAUSE RETRY : ligne 48 = bit 15 de
+  0x80057442 (1 = coupé ; l'INIT du Remix y met 0xFF, le jeu n'y lit que les bits 0..2 ; sauvé avec la progression).
+  `options` : lignes ≥ 48 = bit 63 - L de 0x80057442 ; l'onglet COMP passe à 13 lignes, pas de 12 (14 / 13 / 12
+  selon le nombre de lignes). Coupé : LOAD et SAVE du jeu d'origine (case 1), les autres cases restent sur la carte.
+- Assembleur : `saves.hazards` refuse une instruction qui lit le registre chargé juste avant (délai de chargement du
+  R3000). La 1re version de `chs` finissait par `lw ra` / `jr ra` : le processeur sautait avec l'ancien ra (la fin de
+  `chs`), refaisait l'épilogue et rendait la pile décalée de 0x40 (plantage au 1er affichage du choix dans Beetle
+  PSX ; pcsx_rearmed, sans ce délai, ne l'aurait pas montré). `options` passe aussi la vérification.
+- Placement : blocs du plus grand au plus petit, chacun dans la grotte la plus juste.
+- Configuration : `saves` à la fin de modular.IDS (bit 27 du code, = seed.js), appliqué après `options` (disc.js),
+  textes FR/EN (i18n.js), page Progression (progress.js : ligne 48), ensembles de jsmods.js / pymd5.py.
+- Paquet : ops de `saves` (nouvelles) et `options` de la reconstruction sous Windows (logos REMIX / PROGRESS
+  identiques à l'octet à ceux du paquet de v116, `options` de v116 refait ici = celui du paquet) ; `crew`, `max`,
+  `sign`, `sign_r` et les autres gardés du paquet de v116 (comparaison op par op). JS = Python (3 ensembles avec
+  `saves`). `remix/VERSION` pas monté (numéro donné à la fusion).
+- Vérifié dans Beetle PSX (copies de cartes) :
+  - LOAD, carte v116 (une Compétition HARD MIRROR, Yaggi, après la manche 1) : le choix montre la case 1
+    « YAGGI / Round 2/10 / HARD MIRROR / 9 Pts » et 3 EMPTY ; Croix -> chargée (rider 0, HARD, MIRROR, manche 1).
+  - SAVE au menu de manche : case 2 (vide) -> sauvée sans question ; case 3 avec un autre rider et un autre type
+    (Cindy, MIRROR : « Round 2/9 », 4 Pts) ; case 1 pleine -> « Overwrite Ok? » du jeu -> écrasée (Jin HARD) ; les
+    autres cases gardées à chaque fois. Rond : retour au menu, carte inchangée, SAVE encore là. Fichier absent : choix
+    tout EMPTY, case 3 -> fichier créé avec la case 1 vide (offset 0).
+  - LOAD de chaque case (1 Jin HARD, 2 Yaggi HARD MIRROR, 3 Cindy MIRROR) : les bonnes valeurs, puis l'écran
+    BOARDER du jeu avec le bon rider : la progression continue.
+  - Interrupteur coupé : LOAD -> la case 1 directement ; SAVE -> le chemin du jeu (« Overwrite Ok? ») dans la case 1,
+    cases 2 et 3 gardées. Écran REMIX : la ligne, ON / OFF, le bit 15 de 0x80057442 suit.
+  - Pas de carte / « No data! » au LOAD : messages du jeu.
+- Non vérifié : pcsx_rearmed (Batocera) : pas de cœur ici ; rien de connu contre (pas de code auto-modifié, mêmes
+  appels de carte que le jeu, aucun délai de chargement lu). Remix US : non porté (adresses PAL).

@@ -97,6 +97,9 @@ FEATURES = [   # id, French name, English name, description FR, description EN
     ('retry', 'Retry dans la pause de la Compétition', 'Retry in the Competition’s pause',
      'En Compétition, le menu de pause (1re épreuve et Boarder Cross) gagne une ligne Retry (3), (2), (1) : la course repart de son départ, même manche, mêmes adversaires et mêmes écarts, la descente interrompue ne compte pas. 3 par compétition (NEW ou LOAD), puis la ligne disparaît. Réglable dans l’écran REMIX (onglet COMP : PAUSE RETRY).',
      'In the Competition, the pause menu (first stage and Boarder Cross) gets a Retry (3), (2), (1) line: the race starts again from the start, same round, same opponents and same gaps, the interrupted run does not count. 3 per competition (NEW or LOAD), then the line goes. Switched on the REMIX screen (COMP tab: PAUSE RETRY).'),
+    ('saves', 'Plusieurs sauvegardes de Compétition', 'Several Competition saves',
+     'Quatre sauvegardes de Compétition sur la carte mémoire au lieu d’une (dans le même fichier : toujours de vraies sauvegardes PS1). Au SAVE du menu de manche comme au LOAD, un choix de case montre pour chacune le rider, le type (NORMAL, HARD, MIRROR, HARD MIRROR), la manche et les points, ou EMPTY. Les sauvegardes déjà faites sont la case 1. Réglable dans l’écran REMIX (onglet COMP : MULTIPLE SAVES).',
+     'Four Competition saves on the memory card instead of one (in the same file: still real PS1 saves). At SAVE in the round menu and at LOAD, a slot chooser shows each one’s rider, type (NORMAL, HARD, MIRROR, HARD MIRROR), round and points, or EMPTY. Saves made before are slot 1. Switched on the REMIX screen (COMP tab: MULTIPLE SAVES).'),
     ('sign', 'Signature sur l’écran titre', 'Signature on the title screen',
      'Sur l’écran titre, sous le copyright : « Mod by soaresden - 11-2026 », discret, dans le style du copyright. Décoche pour un écran titre sans signature.',
      'On the title screen, under the copyright line: “Mod by soaresden - 11-2026”, small, in the copyright’s style. Untick for a title screen without it.'),
@@ -122,7 +125,7 @@ EXE_MAP = [   # (lo, hi, feature) in the executable
     (0x800100B4, 0x800100B4, 'progress'),
     (0x800291CC, 0x8002934B, 'skipq'), (0x80013940, 0x80013A33, 'skipq'), (0x800149D8, 0x800149D8, 'skipq'), (0x8002934C, 0x8002936F, 'bam'), (0x80029370, 0x800293F7, 'air'),
 ]
-MODE_MAP = [(0x8005B70C, 0x8005B70C, 'retry'), (0x800643B4, 0x800643B4, 'progress'), (0x800832C8, 0x800836A8, 'progress')]
+MODE_MAP = [(0x8005B70C, 0x8005B70C, 'retry'), (0x80070598, 0x80070598, 'saves'), (0x800705E8, 0x800705E8, 'saves'), (0x80085EA8, 0x80086EA7, 'saves'), (0x800643B4, 0x800643B4, 'progress'), (0x800832C8, 0x800836A8, 'progress')]
 MS_MAP = [*[(a, a, 'max') for a in (0x8006E0A8, 0x8006E0AC, 0x8006E120, 0x8006E124, 0x8006E1CC, 0x8006D478, 0x8006DC98, 0x8006E4B8, 0x8006D614, 0x8006D618,
                                     0x8006DEA0, 0x8006DEA4, 0x8006E654, 0x8006E658, 0x8006B544, 0x8006BCF4, 0x8006C964, 0x8006D38C, 0x8006DBB8, 0x8006E3CC, 0x8006BA80, 0x8006C0C0, 0x8006D42C, 0x8006D430, 0x8006DC58, 0x8006DC5C, 0x8006E46C, 0x8006E470)],
           (0x8006B68C, 0x8006B68C, 'max'), (0x8006BE3C, 0x8006BE3C, 'max'), (0x8006CAAC, 0x8006CAAC, 'max'), (0x80063EA8, 0x80063EA8, 'unlock'), (0x8005B0C4, 0x8005B0C4, 'special'), (0x80069D00, 0x8006C910, 'special'),
@@ -131,7 +134,10 @@ MS_MAP = [*[(a, a, 'max') for a in (0x8006E0A8, 0x8006E0AC, 0x8006E120, 0x8006E1
 SBC_MAP = {'/FREE.BIN': [(0x8005D5A4, 0x8005D5A4, 'lift')],
            '/SBC1.BIN': [(0x8005CB34, 0x8005CB34, 'retry'), (0x8005D494, 0x8005D494, 'retry'), (0x80073D70, 0x80073E03, 'retry'), (0x8005B058, 0x8005B058, 'skipq'), (0x80071BD4, 0x80071D37, 'skipq'), (0x80062AF0, 0x80062AF0, 'skipq'), (0x800629E4, 0x800629E4, 'skipq'), (0x800832DC, 0x800832DC, 'riders'), (0x8008D8C8, 0x8008D910, 'riders'),
                          (0x80069300, 0x80069300, 'riders'), (0x800613CC, 0x8006146B, 'riders')],   # v116 : remix/bosscpu.py
-           '/SBC2.BIN': [(0x8005B95C, 0x8005B95C, 'retry'), (0x8005D0D0, 0x8005D0D0, 'retry'), (0x8005DA3C, 0x8005DA3C, 'retry'), (0x8008D428, 0x8008D42F, 'retry'),
+           '/SBC2.BIN': [(0x8008340C, 0x8008340C, 'saves'), (0x80086090, 0x80086090, 'saves'), (0x8008E87C, 0x8008E87C, 'saves'),   # remix/saves.py
+                         (0x8006C688, 0x8006C87F, 'saves'), (0x80075148, 0x800752A7, 'saves'), (0x80086218, 0x8008655B, 'saves'), (0x8007F020, 0x8007F367, 'saves'),
+                         (0x80081B68, 0x80081D13, 'saves'), (0x8008AC24, 0x8008ADBB, 'saves'),
+                         (0x8005B95C, 0x8005B95C, 'retry'), (0x8005D0D0, 0x8005D0D0, 'retry'), (0x8005DA3C, 0x8005DA3C, 'retry'), (0x8008D428, 0x8008D42F, 'retry'),
                          (0x80077CE4, 0x80077D8B, 'retry'), (0x8005FF70, 0x8005FF70, 'ramming'), (0x80064D70, 0x80064D70, 'riders'), (0x800666EC, 0x800666F0, 'riders'),
                          (0x80066CB4, 0x80066CB8, 'riders'), (0x80090300, 0x80090420, 'riders'), (0x800847AC, 0x800847AC, 'riders'), (0x800902A8, 0x800902F0, 'riders'),
                          (0x80065B74, 0x80065B74, 'riders'), (0x80065BB8, 0x80065BB8, 'riders'), (0x80065BDC, 0x80065BDC, 'riders'), (0x8005B0B8, 0x8005B0B8, 'riders'),
@@ -320,6 +326,8 @@ def generate(pal_chd, ref_chd, pal_fs, delta_gz):
     pkg['ops']['nosect'] = _ns.ops(O)
     import retry as _rt
     pkg['ops']['retry'] = _rt.ops(O)
+    import saves as _sv
+    pkg['ops']['saves'] = _sv.ops(O)
     import radar as _rd      # heads made by crew's operations (face, icons), repeated so that the mod works alone
     pkg['ops']['radar'] = _rd.ops(O, _cw.ALIASV, _cw.BASEV, _cw.MODESV, _cw.FBD, _cw.ICON_X, _cw.ICON_Y, _cw.ICON_CLUT_X, _cw.ICON_CLUT_Y,
                                   [_cw.face_op(), _cw.icons_op()])
@@ -366,7 +374,7 @@ def apply(disc, pkg, feats, log=lambda m: None):
     def buf(p):
         if p not in files: files[p] = bytearray(orig(p))
         return files[p]
-    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'retry', 'options', INPUT, 'input_noair', BRAND, BEAR, CUPS, 'sign', 'sign_r') if f in feats]
+    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'retry', 'options', 'saves', INPUT, 'input_noair', BRAND, BEAR, CUPS, 'sign', 'sign_r') if f in feats]
     for feat in order:
         for op in pkg['ops'][feat]:
             t = op[0]
@@ -916,7 +924,8 @@ def load(path): return json.loads(gzip.decompress(open(path, 'rb').read()))
 B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 # bit order of the configuration code: fixed (never reorder; new mods go at the end), the same as the site's seed.js
 IDS = ['unlock', 'special', 'hardmirror', 'riders', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'crew', 'rear',
-       'news', 'hplive', 'options', 'radar', 'sign', 'speedo', 'camview', 'ridersel', 'boardlist', 'touches', 'tricknames', 'nosect', 'retry']
+       'news', 'hplive', 'options', 'radar', 'sign', 'speedo', 'camview', 'ridersel', 'boardlist', 'touches', 'tricknames', 'nosect', 'retry',
+       'saves']
 assert sorted(IDS) == sorted(f[0] for f in FEATURES)
 RETIRED = {'lift', 'sign'}               # kept in IDS so that old codes still decode; no longer offered (v84: the signature
                                          # is always drawn, switched in the game: REMIX screen, GAME)
