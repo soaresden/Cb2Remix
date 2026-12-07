@@ -1215,6 +1215,123 @@ static inline s64 cdiv(s64 a, s64 b) { return -fdiv(-a, b); }
 /* Triangle dans une cible à l'échelle S. Le pixel X de la cible est échantillonné au point (2X + 1 - S) / 2S en
  * coordonnées d'origine (en x1 : X) ; les sommets (en 1/FP de pixel) sont donc pris en unités 1/(2S FP). Pour chaque ligne, l'intervalle des
  * pixels intérieurs est calculé exactement sur les trois arêtes. Couleurs et UV : équations de plan. */
+/* Lignes d'un triangle (tri_target), en versions spécialisées : GOUR (couleurs des sommets), TM (0 sans texture,
+ * 1 affine, 2 perspective), HDF (textures fines, fond redessiné ou ciel), FXF (tampon des effets). Ces quatre choix
+ * sont des constantes dans chaque version : les tests de chaque point disparaissent et les valeurs interpolées
+ * restent dans des registres. Les calculs (double précision, mêmes opérations, même ordre) sont ceux de la boucle
+ * d'origine (TRI_LENT) : image identique au bit près. */
+typedef struct {
+    u16 *buf; int stride, S; const Prim *p; const RState *s; const u16 *tsrc;
+    int X1, X2, Y1, Y2, oy0, oy1, t;
+    s64 A[3], B[3], w[3], w0[3], ex[3];
+    double at[6][3];
+    int ia_u, expand, clampuv;
+    double umin, umax, vmin, vmax;
+    int fr, fg, fb, raw, semi, dth, neige, mat, spray;
+    FxG *G; double inv; int fxi;
+    u16 *pend; int me, mode, chk, N;   /* ciel différé (sky_*) : 1 = pixels notés, 2 = calcul des pixels notés de ce triangle */
+} TriCtx;
+/* Ciel différé : le dôme du ciel (ciel_tex, brume comprise : le plus cher des textures) est dessiné en premier puis
+ * presque tout recouvert par le décor (en moyenne 70 % de ses pixels, 97 % dans les gorges). Ses pixels sont donc
+ * seulement notés (sky_pend : numéro du triangle) ; le tampon des effets, lui, est rempli tout de suite. Un pixel
+ * noté que recouvre une écriture qui ne lit pas l'image (opaque, sans test du bit de masque) est oublié. Si une
+ * écriture doit lire l'image (transparence, bit de masque, poudre), ou avant un rectangle, ou à la fin de la tranche,
+ * les triangles du ciel sont repassés dans le même ordre (mêmes calculs, même ordre des opérations) et ne calculent
+ * que leurs pixels encore notés : image identique au bit près. */
+static u16 *sky_pend; static size_t sky_cap; static int sky_on;
+static int *sky_li[FX_TR], sky_n[FX_TR], sky_res[FX_TR], sky_lcap;
+static void sky_resolve(int t, int N);
+static const Prim *run_list; static int run_n; static u16 *run_buf;   /* (lot en cours, plus bas) */
+static inline __attribute__((always_inline)) void tri_rows(TriCtx *c, FxTri *ft, const int GOUR, const int TM, const int HDF, const int FXF) {
+    const int NA = (GOUR ? 3 : 0) + (TM == 2 ? 3 : TM == 1 ? 2 : 0), IA = GOUR ? 3 : 0;
+    const Prim *p = c->p; const RState *s = c->s; const int S = c->S, X1 = c->X1, X2 = c->X2, oy0 = c->oy0, oy1 = c->oy1;
+    const Vtx *p0 = &p->v[0], *p1 = &p->v[1], *p2 = &p->v[2];
+    const s64 A0 = c->A[0], A1 = c->A[1], A2 = c->A[2];
+    const s64 c0 = p->bias[0] + c->ex[0], c1 = p->bias[1] + c->ex[1], c2 = p->bias[2] + c->ex[2];
+    s64 w0 = c->w[0], w1 = c->w[1], w2 = c->w[2];
+    double a0[6], a1[6], a2[6];
+    for (int k = 0; k < NA; k++) { a0[k] = c->at[k][0]; a1[k] = c->at[k][1]; a2[k] = c->at[k][2]; }
+    const double umin = c->umin, umax = c->umax, vmin = c->vmin, vmax = c->vmax;
+    const int fr = c->fr, fg = c->fg, fb = c->fb, raw = c->raw, semi = c->semi, dth = c->dth, expand = c->expand, clampuv = c->clampuv;
+    const int neige = c->neige, mat = c->mat, spray = c->spray, ciel = p->ciel, stride = c->stride;
+    FxG *G = FXF ? c->G : 0;
+    for (int Y = c->Y1; Y <= c->Y2 && Y < oy1; Y++) {
+        if (Y >= oy0) {
+            int xl = X1, xr = X2, empty = 0;
+            #define EDGE_(we, ce, Ae) { s64 cc = we + ce; \
+                if (Ae > 0) { s64 d = cdiv(-cc, Ae); if (X1 + d > xl) xl = (int)(X1 + d > X2 + 1 ? X2 + 1 : X1 + d); } \
+                else if (Ae < 0) { s64 d = fdiv(cc, -Ae); if (X1 + d < xr) xr = (int)(X1 + d < X1 - 1 ? X1 - 1 : X1 + d); } \
+                else if (cc < 0) empty = 1; }
+            EDGE_(w0, c0, A0) EDGE_(w1, c1, A1) EDGE_(w2, c2, A2)
+            #undef EDGE_
+            if (!empty && xl <= xr) {
+                double val[6], dx = xl - X1;
+                for (int k = 0; k < NA; k++) val[k] = a0[k] + a1[k] * dx;
+                u16 *d = c->buf + (size_t)Y * stride + xl;
+                int ny = Y / S, nx = xl / S, sub = xl % S;
+                for (int X = xl; X <= xr; X++, d++) {
+                    if (c->mode) {
+                        u16 *q = c->pend + (d - c->buf);
+                        if (c->mode == 2) { if (*q != c->me) goto nxt; *q = 0; }   /* calcul : ses pixels encore notés seulement */
+                        else {                                                       /* noté (opaque : écrit, sans transparence) */
+                            *q = (u16)c->me;
+                            if (FXF) {
+                                if (!c->fxi) { const float zz[3] = { p0->z, p1->z, p2->z }; const FxV *fe[3] = { &p0->fe, &p1->fe, &p2->fe }; fx_tri_begin(ft, zz, fe, p->mat, c->w0, c->A, c->B, c->inv, S); fx_defer(ft, c->t, X1, c->Y1, X2, c->Y2); c->fxi = 1; }
+                                fx_px(G, ft, (size_t)Y * stride + X, X - X1, Y - c->Y1, 0);
+                            }
+                            goto nxt;
+                        }
+                    }
+                    int r = fr, g = fg, b = fb, u = 0, v = 0, got = 0; u16 tx = 0; double fu = 0, fv = 0;
+                    if (GOUR) {
+                        r = (int)val[0]; g = (int)val[1]; b = (int)val[2];
+                        if (expand) { r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b; }
+                    }
+                    if (TM == 2) {
+                        double iq = 1.0 / val[IA]; fu = val[IA + 1] * iq + 0.0001; fv = val[IA + 2] * iq + 0.0001;
+                        fu = fu < umin ? umin : fu > umax ? umax : fu; fv = fv < vmin ? vmin : fv > vmax ? vmax : fv;
+                        u = (int)fu; v = (int)fv;
+                        if (HDF) got = ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
+                    } else if (TM == 1) {
+                        fu = val[IA]; fv = val[IA + 1];
+                        if (clampuv) { fu = fu < umin ? umin : fu > umax ? umax : fu; fv = fv < vmin ? vmin : fv > vmax ? vmax : fv; }
+                        u = (int)fu; v = (int)fv;
+                        if (HDF) got = ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
+                    }
+                    if (TM && !got) tx = texel(c->tsrc, s, u, v);
+                    u16 col; int sm, ok;
+                    if (TM && neige && tx) {
+                        col = fx_neige_tx(p->neige, tx, fu, fv, GOUR ? (float)val[0] : r, GOUR ? (float)val[1] : g, GOUR ? (float)val[2] : b, raw, X, Y);
+                        sm = 0; ok = 1;
+                    } else ok = shade_t(s, mat ? X : nx, mat ? Y : ny, r, g, b, tx, TM != 0, raw, semi, dth, &col, &sm);
+                    if (ok) {
+                        if (c->chk) {                    /* pixel du ciel noté dessous : oublié, ou calculé si on le lit */
+                            u16 *q = c->pend + (d - c->buf);
+                            if (*q) { if (sm || s->check_mask || spray) { sky_resolve(c->t, c->N); c->chk = 0; } else *q = 0; }
+                        }
+                        u16 old = *d;
+                        plot(s, d, col, sm);
+                        if (spray) {
+                            float eu = (float)(val[IA] - 32) * (1 / 32.0f), ev = (float)(val[IA + 1] - 220) * (1 / 32.0f);
+                            float q = 1 - (eu * eu + ev * ev); q = q < 0 ? 0 : q * q;
+                            if (q < 1) { *d = spray_mix(old, *d, q, X, Y); }
+                        }
+                        if (FXF) {
+                            if (!c->fxi) { const float zz[3] = { p0->z, p1->z, p2->z }; const FxV *fe[3] = { &p0->fe, &p1->fe, &p2->fe }; fx_tri_begin(ft, zz, fe, p->mat, c->w0, c->A, c->B, c->inv, S); fx_defer(ft, c->t, X1, c->Y1, X2, c->Y2); c->fxi = 1; }
+                            fx_px(G, ft, (size_t)Y * stride + X, X - X1, Y - c->Y1, sm);
+                        }
+                    }
+                  nxt:
+                    for (int k = 0; k < NA; k++) val[k] += a1[k];
+                    if (++sub == S) { sub = 0; nx++; }
+                }
+            }
+        }
+        w0 += c->B[0]; w1 += c->B[1]; w2 += c->B[2];
+        for (int k = 0; k < NA; k++) a0[k] += a2[k];
+    }
+}
+
 static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N) {
     const RState *s = &p->st; const u16 *tsrc = buf == vram_buf ? vram_buf : tex_src;
     const Vtx *p0 = &p->v[0], *p1 = &p->v[1], *p2 = &p->v[2];
@@ -1280,6 +1397,38 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
     int fr = p0->r, fg = p0->g, fb = p0->b, hd = S > 1 && (p->hd || p->nrep || p->ciel);
     if (hd) { umax += 0.999; vmax += 0.999; }
     int clampuv = textured && !persp && expand;
+#ifndef TRI_LENT
+    {   /* versions spécialisées de la boucle (tri_rows) : mêmes opérations dans le même ordre, image identique */
+        TriCtx c = { buf, stride, S, p, s, tsrc, X1, X2, Y1, Y2, oy0, oy1, t, { A[0], A[1], A[2] }, { B[0], B[1], B[2] },
+                     { w[0], w[1], w[2] }, { w0[0], w0[1], w0[2] }, { ex[0], ex[1], ex[2] }, {{0}}, ia_u, expand, clampuv,
+                     umin, umax, vmin, vmax, fr, fg, fb, raw, semi, dth, p->mat && p->neige > 0x8000, p->mat, p->spray && S > 1,
+                     G, inv, 0, sky_pend, 0, 0, 0, N };
+        memcpy(c.at, at, sizeof at);
+        if (sky_on && buf == run_buf && p >= run_list && p < run_list + run_n && t >= 0 && t < FX_TR) {
+            c.me = (int)(p - run_list) + 1;
+            if (sky_res[t]) { c.mode = 2; c.G = G = 0; }                       /* (sky_resolve : triangles de la liste) */
+            else if (p->ciel && hd && textured && !semi && !s->check_mask && !c.spray) {
+                c.mode = 1; sky_li[t][sky_n[t]++] = c.me;
+            } else c.chk = sky_n[t] > 0;
+        }
+        int tm = persp ? 2 : textured ? 1 : 0, h = tm && hd, f = G != 0;
+        #define TR_(g, m, hh, ff) tri_rows(&c, &ft, g, m, hh, ff)
+        switch ((gouraud ? 1 : 0) | tm << 1 | h << 3 | f << 4) {
+        case 0x00: TR_(0, 0, 0, 0); break; case 0x01: TR_(1, 0, 0, 0); break;
+        case 0x02: TR_(0, 1, 0, 0); break; case 0x03: TR_(1, 1, 0, 0); break;
+        case 0x04: TR_(0, 2, 0, 0); break; case 0x05: TR_(1, 2, 0, 0); break;
+        case 0x0a: TR_(0, 1, 1, 0); break; case 0x0b: TR_(1, 1, 1, 0); break;
+        case 0x0c: TR_(0, 2, 1, 0); break; case 0x0d: TR_(1, 2, 1, 0); break;
+        case 0x10: TR_(0, 0, 0, 1); break; case 0x11: TR_(1, 0, 0, 1); break;
+        case 0x12: TR_(0, 1, 0, 1); break; case 0x13: TR_(1, 1, 0, 1); break;
+        case 0x14: TR_(0, 2, 0, 1); break; case 0x15: TR_(1, 2, 0, 1); break;
+        case 0x1a: TR_(0, 1, 1, 1); break; case 0x1b: TR_(1, 1, 1, 1); break;
+        case 0x1c: TR_(0, 2, 1, 1); break; case 0x1d: TR_(1, 2, 1, 1); break;
+        }
+        #undef TR_
+        return;
+    }
+#endif
     for (int Y = Y1; Y <= Y2 && Y < oy1; Y++) {
         if (OWN(Y)) {
             int xl = X1, xr = X2, empty = 0;
@@ -1348,6 +1497,7 @@ static void rect_target(u16 *buf, int stride, int S, const Prim *p, int t, int N
     if (nx1 > nx2 || ny1 > ny2) return;
     int oy0, oy1; gpu_rows(t, N, &oy0, &oy1);
     int ya = ny1 * S > oy0 ? ny1 * S : oy0, yb = (ny2 + 1) * S < oy1 ? (ny2 + 1) * S : oy1;   /* lignes de cette tranche */
+    u16 *pend = sky_on && buf == run_buf && t >= 0 && t < FX_TR && sky_n[t] ? sky_pend : 0;   /* ciel différé (sky_resolve) */
     if (S > 1 && (p->hd || p->nrep)) {     /* textures HD : chaque point de la cible lit la texture fine */
         for (int Y = ya; Y < yb; Y++) {
             int ny = Y / S, b = Y - ny * S, dy = ny - o->y, vv = p->flipy ? o->v - dy : o->v + dy;
@@ -1359,7 +1509,10 @@ static void rect_target(u16 *buf, int stride, int S, const Prim *p, int t, int N
                     double fu = p->flipx ? uu + 1 - (a + 0.5) / S : uu + (a + 0.5) / S;
                     u16 tx, c; int sm;
                     if (!hd_tex(p, fu, fv, &tx)) tx = texel(tsrc, s, uu, vv);
-                    if (shade_t(s, nx, ny, o->r, o->g, o->b, tx, 1, p->raw, p->semi, 0, &c, &sm)) { plot(s, d, c, sm); if (G && !sm) fx_clr(G, d - buf, 1); }
+                    if (shade_t(s, nx, ny, o->r, o->g, o->b, tx, 1, p->raw, p->semi, 0, &c, &sm)) {
+                        if (pend && pend[d - buf]) { if (sm || s->check_mask) { sky_resolve(t, N); pend = 0; } else pend[d - buf] = 0; }
+                        plot(s, d, c, sm); if (G && !sm) fx_clr(G, d - buf, 1);
+                    }
                 }
             }
         }
@@ -1372,6 +1525,7 @@ static void rect_target(u16 *buf, int stride, int S, const Prim *p, int t, int N
             int dx = nx - o->x, uu = p->flipx ? o->u - dx : o->u + dx;
             u16 c; int sm;
             if (!shade(tsrc, s, nx, ny, o->r, o->g, o->b, uu, vv, p->textured, p->raw, p->semi, p->dth, &c, &sm)) continue;
+            if (pend) for (int i = 0; i < S; i++) if (pend[d + i - buf]) { if (sm || s->check_mask) { sky_resolve(t, N); pend = 0; break; } pend[d + i - buf] = 0; }
             for (int i = 0; i < S; i++) plot(s, d + i, c, sm);
             if (G && !sm) fx_clr(G, d - buf, S);
         }
@@ -1382,16 +1536,23 @@ static void rect_target(u16 *buf, int stride, int S, const Prim *p, int t, int N
 static void fill_target(u16 *buf, int stride, int S, const Prim *p, int t, int N) {
     int x = p->v[0].x, y = p->v[0].y; u16 col = (u16)p->col; FxG *G = S > 1 ? fx_cur : 0;
     int oy0, oy1; gpu_rows(t, N, &oy0, &oy1);
+    u16 *pend = sky_on && buf == run_buf && t >= 0 && t < FX_TR && sky_n[t] ? sky_pend : 0;   /* ciel différé : recouvert */
     for (int j = 0; j < p->h; j++) {
         int ny = (y + j) & 511;
         for (int b = 0; b < S; b++) {
             int Y = ny * S + b; if (!OWN(Y)) continue;
             u16 *row = buf + (size_t)Y * stride;
-            for (int i = 0; i < p->w; i++) { int nx = (x + i) & 1023; for (int a = 0; a < S; a++) row[nx * S + a] = col; if (G) fx_clr(G, (size_t)Y * stride + nx * S, S); }
+            for (int i = 0; i < p->w; i++) { int nx = (x + i) & 1023; for (int a = 0; a < S; a++) row[nx * S + a] = col; if (pend) for (int a = 0; a < S; a++) pend[(size_t)Y * stride + nx * S + a] = 0; if (G) fx_clr(G, (size_t)Y * stride + nx * S, S); }
         }
     }
 }
 
+static void sky_resolve(int t, int N) {
+    int n = sky_n[t]; if (!n) return;
+    sky_res[t] = 1;
+    for (int i = 0; i < n; i++) tri_target(run_buf, HSTRIDE, gpu_scale, &run_list[sky_li[t][i] - 1], t, N);
+    sky_res[t] = 0; sky_n[t] = 0;
+}
 static void draw_prim(u16 *buf, int stride, int S, const Prim *p, int t, int N) {
     switch (p->kind) {
     case 0: tri_target(buf, stride, S, p, t, N); break;
@@ -1408,10 +1569,11 @@ static const Prim *run_list; static int run_n; static u16 *run_buf;
 
 static int rp_m; static volatile int rp_next;   /* tranches du lot (gpu_rows) ; prochaine à prendre */
 static void run_part(int t, int N) {
-    if (N <= 1) { for (int i = 0; i < run_n; i++) draw_prim(run_buf, HSTRIDE, gpu_scale, &run_list[i], 0, 1); if (fx_cur) fx_resolve(0, 1); return; }
+    if (N <= 1) { for (int i = 0; i < run_n; i++) draw_prim(run_buf, HSTRIDE, gpu_scale, &run_list[i], 0, 1); sky_resolve(0, 1); if (fx_cur) fx_resolve(0, 1); return; }
     (void)t;
     for (int k; (k = __atomic_fetch_add(&rp_next, 1, __ATOMIC_RELAXED)) < rp_m; ) {
         for (int i = 0; i < run_n; i++) draw_prim(run_buf, HSTRIDE, gpu_scale, &run_list[i], k, rp_m);
+        sky_resolve(k, rp_m);
         if (fx_cur) fx_resolve(k, rp_m);
     }
 }
@@ -1490,6 +1652,9 @@ static int tri_setup(Prim *p);
 static int jt_cnt[JT_H], *jt_ent, jt_cap, *jt_mk, jt_mkcap;   /* jt_mk : nouvelle position (x, y) de chaque sommet */
 typedef struct { int fx, fy, nx, ny, ok; u32 gen; } JtPos;
 static JtPos *jt_pos; static int jt_pcap; static u32 jt_gen;
+typedef struct { JtPos *e; const Vtx *v; int s0, s1; } JtTodo;   /* positions à chercher (joints_t, jt_part) */
+static JtTodo *jt_todo; static int jt_tcap, jt_tn; static const Prim *jt_list;
+static void run_job(void (*f)(int, int));
 static inline u32 jt_cell(int cx, int cy) { return ((u32)cx * 73856093u ^ (u32)cy * 19349663u) & (JT_H - 1); }
 static inline int jt_3d(const Prim *p) { return p->kind == 0 && p->v[0].z > 0 && p->v[1].z > 0 && p->v[2].z > 0; }
 static inline int jt_fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
@@ -1542,6 +1707,12 @@ static int jt_contact(const Prim *list, const Vtx *v, int s0, int s1, int *nx, i
     }
     return found;
 }
+static volatile int jt_next;
+static void jt_part(int t, int N) {
+    if (N <= 1) { for (int j = 0; j < jt_tn; j++) { JtTodo *d = &jt_todo[j]; d->e->ok = jt_contact(jt_list, d->v, d->s0, d->s1, &d->e->nx, &d->e->ny); } return; }
+    for (int j0; (j0 = __atomic_fetch_add(&jt_next, 64, __ATOMIC_RELAXED)) < jt_tn; )
+        for (int j = j0; j < j0 + 64 && j < jt_tn; j++) { JtTodo *d = &jt_todo[j]; d->e->ok = jt_contact(jt_list, d->v, d->s0, d->s1, &d->e->nx, &d->e->ny); }
+}
 static void joints_t(Prim *list, int n) {
     static int coupe = -1; if (coupe < 0) coupe = getenv("CB2_SANS_JOINTS") != 0;   /* test : CB2_SANS_JOINTS=1 coupe la passe */
     if (coupe || gpu_scale < 2 || !(gpu_subpixel || gpu_interp) || n < 2) return;
@@ -1576,7 +1747,8 @@ static void joints_t(Prim *list, int n) {
         jt_pos = q; jt_pcap = c; memset(jt_pos, 0, sizeof *q * c); jt_gen = 0;
     }
     if (++jt_gen == 0) { memset(jt_pos, 0, sizeof *jt_pos * jt_pcap); jt_gen = 1; }
-    int any = 0;
+    if (n * 3 > jt_tcap) { JtTodo *q = realloc(jt_todo, sizeof *q * n * 3); if (!q) return; jt_todo = q; jt_tcap = n * 3; }
+    jt_tn = 0;
     for (int i = 0; i < n; i++) {
         const Prim *p = &list[i];
         for (int k = 0; k < 3; k++) {
@@ -1589,11 +1761,21 @@ static void joints_t(Prim *list, int n) {
             JtPos *e = &jt_pos[hp];
             if (e->gen != jt_gen) {
                 u32 h = jt_cell(jt_fdiv(v->x, JT_C), jt_fdiv(v->y, JT_C));
-                e->gen = jt_gen; e->fx = v->fx; e->fy = v->fy;
-                e->ok = jt_contact(list, v, jt_cnt[h], h + 1 < JT_H ? jt_cnt[h + 1] : (int)tot, &e->nx, &e->ny);
+                e->gen = jt_gen; e->fx = v->fx; e->fy = v->fy; e->ok = 0;
+                JtTodo *d = &jt_todo[jt_tn++]; d->e = e; d->v = v; d->s0 = jt_cnt[h]; d->s1 = h + 1 < JT_H ? jt_cnt[h + 1] : (int)tot;
             }
-            if (e->ok) { o[0] = e->nx; o[1] = e->ny; any = 1; }
+            o[0] = INT32_MIN + 1; o[1] = (int)hp;     /* réponse après le calcul (jt_part) */
         }
+    }
+    /* les contacts (le plus long) : sur tous les cœurs, chaque position une fois ; mêmes calculs qu'en série */
+    jt_list = list;
+    jt_next = 0;
+    if (jt_tn >= 256 && nthreads > 1) run_job(jt_part); else jt_part(0, 1);
+    int any = 0;
+    for (int i = 0; i < n * 3; i++) {
+        int *o = &jt_mk[i * 2]; if (o[0] != INT32_MIN + 1) continue;
+        const JtPos *e = &jt_pos[o[1]];
+        if (e->ok) { o[0] = e->nx; o[1] = e->ny; any = 1; } else o[0] = INT32_MIN;
     }
     if (!any) return;
     for (int i = 0; i < n; i++) {
@@ -1622,7 +1804,20 @@ static void render_list(Prim *list, int n, u16 *buf) {
     int nc = 0;
     for (int i = 0; i < n; i++) { Prim *p = &list[i]; const RState *s = &p->st;
         p->ciel = gpu_scale > 1 && ciel_on && p->kind == 0 && p->textured && ciel_reconnait(s->pg_x, s->pg_y, s->pg_depth, s->clut_x, s->clut_y); nc += p->ciel; }
-    if (nc && !ciel_prepare(tex_src)) for (int i = 0; i < n; i++) list[i].ciel = 0;
+    if (nc && !ciel_prepare(tex_src)) { for (int i = 0; i < n; i++) list[i].ciel = 0; nc = 0; }
+    sky_on = 0;
+#ifndef TRI_LENT
+    if (nc && gpu_scale > 1 && n < 65535) {      /* ciel différé (sky_pend) : un numéro par pixel de la cible, remis à 0 */
+        size_t need = (size_t)HSTRIDE * 512 * gpu_scale;
+        if (need != sky_cap) { free(sky_pend); sky_pend = calloc(need, sizeof *sky_pend); sky_cap = sky_pend ? need : 0; }
+        if (n > sky_lcap) {
+            int ok = 1;
+            for (int t = 0; t < FX_TR; t++) { int *a = realloc(sky_li[t], (size_t)n * sizeof *a); if (a) sky_li[t] = a; else ok = 0; }
+            if (ok) sky_lcap = n;
+        }
+        sky_on = sky_pend && n <= sky_lcap;
+    }
+#endif
     run_list = list; run_n = n; run_buf = buf;
     {   /* tranches (gpu_rows) : 4 par cœur, sur les lignes touchées par le lot */
         int S = gpu_scale, lo = 512 * S, hi = 0;
