@@ -1600,3 +1600,51 @@ v115 : **HARD / MIRROR après un LOAD : l'étiquette aussi sur l'écran de la te
   BOARDER de la manche 1 inchangé dans les quatre modes ; interrupteur coupé : mots d'origine aux deux sites ;
   `unlock,hardmirror` seuls : étiquette présente ; écran titre « v115 ». Non regardé : Batocera (pcsx_rearmed), 2
   joueurs, Remix US.
+
+v115 : **Retry dans la pause de la Compétition** (`retry`, `remix/retry.py`)
+- Demande du propriétaire : « dans le jeu de base y'a pas de retry pour recommencer la course, juste Retire. J'aimerais
+  ajouter un Retry mais limité à 3 durant la compétition. »
+- En Compétition, le menu de pause gagne une ligne « Retry (n) » (n = essais restants), en 3e ligne, police et couleurs
+  du menu : 1re épreuve (SBC1) Continue / Retry (n) / Exit, Boarder Cross (SBC2) Continue / Retry (n) / Retire / Exit.
+  Sans essai restant (ou interrupteur coupé), la ligne disparaît : menu d'origine. Free Style, Big Air, Half Pipe,
+  Board Park et deux joueurs ont d'autres overlays : inchangés.
+- Le mécanisme du jeu : la boucle d'épreuve (SBC1 func_80062804, SBC2 func_800645C0) refait initRace(piste, état) puis
+  la course tant que l'état n'est pas une fin ; l'état 2 est celui du 2e essai de la 1re épreuve. Retry rend 2 sans rien
+  enregistrer : rider au départ, chrono et compte à rebours remis, adversaires à leurs écarts de départ (effectif
+  0x80057464), même manche.
+  - SBC1 : la ligne 3 du menu (table de sauts 0x8008AAD8) donnait déjà le code de sortie 1 (0x8008EA54), traduit en 2
+    puis enregistré par sbc1_record_run (0x8005FBB4) ; `rres` remplace ce `jal` (0x8005D494) : code 1 -> 2 sans
+    enregistrer.
+  - SBC2 : Retire passe en ligne 4 (0x8005B95C : `sw` en +16 au lieu de +12 ; mots 5 et 6 de la table 0x8008D414
+    échangés) ; la ligne 3 mène à `rsel` (code de sortie 1, jamais utilisé par SBC2 : 3 = Exit, 6/7 = Retire) ; `rres`
+    sur l'appel de l'écran de résultats (func_80061914, 0x8005DA3C) rend 2 pour le code 1.
+  - `rmenu` sur l'appel du menu (SBC1 0x8005CB34, SBC2 0x8005D0D0) écrit la ligne 3 (pointeur en menu + 12 : SBC1
+    0x800911B8, SBC2 0x8009BD80) si mode 0x80057420 = 0 (SBC1) / 1 (SBC2), interrupteur actif et compteur < 3, avec le
+    chiffre 3 - compteur ; sinon la laisse nulle.
+  - Grottes : fonctions mortes vérifiées (aucun appel, saut, pointeur, ni mot d'un autre mod) : SBC1 0x80073D70..0x80073E03,
+    SBC2 0x80077CE4..0x80077D8B (code puis texte « Retry (3) »).
+- Compteur (essais utilisés) : mot 0x80028CF8 de l'exe (toujours en mémoire), mis à 0 par le patch, augmenté par `rres`
+  au moment de la relance. `rnew` (exe 0x80028CEC, 3 mots ; MODE_SEL 0x8005B70C, le `jal func_800298B8` commun aux
+  sorties de l'écran des modes) le remet à 0 : chaque Compétition, NEW comme LOAD, commence avec 3. Les 4 mots
+  0x80028CEC..0x80028CFB suivent `hmv` (v114) dans les 14 mots libres ; 0x80028CFC..0x80028D03 restent libres.
+  Pas dans la sauvegarde (écrite champ par champ par SBC2 func_80086140 : code de sauvegarde, travaillé en parallèle) :
+  un LOAD redonne 3 Retry. Le RETRY ROUND du GAME OVER (`radar`, v50) garde son propre compteur (0x801F3FEC).
+- Interrupteur : écran REMIX, onglet COMP, PAUSE RETRY (3 PER CUP) après RETRY ROUND : ligne 37 = bit 10 de 0x80057440
+  (1 = coupé ; libre : le jeu et les mods n'y testent que les bits 0..9 et 11..15). L'onglet COMP passe à 12 lignes :
+  pas des lignes 13 au lieu de 14 pour un onglet de 12 lignes (la 12e touchait l'aide), les autres onglets inchangés.
+- Configuration : `retry` à la fin de modular.IDS (bit 26 du code, = seed.js), ordre d'application après `nosect`
+  (disc.js), textes FR/EN (i18n.js), ensembles de jsmods.js / pymd5.py.
+- Limites : à la 1re épreuve, les adversaires refont leur essai (le tableau 1stTRY repasse) et leurs notes peuvent
+  changer : elles dépendent du rand() du BIOS et du temps (remettre la graine 0xA0009010 à l'appel d'initRace ne
+  redonnait que la 1re note ; essayé, retiré). Avec `skipq`, SELECT tenu en choisissant Retry à la 1re épreuve passe
+  l'épreuve (le `sk2` de skipq change le 2 rendu en 1). Remix US non porté.
+- Paquet : ops de `retry` et `options` de la reconstruction sous Windows (`options` refait sous Windows depuis le code
+  de v114 = le paquet de v114 à l'octet près) ; `crew` et `max` gardés. JS = Python vérifié (3 ensembles avec `retry`).
+- Vérifié dans Beetle PSX, tous les mods : nouvelle Compétition (compteur 0) ; Big Air : Retry (3) -> tableau 1stTRY
+  puis descente, Retry (2) ; Continue reprend la descente ; Exit -> retour au MODE_SEL (titre). Compteur gardé d'une épreuve à l'autre : 2 Retry au Big Air, puis Retry (1)
+  au Boarder Cross de la même manche. Boarder Cross : Retry (3), (2), (1),
+  chaque départ identique (chrono à 0, compte à rebours, 4e/8 à 0 km/h, voisins à ±0.0), puis menu sans Retry ;
+  Retire (ligne 4, avec ou sans Retry) -> GAME OVER ; Exit -> retour au MODE_SEL (titre). Le compteur reste à 3 sur l'écran des modes
+  et revient à 0 au départ de la nouvelle Compétition. PAUSE RETRY coupé : menu Continue / Exit, et le bit reste après
+  NEW. Free Style (Continue / Restart / Select) et Big Air (overlay OMT) inchangés. Captures :
+  `captures/retry/*.png` (hors dépôt).
