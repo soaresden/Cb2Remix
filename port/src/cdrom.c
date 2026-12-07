@@ -62,6 +62,7 @@ static u8 resp[16]; static int nresp, rpos;
 static u8 stat, mode, filt_file, filt_chan;
 static u32 seek_lba, read_lba;
 static int reading, playing;
+int cd_lit_donnees(void) { return reading; }   /* lecture de données en cours (pas l'audio du CD) : musique des chargements (regions.c) */
 static u8 sector[2352]; static int sector_ready;
 static u8 data[2352]; static int ndata, dpos;
 static u8 last_hdr[8];

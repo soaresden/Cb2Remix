@@ -146,6 +146,8 @@ static void prepare(const char *path_own, const char *path_other, int kind, cons
 static const char *const LOADMUS_BANK[2] = { "/SOUND/ETC/SEL_SE.VB", "/SOUND/ETC/SBC_SEL.VB" };
 static struct { u8 *own, *mus; u32 own_len, mus_len; } T[2];   /* son du jeu (début), son de l'autre disque */
 u32 regions_spu_alt;                              /* voix qui font entendre le son de l'autre disque */
+static void lm_key_on(int v, const u8 *spu_ram, u32 addr);   /* musique qui continue pendant les chargements (plus bas) */
+extern int reg_usmus;
 static struct { const u8 *mus; u32 len, pos, counter, rep; s16 dec[28], old, older, last; u8 flags; } A[24];
 static const int fpos[5] = { 0, 60, 115, 98, 122 }, fneg[5] = { 0, 0, -52, -55, -60 };
 
@@ -168,6 +170,7 @@ static void alt_decode(int v) {
  * chargement du jeu (mêmes octets), elle fera entendre celui de l'autre disque */
 void regions_spu_key_on(int v, const u8 *spu_ram, u32 addr) {
     regions_spu_alt &= ~(1u << v);
+    lm_key_on(v, spu_ram, addr);
     if (!reg_loadmus) return;
     for (int k = 0; k < 2; k++) {
         if (!T[k].mus || addr + T[k].own_len > 512 * 1024 || memcmp(spu_ram + addr, T[k].own, T[k].own_len)) continue;
@@ -197,6 +200,81 @@ s32 regions_spu_sample(int v, u32 pitch) {
     }
     return smp;
 }
+/* ------------------------------------------------------------------ musique qui ne s'arrête pas pendant les chargements
+ * « des fois j'ai la musique au chargement, des fois non » (le propriétaire, 7 décembre 2026). Le jeu lance le son 8
+ * (SEL_SE.VB : menus, SBC_SEL.VB : avant une course) au début de certains chargements seulement, et il se coupe dès que
+ * le jeu charge d'autres sons dans la mémoire du SPU : avant une course, environ 3 s de silence à la fin du chargement ;
+ * d'autres chargements n'en ont pas du tout. Ici, seulement dans ce qu'on entend (l'état du SPU et la mémoire du jeu ne
+ * changent pas : même --hash) : quand le jeu se tait pendant qu'il lit des données sur le CD, ce son reprend, là où le
+ * jeu l'avait laissé s'il venait de le jouer (sinon au début), avec un fondu, et s'efface dès que le jeu fait de nouveau
+ * entendre quelque chose ou que la lecture s'arrête. Son du disque du joueur, décodé au lancement (rien de stocké).
+ * Option « Musique pendant les chargements » (reg_usmus, oui par défaut). */
+int cd_lit_donnees(void);
+#define LM_HZ 44100
+static struct { s16 *pcm; u32 n, loop; u8 head[64]; } LMS[2];
+static struct { u64 t, rd, loud, t0; int k, on, recent; u32 pos; float g; } LM;
+static float lm_gain = 0.68f;                     /* niveau du son 8 dans le jeu (voix 23, volume 0xC0) : mesuré */
+static void lm_prepare(void) {
+    for (int k = 0; k < 2; k++) {
+        free(LMS[k].pcm); memset(&LMS[k], 0, sizeof LMS[k]);
+        u32 sz; u8 *f = read_file(0, LOADMUS_BANK[k], 0, &sz);
+        if (!f || sz < LOADMUS_OFF + 4096) { free(f); continue; }
+        u32 nb = (sz - LOADMUS_OFF) / 16, n = 0, loop = 0; int old = 0, older = 0;
+        s16 *pcm = malloc((size_t)nb * 28 * sizeof *pcm);
+        if (!pcm) { free(f); continue; }
+        for (u32 b = 0; b < nb; b++) {
+            const u8 *p = f + LOADMUS_OFF + b * 16;
+            int shift = p[0] & 15, filt = (p[0] >> 4) & 7;
+            if (shift > 12) shift = 9;
+            if (filt > 4) filt = 4;
+            if (p[1] & 4) loop = n;
+            for (int i = 0; i < 28; i++) {
+                int nib = (p[2 + i / 2] >> ((i & 1) * 4)) & 15;
+                s32 s = ((s32)(s16)(nib << 12)) >> shift;
+                s += (old * fpos[filt] + older * fneg[filt] + 32) >> 6;
+                if (s > 32767) s = 32767; if (s < -32768) s = -32768;
+                pcm[n++] = (s16)s; older = old; old = s;
+            }
+            if (p[1] & 1) break;                      /* fin du son (boucle vers loop) */
+        }
+        memcpy(LMS[k].head, f + LOADMUS_OFF, 64);
+        free(f);
+        if (n < LM_HZ) { free(pcm); continue; }
+        LMS[k].pcm = pcm; LMS[k].n = n; LMS[k].loop = loop < n ? loop : 0;
+    }
+    { const char *e = getenv("CB2_LM_GAIN"); if (e) lm_gain = (float)atof(e); }
+}
+static void lm_key_on(int v, const u8 *spu_ram, u32 addr) {
+    (void)v;
+    for (int k = 0; k < 2; k++)
+        if (LMS[k].pcm && addr + 64 <= 512 * 1024 && !memcmp(spu_ram + addr, LMS[k].head, 64)) { LM.k = k; LM.t0 = LM.t; LM.recent = 1; return; }
+}
+void regions_loadmus_mix(s32 *L, s32 *R) {
+    LM.t++;
+    if (cd_lit_donnees()) LM.rd = LM.t;
+    s32 a = (*L < 0 ? -*L : *L) + (*R < 0 ? -*R : *R);
+    if (a > 120) LM.loud = LM.t;
+    if (!reg_usmus || !LMS[LM.k].pcm) { LM.on = 0; return; }
+    int lit = LM.t - LM.rd < LM_HZ * 4 / 10;     /* le CD lit (ou vient de lire) */
+    u64 sil = LM.t - LM.loud;
+    if (!LM.on) {
+        int suite = LM.recent && LM.t - LM.t0 < (u64)LM_HZ * 60;   /* le jeu vient de jouer ce son : on le continue */
+        if (lit && sil > (u64)(suite ? LM_HZ / 8 : LM_HZ * 6 / 10)) {
+            const u32 n = LMS[LM.k].n, lp = LMS[LM.k].loop; u64 x = suite ? LM.t - LM.t0 : 0;
+            LM.pos = x < n ? (u32)x : lp + (u32)((x - n) % (n - lp ? n - lp : 1));
+            LM.on = 1; LM.g = 0;
+        }
+        return;
+    }
+    int fin = sil < LM_HZ / 100 || LM.t - LM.rd > (u64)LM_HZ * 3 / 2;   /* le jeu se fait entendre, ou le chargement est fini */
+    if (fin) { LM.g -= 1.0f / (LM_HZ * 0.3f); if (LM.g <= 0) { LM.on = 0; LM.recent = 0; return; } }
+    else if (LM.g < 1) { LM.g += 1.0f / (LM_HZ * 0.25f); if (LM.g > 1) LM.g = 1; }
+    const s16 *p = LMS[LM.k].pcm;
+    s32 s = (s32)(p[LM.pos] * LM.g * lm_gain);
+    if (++LM.pos >= LMS[LM.k].n) LM.pos = LMS[LM.k].loop;
+    *L += s; *R += s;
+}
+
 static void prepare_loadmus(void) {
     for (int k = 0; k < 2; k++) {
         u32 so, sa; u8 *own = read_file(0, LOADMUS_BANK[k], 0, &so), *oth = read_file(1, LOADMUS_BANK[k], 0, &sa);
@@ -259,6 +337,7 @@ void regions_us_call(u32 pc) {                    /* début d'un bloc en pc, dan
 /* ------------------------------------------------------------------ préparation (au lancement, à chaque changement) */
 void regions_apply(void) {
     regions_us_watch = reg_usmus && cb2_version == CB2_USA;
+    if (cb2_version == CB2_EUROPE || cb2_version == CB2_USA) lm_prepare();
     for (int i = 0; i < nsubs; i++) free(subs[i].data);
     nsubs = 0; regions_spu_alt = 0; other_ver = -1;
     for (int k = 0; k < 2; k++) { free(T[k].own); free(T[k].mus); T[k].own = T[k].mus = 0; }
@@ -290,14 +369,13 @@ int regions_menu_lines(MenuLine *out) {
     snprintf(out[0].label, sizeof out[0].label, "Écran titre"); snprintf(out[0].value, sizeof out[0].value, "%s", label(reg_title));
     snprintf(out[1].label, sizeof out[1].label, "Panneaux publicitaires"); snprintf(out[1].value, sizeof out[1].value, "%s", label(reg_panels));
     snprintf(out[2].label, sizeof out[2].label, "Musique de chargement"); snprintf(out[2].value, sizeof out[2].value, "%s", label(reg_loadmus));
-    if (cb2_version != CB2_USA) return 3;           /* le jeu européen la joue déjà à chaque chargement */
     snprintf(out[3].label, sizeof out[3].label, "Musique pendant les chargements");
-    snprintf(out[3].value, sizeof out[3].value, "%s", reg_usmus ? "oui (comme le jeu PAL)" : "non (jeu US d'origine)");
+    snprintf(out[3].value, sizeof out[3].value, "%s", reg_usmus ? "oui, sans trou" : "non (jeu d'origine)");
     return 4;
 }
 void regions_menu_toggle(int line) {
     if (line == 0) reg_title ^= 1; else if (line == 1) reg_panels ^= 1; else if (line == 2) reg_loadmus ^= 1;
-    else if (line == 3 && cb2_version == CB2_USA) reg_usmus ^= 1; else return;
+    else if (line == 3) reg_usmus ^= 1; else return;
     regions_apply();
 }
 int regions_ini(const char *k, int v) {           /* 1 si la clé est d'ici */
