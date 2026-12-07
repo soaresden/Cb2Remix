@@ -47,7 +47,7 @@ CX, Y0, DY = 158, 22, 14                   # centre (x écran 0..319), 1re ligne
 
 # son de la manip L1 + R1 + X : None = celui du jeu (cri 15 ou 16 au hasard, comme HARD et MIRROR) ;
 # un nombre n = le son n de SEL_VO.VB (banque 1 des menus), toujours le même
-HM_SOUND = None
+HM_SOUND = 7                               # v113 : « Show me what you got! », choisi par le propriétaire
 HM, HM_END = 0x8004F878, 0x8004F8A0        # la cave de `hm` (remix.py)
 HM_SITE = 0x8005B81C                       # MODE_SEL : j hm
 

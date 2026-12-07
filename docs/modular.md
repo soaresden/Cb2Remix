@@ -1544,3 +1544,12 @@ v112 : **le mode écrit sur l'écran BOARDER, et le son de la manip Hard + Mirro
 - Vérifié dans Beetle PSX, tous les mods et `unlock,hardmirror` seuls : écran BOARDER en normal, HARD, MIRROR, HARD
   MIRROR (et après Droite) ; interrupteur coupé (bit 9 de 0x80057438) : plus d'étiquette. Captures :
   `recette/remix/07_boarder_*_v112.png`. Non porté : Remix US (seul `hm` y est, inchangé), 2 joueurs non regardés.
+
+v113 : **« Show me what you got! » sur la manip Hard + Mirror** (`hardmirror`, `remix/hmlabel.py`)
+- Le propriétaire, après la page d'écoute de v112 : « j'aurais voulu le "Show me what you got !" ». `HM_SOUND = 7` : le
+  son 7 de SEL_VO (1,45 s), une voix du menu que le jeu ne joue jamais. Identifié sans l'écouter : 4 à 5 syllabes
+  et une fricative « sh » au début : le meilleur candidat des 17 ; à faire confirmer à l'oreille (page envoyée).
+- L1 + R1 + X joue toujours le son 7 ; L1 + X (HARD) et R1 + X (MIRROR) gardent le cri au hasard du jeu (15 ou 16).
+- Paquet : seules les ops de `hardmirror` reprises de la reconstruction sous Windows (`crew` et `max` gardés). JS = Python.
+- Vérifié dans Beetle PSX (`unlock,hardmirror`) : HARD MIRROR joue le son 7 en entier (corrélation 0,98), sans bip ;
+  étiquette HARD MIRROR sur l'écran BOARDER.
