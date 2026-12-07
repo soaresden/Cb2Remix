@@ -218,6 +218,11 @@ static int race_ovl(void) {                   /* overlay de course chargé (OVL_
     return best;
 }
 static int race_now(void) { return race_ovl() >= 0; }
+void gps_tick(int ovl, int wide);             /* gps.c : GPS du parcours, relevé à chaque VBlank */
+void gps_post(u32 *img, int w, int h, int S);  /* gps.c : dessin par-dessus l'image affichée */
+#ifdef _WIN32
+static void notice(const char *t);           /* bandeau en haut à gauche (plus bas) */
+#endif
 
 /* ------------------------------------------------------------------ image affichée -> pixels 32 bits */
 #define FB_MAX (2560 * 2304)          /* 640 x 576 en x4 */
@@ -263,6 +268,7 @@ static void grab_from_ex(const u16 *buf, int S, int x, int y, int w, int h, int 
         if (fige) { vit_course = race_now(); vit_fige(vit_alpha, W, H, S); }
         vit_post(fb, buf, S, X, Y, W, H);
     }
+    gps_post(fb, W, H, S);                             /* GPS du parcours (gps.c) */
     if (perf_on) pf[3] += now_ms() - t0;
 }
 static void grab_from(const u16 *buf, int S, int x, int y, int w, int h) { grab_from_ex(buf, S, x, y, w, h, 1); }
@@ -295,6 +301,7 @@ static void grab(void) {
             o[i] = r << 16 | g << 8 | bl;
         }
     }
+    if (!is24) gps_post(fb, w, h, 1);            /* GPS du parcours (gps.c), graphismes d'origine */
 }
 
 /* capture PNG (compression « stockée » : pas besoin de zlib) */
@@ -420,6 +427,7 @@ static WINDOWPLACEMENT wp_saved = { sizeof(WINDOWPLACEMENT) };
 static int is_full, win_wide, cli_w, cli_h;   /* --client WxH (test) : taille imposée de la zone d'affichage */
 /* image 16:9 : format choisi dans le menu, ou option WIDESCREEN du Remix (mode auto) */
 static int want_wide(void) { return cfg.aspect == 2 || (cfg.aspect == 0 && remix_widescreen()); }
+static int gps_wide(void) { return want_wide(); }   /* course 16:9 : image compressée en largeur (gps.c) */
 /* Seules les images 3D sont rendues en 16:9 par le jeu (matrice de vue) : les écrans 2D (chargements, vidéos, écran
  * titre, menus) restent en 4:3, montrés avec des bandes noires sur les côtés. Image 3D : le GTE a projeté des sommets
  * depuis moins de 12 VBlank (le jeu dessine une image toutes les 2 ou 3 VBlank). */
@@ -483,6 +491,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (vk == VK_SHIFT) vk = MapVirtualKey((l >> 16) & 0xff, MAPVK_VSC_TO_VK_EX);
         if (vk == VK_TAB) { turbo = down; return 0; }
         if (vk == VK_F2 && down) { classic_toggle(); return 0; }
+        if (vk == VK_F4 && down && !(GetKeyState(VK_MENU) < 0)) { cfg.gps ^= 1; settings_save(); notice(cfg.gps ? "GPS du parcours affiché   (F4)" : "GPS du parcours caché   (F4)"); journal("F4 : GPS du parcours %s", cfg.gps ? "affiché" : "caché"); return 0; }
         if (vk == VK_F3 && down) { cfg.fps ^= 1; settings_save(); journal("F3 : compteur d'images %s", cfg.fps ? "affiché" : "caché"); return 0; }
         if ((vk == VK_F5 || vk == VK_F9) && down) {          /* sauvegarde rapide : F5 ; la recharger : Maj+F5 ou F9 */
             if (!(l & (1 << 30))) etat_req = vk == VK_F9 || GetKeyState(VK_SHIFT) < 0 ? 2 : 1;
@@ -1046,7 +1055,7 @@ static void win_vblank(void) {
     apercu_parcours_tick(race_now());
     LARGE_INTEGER now;
     if (perf_on) { double t = now_ms(); if (!pf_t0) pf_t0 = t; if (pf_out) pf[0] += t - pf_out; pf_n++; if (pf_n >= 250) perf_report(); }
-    wl_note(); scene_tick(); jauge_tick(); etat_pending_tick(etat_req || menu_action); journal_vblank();
+    wl_note(); scene_tick(); jauge_tick(); gps_tick(race_ovl(), want_wide()); etat_pending_tick(etat_req || menu_action); journal_vblank();
     etat_now = etat_req == 1 || menu_action == 1;   /* sauvegarde : prise au prochain tour de run_frame (etat_top) */
     audio_feed();
     w_frame++;
@@ -1228,6 +1237,7 @@ static int hl_f; static FILE *hl_hf, *hl_wf; static u32 hl_wav_n;
 static u16 script_pad(int f) {                                /* boutons programmés de l'image f */
     u16 b = 0; for (int i = 0; i < npress; i++) if (f >= press[i].from && f <= press[i].to) b |= press[i].b;
     b |= apercu_fab_pad(f);                                   /* --fabrique-apercu : touches du script */
+    { u16 gps_pilote_pad(void); b |= gps_pilote_pad(); }      /* --gps-pilote : conduite le long de la piste (gps.c) */
     if (f >= hz_from && f <= hz_to) {                         /* --hasard : bouton tiré toutes les 8 images */
         static const char *hz_b[] = { "UP", "DOWN", "LEFT", "RIGHT", "CROSS", "CROSS", "CROSS", "START", "CIRCLE",
                                       "TRIANGLE", "SQUARE", "L1", "R1", "LEFT+CROSS", "RIGHT+CROSS", "UP+CROSS" };
@@ -1276,6 +1286,7 @@ static void hl_vblank(void) {
 #ifdef _WIN32
     if (cfg.aspect == 2) scene_tick();                        /* --16-9 : course (image 3D) ou écran 2D */
 #endif
+    gps_tick(race_ovl(), gps_wide());                         /* GPS du parcours (gps.c) : relevé de la course */
     for (int i = 0; i < nshots; i++) if (shots[i].frame == f) { grab(); save_png(shots[i].path); }
     {   /* aperçu des parcours : --fabrique-apercu (processus enfant), --apercu-sortie (essais) : vue du parcours
          * (images agrandies, neige, éclairage) ajoutée au cache */
@@ -1493,6 +1504,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--collect") && i + 1 < argc) collectf = argv[++i];
         else if (!strcmp(argv[i], "--gen-c") && i + 1 < argc) gendir = argv[++i];
         else if (!strcmp(argv[i], "--hash") && i + 1 < argc) hashf = argv[++i];
+        else if (!strcmp(argv[i], "--gps-pilote") && i + 1 < argc) { extern int gps_pilote; gps_pilote = atoi(argv[++i]); }   /* essais du GPS : 1 chemin des riders de l'ordinateur, 2 raccourcis */
         else if (!strcmp(argv[i], "--couverture") && i + 2 < argc) { void game_cover_load(const char *); game_cover_load(argv[++i]); coverf = argv[++i]; }
         else if (!strcmp(argv[i], "--verifier")) { extern int game_verify; game_verify = 1; }
         else if (!strcmp(argv[i], "--verifier-seulement") && i + 1 < argc) { extern int game_verify; extern const char *game_verify_only; game_verify = 1; game_verify_only = argv[++i]; }

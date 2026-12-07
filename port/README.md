@@ -269,6 +269,15 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   mêmes 32 premiers octets) ; riders de TM (Big Air Master) en 0x8009DD60. Vérifié au Big Air, au Board Park, au Big Air
   Contest et au Big Air Master (`--trace-jauge`). Dessinée par l'exe, rien n'est écrit dans le jeu ; pas
   au Half Pipe (le jeu n'y a pas cette charge) ;
+- **GPS du parcours** (F4, ou onglet JEU, affiché par défaut, clé `gps_parcours`) : en course (Boarder Cross, Compétition,
+  Free Style ; version européenne), un petit cadre à gauche sous les temps de secteur montre la piste des quelques
+  secondes à venir, le haut tourné vers la suite du parcours ; flèche jaune = le joueur, points = les adversaires ; en
+  orange les raccourcis, avec un rond au départ (rampe : saut, anneau : rail / tuyau à prendre en slide). Tout est
+  recalculé à chaque course depuis la RAM et le disque (`src/gps.c`) : segments de la piste (sol, voisins), rails, et
+  trajectoires des riders de l'ordinateur (`/DATA/CHR/AI/*.NPC`, 144 octets par segment, 8 couloirs) ; un raccourci est
+  une branche que l'ordinateur ne prend jamais et qui rejoint la piste plus près de l'arrivée. Dessiné par l'exe, rien
+  n'est écrit dans le jeu (`--hash` inchangé). Essais : `--gps-pilote 1` (suit l'ordinateur) / `2` (prend les
+  raccourcis) tient le stick tout seul, `GPS_TRACE=fichier` écrit segment et position à chaque image ;
 - **passer l'intro** (onglet JEU, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
   l'écran titre, sans l'écran d'avertissement (carte mémoire, copie), la présentation (« presents », logo UEP) ni le
   film d'ouverture. Les trois appels (INIT 0x8005AF54 et 0x8005BA0C, MODE_SEL 0x800687B0 film 0) sont reconnus quand le
@@ -590,7 +599,7 @@ Touches : flèches, X = croix, C = rond, S = carré, D = triangle, Entrée = STA
 Q/E = L1/R1, A/Z = L2/R2, Échap = quitter. Les manettes (Xbox, DualSense, DualShock 4, autres) sont reconnues toutes
 seules, en USB comme en Bluetooth ; touches à changer dans l'onglet MANETTES du menu.
 F1 ou Échap : menu (manette : L3+R3) ; F2 : graphismes d'origine / nouveaux (clic du stick droit seul) ; F3 : compteur
-d'images ; F5 : sauvegarde
+d'images ; F4 : GPS du parcours ; F5 : sauvegarde
 rapide (stick droit enfoncé + LB) ; Maj+F5 ou F9 : la recharger (stick droit enfoncé + RB) ; Alt+Entrée ou F11 : plein
 écran ; Tab maintenu : accéléré.
 

@@ -14,7 +14,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-Settings cfg = { 0, 0, 0, 10, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1 };
+Settings cfg = { 0, 0, 0, 10, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, .gps = 1 };
 int menu_open, menu_tab, menu_cursor, menu_action;
 char cfg_music_path[700];
 static int remix;
@@ -106,13 +106,13 @@ void menu_init(int has_remix) { remix = has_remix; menu_tab = remix ? 0 : NREMIX
 enum { O_FULL, O_ASPECT, O_SMOOTH, O_RES, O_SUBPIX, O_PERSP, O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_SNOW, O_LIGHT, O_INTERP,
        O_SCALE, O_SPEED, O_LARGE, O_TISSUS, O_SOUSTITRES, O_FPS, O_APERCU,
        O_UNUSED1, O_VOLUME, O_MUSIC, O_UNUSED2, O_SKIP, O_JAUGE, O_SAVE, O_LOAD, O_REMIXMENU,
-       O_REG_TITLE, O_REG_PANELS, O_REG_LOADMUS, O_REG_USMUS };
+       O_REG_TITLE, O_REG_PANELS, O_REG_LOADMUS, O_REG_USMUS, O_GPS };
 enum { T_ECRAN = NREMIX, T_GRAPH, T_SON, T_JEU, T_PERSO, T_MANETTES, T_N };
 static const signed char ONGLET[4][12] = {
     { O_FULL, O_SCALE, O_ASPECT, O_LARGE, O_RES, O_SMOOTH, O_INTERP, O_FPS, O_SUBPIX, O_PERSP, -1 },
     { O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_TISSUS, O_SNOW, O_LIGHT, O_SPEED, -1 },
     { O_VOLUME, O_MUSIC, O_REG_LOADMUS, O_REG_USMUS, O_SOUSTITRES, -1 },
-    { O_SKIP, O_JAUGE, O_APERCU, O_REG_TITLE, O_REG_PANELS, O_REMIXMENU, O_SAVE, O_LOAD, -1 } };
+    { O_SKIP, O_JAUGE, O_GPS, O_APERCU, O_REG_TITLE, O_REG_PANELS, O_REMIXMENU, O_SAVE, O_LOAD, -1 } };
 
 int menu_ntabs(void) { return T_N; }
 int menu_tab_manettes(void) { return T_MANETTES; }   /* manettes branchées, touches (manettes.c) */
@@ -178,6 +178,7 @@ static void opt_line(int o, MenuLine *l) {
     case O_SOUSTITRES: a = "Sous-titres du commentateur"; v = cfg.soustitres ? "oui (en anglais)" : "non"; break;
     case O_SKIP: a = "Passer l'intro (au prochain lancement)"; v = cfg.skip_intro ? "oui" : "non"; break;
     case O_JAUGE: a = "Jauge de charge des figures"; v = cfg.jauge ? "oui" : "non"; break;
+    case O_GPS: a = "GPS du parcours (virages, raccourcis)"; v = cfg.gps ? "oui (F4)" : "non (F4)"; break;
     case O_APERCU: a = "Aperçu des parcours (écrans COURSE, ROUND)"; v = cfg.apercu == 2 ? "photo d'origine" : "image du parcours"; break;
     case O_REMIXMENU: a = "Entrée REMIX du menu du jeu"; v = cfg.remix_menu ? "visible" : "cachée (ce menu la remplace)"; break;
     case O_SAVE: a = "Sauvegarde rapide (Entrée : maintenant)"; v = "F5"; break;
@@ -231,6 +232,7 @@ static int opt_change(int o, int d, int k) {
     case O_MUSIC: cfg.music ^= 1; version_music_apply(); return 0;
     case O_SKIP: cfg.skip_intro ^= 1; return 0;
     case O_JAUGE: cfg.jauge ^= 1; return 0;
+    case O_GPS: cfg.gps ^= 1; return 0;
     case O_REMIXMENU: cfg.remix_menu ^= 1; return 0;
     case O_SAVE: case O_LOAD: if (k == MK_OK) { menu_action = o == O_SAVE ? 1 : 2; menu_open = 0; settings_save(); } return 0;
     case O_REG_TITLE: case O_REG_PANELS: case O_REG_LOADMUS: case O_REG_USMUS: regions_menu_toggle(o - O_REG_TITLE); return 0;
@@ -293,6 +295,7 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "resolution")) cfg.res = v >= 1 && v <= 4 ? v - 1 : 1;
         else if (!strcmp(k, "passer_intro")) cfg.skip_intro = !!v;
         else if (!strcmp(k, "jauge_figures")) cfg.jauge = !!v;
+        else if (!strcmp(k, "gps_parcours")) cfg.gps = !!v;
         else if (!strcmp(k, "fonds_realistes")) ciel_cfg = !!v;
         else if (!strcmp(k, "entree_remix_jeu")) cfg.remix_menu = !!v;
         /* qualite_auto, musique_menus_continue : supprimées (demande du propriétaire, 6 décembre 2026 : la musique des
@@ -321,6 +324,7 @@ void settings_save(void) {
     fprintf(f, "tissus_hd=%d\n", cfg.tissus);
     fprintf(f, "sous_titres_commentateur=%d\n", cfg.soustitres);
     fprintf(f, "compteur_fps=%d\njournal=%d\n", cfg.fps, !journal_off);
+    fprintf(f, "gps_parcours=%d\n", cfg.gps);
     fprintf(f, "apercu_parcours=%d%c", cfg.apercu, 10);   /* 0 image du parcours, 2 photo d'origine */
     regions_ini_save(f);
     custom_ini_save(f);
