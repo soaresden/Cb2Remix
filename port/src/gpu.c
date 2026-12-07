@@ -70,6 +70,7 @@ void gpu_set_scale(int s) {
 }
 
 void gpu_reset(void) {
+    fx_vram_dirty(0, 0, 1024, 512);
     gpu_flush();
     memset(vram_buf, 0, sizeof vram_buf);
     if (gpu_hvram) memset(gpu_hvram, 0, (size_t)1024 * gpu_scale * 512 * gpu_scale * 2);
@@ -148,6 +149,18 @@ static inline u16 texel(const u16 *tex_src, const RState *s, int u, int v) {
     case 0: { u16 w = TX(s->pg_x + (u >> 2), s->pg_y + v); int i = (w >> ((u & 3) * 4)) & 15; return TX(s->clut_x + i, s->clut_y); }
     case 1: { u16 w = TX(s->pg_x + (u >> 1), s->pg_y + v); int i = (w >> ((u & 1) * 8)) & 255; return TX(s->clut_x + i, s->clut_y); }
     default: return TX(s->pg_x + u, s->pg_y + v);
+    }
+}
+
+/* les 4 texels (ua, va), (ub, va), (ua, vb), (ub, vb) : une seule décision de profondeur (neige, gpu.c neige_col) */
+static inline void texel4(const u16 *tex_src, const RState *s, int ua, int ub, int va, int vb, u16 *q) {
+    ua = (ua & 255 & ~s->twmx) | s->twox; ub = (ub & 255 & ~s->twmx) | s->twox;
+    va = (va & 255 & ~s->twmy) | s->twoy; vb = (vb & 255 & ~s->twmy) | s->twoy;
+    int us[4] = { ua, ub, ua, ub }, vs[4] = { va, va, vb, vb };
+    switch (s->pg_depth) {
+    case 0: for (int k = 0; k < 4; k++) { u16 w = TX(s->pg_x + (us[k] >> 2), s->pg_y + vs[k]); q[k] = TX(s->clut_x + ((w >> ((us[k] & 3) * 4)) & 15), s->clut_y); } break;
+    case 1: for (int k = 0; k < 4; k++) { u16 w = TX(s->pg_x + (us[k] >> 1), s->pg_y + vs[k]); q[k] = TX(s->clut_x + ((w >> ((us[k] & 1) * 8)) & 255), s->clut_y); } break;
+    default: for (int k = 0; k < 4; k++) q[k] = TX(s->pg_x + us[k], s->pg_y + vs[k]);
     }
 }
 
@@ -1265,6 +1278,7 @@ typedef struct {
     double umin, umax, vmin, vmax;
     int fr, fg, fb, raw, semi, dth, neige, mat, spray;
     FxG *G; double inv; int fxi;
+    double rho2;                       /* neige, textures plaquées sans perspective : texels par pixel (au carré) */
     u16 *pend; int me, mode, chk, N;   /* ciel différé (sky_*) : 1 = pixels notés, 2 = calcul des pixels notés de ce triangle */
 } TriCtx;
 /* Ciel différé : le dôme du ciel (ciel_tex, brume comprise : le plus cher des textures) est dessiné en premier puis
@@ -1274,6 +1288,49 @@ typedef struct {
  * écriture doit lire l'image (transparence, bit de masque, poudre), ou avant un rectangle, ou à la fin de la tranche,
  * les triangles du ciel sont repassés dans le même ordre (mêmes calculs, même ordre des opérations) et ne calculent
  * que leurs pixels encore notés : image identique au bit près. */
+/* Pixel de texture de neige (fx.c, fx_neige_tx). rho2 : carré du nombre de texels par pixel de la cible (le plus grand
+ * des deux sens). Un texel de 2 pixels ou plus est mêlé à ses voisins (UV - 0,5, dans le rectangle d'UV du triangle :
+ * rien de la texture voisine) : plus de carrés gris aux bords nets, agrandis 4 à 16 fois ; un texel de moins d'un pixel
+ * s'efface vers le niveau local de la texture (pas de grouillement au loin, même teinte moyenne). fr : fraction de la
+ * couleur (NULL : tramage). */
+static inline u16 neige_col(const Prim *p, const RState *s, const u16 *tsrc, u16 tx, double fu, double fv, double umin, double umax,
+                            double vmin, double vmax, double rho2, float r, float g, float b, int raw, int X, int Y, u32 *fr) {
+    /* (fondu en log : texel de 4 pixels et plus -> 1, d'un pixel -> 0 ; des triangles voisins plaqués à des densités un
+     * peu différentes ne font pas de marche visible) */
+    float wr = 0;
+    if (rho2 < 1) {
+        if (rho2 <= 1.0 / 16) wr = 1;
+        else { union { float f; u32 i; } lg = { (float)rho2 }; wr = (float)(int)(lg.i - 0x3f800000u) * (-0.25f / 8388608); }   /* (log2 linéaire par morceaux) */
+    }
+    u16 q[4]; float bx = 0, by = 0; const u16 *qq = 0;
+    if (wr > 0) {
+        float gu = (float)fu - 0.5f, gv = (float)fv - 0.5f; int u0 = (int)(gu + 1) - 1, v0 = (int)(gv + 1) - 1;   /* (gu >= -0,5 ; floor : appel de bibliothèque) */
+        bx = gu - (float)u0; by = gv - (float)v0;
+        int iu0 = (int)umin, iu1 = (int)umax, iv0 = (int)vmin, iv1 = (int)vmax;
+        int ua = u0 < iu0 ? iu0 : u0 > iu1 ? iu1 : u0, ub = u0 + 1 < iu0 ? iu0 : u0 + 1 > iu1 ? iu1 : u0 + 1;
+        int va = v0 < iv0 ? iv0 : v0 > iv1 ? iv1 : v0, vb = v0 + 1 < iv0 ? iv0 : v0 + 1 > iv1 ? iv1 : v0 + 1;
+        texel4(tsrc, s, ua, ub, va, vb, q);
+        for (int k = 0; k < 4; k++) if (!q[k]) q[k] = tx;   /* (texel transparent : celui du pixel) */
+        qq = q;
+    }
+    /* niveau local (blocs de 8 x 8 texels) pris entre les blocs que couvre le rectangle d'UV du triangle : au bord d'un
+     * carreau, le mélange avec le bloc d'à côté (roche, autre texture de la page) traçait un trait sombre le long des
+     * arêtes qui tombent au bord de la texture */
+    float bu0 = (float)(((int)umin & ~7) + 4), bu1 = (float)(((int)umax & ~7) + 4), bv0 = (float)(((int)vmin & ~7) + 4), bv1 = (float)(((int)vmax & ~7) + 4);   /* (UV >= 0) */
+    float fuf = (float)fu, fvf = (float)fv, cu = fuf < bu0 ? bu0 : fuf > bu1 ? bu1 : fuf, cv = fvf < bv0 ? bv0 : fvf > bv1 ? bv1 : fvf;
+    return fx_neige_tx(p->neige, tx, qq, bx, by, wr, cu, cv, r, g, b, raw, X, Y, fr);
+}
+/* éclairage du jeu d'un pixel de neige (luminance des couleurs des sommets, 128 = 1 ; 1..255) : lissé par fx_post */
+static inline int neige_lum(double r, double g, double b) {
+    int l = (int)(0.30 * r + 0.59 * g + 0.11 * b + 0.5); return l < 1 ? 1 : l > 255 ? 255 : l;
+}
+/* pixel de neige sans texture (couleurs des sommets, 0..255) : arrondi au 1/8 de pas, fraction dans *fr */
+static inline u16 neige_gour(double r, double g, double b, u32 *fr) {
+    int R = (int)(r + 0.5), G = (int)(g + 0.5), B = (int)(b + 0.5);
+    R = R < 0 ? 0 : R > 255 ? 255 : R; G = G < 0 ? 0 : G > 255 ? 255 : G; B = B < 0 ? 0 : B > 255 ? 255 : B;
+    *fr = (u32)(R & 7) << FX_FRAC_SH | (u32)(G & 7) << (FX_FRAC_SH + 3) | (u32)(B & 7) << (FX_FRAC_SH + 6);
+    return (u16)((R >> 3) | (G >> 3) << 5 | (B >> 3) << 10);
+}
 static u16 *sky_pend; static size_t sky_cap; static int sky_on;
 static int *sky_li[FX_TR], sky_n[FX_TR], sky_res[FX_TR], sky_lcap;
 static void sky_resolve(int t, int N);
@@ -1305,6 +1362,7 @@ static inline __attribute__((always_inline)) void tri_rows(TriCtx *c, FxTri *ft,
                 for (int k = 0; k < NA; k++) val[k] = a0[k] + a1[k] * dx;
                 u16 *d = c->buf + (size_t)Y * stride + xl;
                 int ny = Y / S, nx = xl / S, sub = xl % S;
+                int nX = -2; u16 ncol = 0; u32 nfr0 = 0;   /* (neige : couleur du pixel pair, reprise par l'impair en x3 / x4) */
                 for (int X = xl; X <= xr; X++, d++) {
                     if (c->mode) {
                         u16 *q = c->pend + (d - c->buf);
@@ -1313,18 +1371,18 @@ static inline __attribute__((always_inline)) void tri_rows(TriCtx *c, FxTri *ft,
                             *q = (u16)c->me;
                             if (FXF) {
                                 if (!c->fxi) { const float zz[3] = { p0->z, p1->z, p2->z }; const FxV *fe[3] = { &p0->fe, &p1->fe, &p2->fe }; fx_tri_begin(ft, zz, fe, p->mat, c->w0, c->A, c->B, c->inv, S); fx_defer(ft, c->t, X1, c->Y1, X2, c->Y2); c->fxi = 1; }
-                                fx_px(G, ft, (size_t)Y * stride + X, X - X1, Y - c->Y1, 0);
+                                fx_px(G, ft, (size_t)Y * stride + X, X - X1, Y - c->Y1, 0, 0);
                             }
                             goto nxt;
                         }
                     }
-                    int r = fr, g = fg, b = fb, u = 0, v = 0, got = 0; u16 tx = 0; double fu = 0, fv = 0;
+                    int r = fr, g = fg, b = fb, u = 0, v = 0, got = 0; u16 tx = 0; double fu = 0, fv = 0, iq0 = 0;
                     if (GOUR) {
                         r = (int)val[0]; g = (int)val[1]; b = (int)val[2];
                         if (expand) { r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b; }
                     }
                     if (TM == 2) {
-                        double iq = 1.0 / val[IA]; fu = val[IA + 1] * iq + 0.0001; fv = val[IA + 2] * iq + 0.0001;
+                        double iq = 1.0 / val[IA]; fu = val[IA + 1] * iq + 0.0001; fv = val[IA + 2] * iq + 0.0001; iq0 = iq;
                         fu = fu < umin ? umin : fu > umax ? umax : fu; fv = fv < vmin ? vmin : fv > vmax ? vmax : fv;
                         u = (int)fu; v = (int)fv;
                         if (HDF) got = ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
@@ -1335,11 +1393,28 @@ static inline __attribute__((always_inline)) void tri_rows(TriCtx *c, FxTri *ft,
                         if (HDF) got = ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
                     }
                     if (TM && !got) tx = texel(c->tsrc, s, u, v);
-                    u16 col; int sm, ok;
-                    if (TM && neige && tx) {
-                        col = fx_neige_tx(p->neige, tx, fu, fv, GOUR ? (float)val[0] : r, GOUR ? (float)val[1] : g, GOUR ? (float)val[2] : b, raw, X, Y);
-                        sm = 0; ok = 1;
-                    } else ok = shade_t(s, mat ? X : nx, mat ? Y : ny, r, g, b, tx, TM != 0, raw, semi, dth, &col, &sm);
+                    u16 col; int sm, ok; u32 nfr = 0; int nsh = 0;
+                    if (TM && neige && tx && S >= 3 && X == nX + 1 && (X & 1)) {
+                        /* deux pixels agrandis voisins (moitié d'un pixel d'origine) : même couleur, calculée une fois */
+                        col = ncol; nfr = nfr0; sm = 0; ok = 1;
+                        if (FXF) nsh = raw ? 128 : neige_lum(GOUR ? val[0] : r, GOUR ? val[1] : g, GOUR ? val[2] : b);
+                    } else if (TM && neige && tx) {
+                        double rho2;   /* texels par pixel de la cible (dérivées des UV) */
+                        if (TM == 2) {
+                            float iq = (float)iq0, uf = (float)fu, vf = (float)fv;
+                            float dux = ((float)a1[IA + 1] - uf * (float)a1[IA]) * iq, dvx = ((float)a1[IA + 2] - vf * (float)a1[IA]) * iq,
+                                  duy = ((float)a2[IA + 1] - uf * (float)a2[IA]) * iq, dvy = ((float)a2[IA + 2] - vf * (float)a2[IA]) * iq;
+                            float rx = dux * dux + dvx * dvx, ry = duy * duy + dvy * dvy; rho2 = rx > ry ? rx : ry;
+                        } else rho2 = c->rho2;
+                        col = neige_col(p, s, c->tsrc, tx, fu, fv, umin, umax, vmin, vmax, rho2, GOUR ? (float)val[0] : r, GOUR ? (float)val[1] : g,
+                                        GOUR ? (float)val[2] : b, raw, X, Y, FXF ? &nfr : 0);
+                        sm = 0; ok = 1; nX = X; ncol = col; nfr0 = nfr;
+                        if (FXF) nsh = raw ? 128 : neige_lum(GOUR ? val[0] : r, GOUR ? val[1] : g, GOUR ? val[2] : b);
+                    } else if (FXF && mat && !TM) {
+                        col = neige_gour(GOUR ? val[0] : fr, GOUR ? val[1] : fg, GOUR ? val[2] : fb, &nfr); sm = 0; ok = 1;
+                        nsh = neige_lum(GOUR ? val[0] : fr, GOUR ? val[1] : fg, GOUR ? val[2] : fb);
+                    }
+                    else ok = shade_t(s, mat ? X : nx, mat ? Y : ny, r, g, b, tx, TM != 0, raw, semi, dth, &col, &sm);
                     if (ok) {
                         if (c->chk) {                    /* pixel du ciel noté dessous : oublié, ou calculé si on le lit */
                             u16 *q = c->pend + (d - c->buf);
@@ -1354,7 +1429,8 @@ static inline __attribute__((always_inline)) void tri_rows(TriCtx *c, FxTri *ft,
                         }
                         if (FXF) {
                             if (!c->fxi) { const float zz[3] = { p0->z, p1->z, p2->z }; const FxV *fe[3] = { &p0->fe, &p1->fe, &p2->fe }; fx_tri_begin(ft, zz, fe, p->mat, c->w0, c->A, c->B, c->inv, S); fx_defer(ft, c->t, X1, c->Y1, X2, c->Y2); c->fxi = 1; }
-                            fx_px(G, ft, (size_t)Y * stride + X, X - X1, Y - c->Y1, sm);
+                            fx_px(G, ft, (size_t)Y * stride + X, X - X1, Y - c->Y1, sm, nfr);
+                            if (!sm) G->sh[(size_t)Y * stride + X] = (u8)nsh;
                         }
                     }
                   nxt:
@@ -1431,6 +1507,16 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
             for (int i = 1; i < 3; i++) { const Vtx *q2 = &p->v[i]; if (q2->u < umin) umin = q2->u; if (q2->u > umax) umax = q2->u; if (q2->v < vmin) vmin = q2->v; if (q2->v > vmax) vmax = q2->v; }
         }
     }
+    double rho2 = 0;
+    if (textured && p->mat && p->neige > 0x8000) {      /* neige : texels voisins pris dans le rectangle d'UV du triangle */
+        if (!persp) {
+            umin = umax = p0->u; vmin = vmax = p0->v;
+            for (int i = 1; i < 3; i++) { const Vtx *q2 = &p->v[i]; if (q2->u < umin) umin = q2->u; if (q2->u > umax) umax = q2->u; if (q2->v < vmin) vmin = q2->v; if (q2->v > vmax) vmax = q2->v; }
+            int iu = ia_u;
+            double rx = at[iu][1] * at[iu][1] + at[iu + 1][1] * at[iu + 1][1], ry = at[iu][2] * at[iu][2] + at[iu + 1][2] * at[iu + 1][2];
+            rho2 = rx > ry ? rx : ry;
+        }
+    }
     int fr = p0->r, fg = p0->g, fb = p0->b, hd = S > 1 && (p->hd || p->nrep || p->ciel);
     if (hd) { umax += 0.999; vmax += 0.999; }
     int clampuv = textured && !persp && expand;
@@ -1439,7 +1525,7 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
         TriCtx c = { buf, stride, S, p, s, tsrc, X1, X2, Y1, Y2, oy0, oy1, t, { A[0], A[1], A[2] }, { B[0], B[1], B[2] },
                      { w[0], w[1], w[2] }, { w0[0], w0[1], w0[2] }, { ex[0], ex[1], ex[2] }, {{0}}, ia_u, expand, clampuv,
                      umin, umax, vmin, vmax, fr, fg, fb, raw, semi, dth, p->mat && p->neige > 0x8000, p->mat, p->spray && S > 1,
-                     G, inv, 0, sky_pend, 0, 0, 0, N };
+                     G, inv, 0, rho2, sky_pend, 0, 0, 0, N };
         memcpy(c.at, at, sizeof at);
         if (sky_on && buf == run_buf && p >= run_list && p < run_list + run_n && t >= 0 && t < FX_TR) {
             c.me = (int)(p - run_list) + 1;
@@ -1498,11 +1584,23 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
                         if (hd) got = p->ciel ? ciel_tex(s->pg_x, fu, fv, X, Y, &tx) : hd_tex(p, fu, fv, &tx);
                     }
                     if (textured && !got) tx = texel(tsrc, s, u, v);
-                    u16 c; int sm, ok;
+                    u16 c; int sm, ok; u32 nfr = 0; int nsh = 0;
                     if (p->mat && p->neige > 0x8000 && tx) {   /* neige : carrés gris atténués, modelé de la texture gardé (fx.c) */
-                        c = fx_neige_tx(p->neige, tx, fu, fv, gouraud ? (float)val[0] : r, gouraud ? (float)val[1] : g, gouraud ? (float)val[2] : b, raw, X, Y);
+                        double r2 = rho2;
+                        if (persp) {
+                            double iq = 1.0 / val[ia_u], dux = (at[ia_u + 1][1] - fu * at[ia_u][1]) * iq, dvx = (at[ia_u + 2][1] - fv * at[ia_u][1]) * iq,
+                                   duy = (at[ia_u + 1][2] - fu * at[ia_u][2]) * iq, dvy = (at[ia_u + 2][2] - fv * at[ia_u][2]) * iq;
+                            double rx = dux * dux + dvx * dvx, ry = duy * duy + dvy * dvy; r2 = rx > ry ? rx : ry;
+                        }
+                        c = neige_col(p, s, tsrc, tx, fu, fv, umin, umax, vmin, vmax, r2, gouraud ? (float)val[0] : r, gouraud ? (float)val[1] : g,
+                                      gouraud ? (float)val[2] : b, raw, X, Y, G ? &nfr : 0);
                         sm = 0; ok = 1;
-                    } else ok = shade_t(s, p->mat ? X : nx, p->mat ? Y : ny, r, g, b, tx, textured, raw, semi, dth, &c, &sm);
+                        if (G) nsh = raw ? 128 : neige_lum(gouraud ? val[0] : r, gouraud ? val[1] : g, gouraud ? val[2] : b);
+                    } else if (G && p->mat && !textured) {
+                        c = neige_gour(gouraud ? val[0] : fr, gouraud ? val[1] : fg, gouraud ? val[2] : fb, &nfr); sm = 0; ok = 1;
+                        nsh = neige_lum(gouraud ? val[0] : fr, gouraud ? val[1] : fg, gouraud ? val[2] : fb);
+                    }
+                    else ok = shade_t(s, p->mat ? X : nx, p->mat ? Y : ny, r, g, b, tx, textured, raw, semi, dth, &c, &sm);
                     if (ok) {
                         u16 old = *d;
                         plot(s, d, c, sm);
@@ -1513,7 +1611,8 @@ static void tri_target(u16 *buf, int stride, int S, const Prim *p, int t, int N)
                         }
                         if (G) {
                             if (!fxi) { const float zz[3] = { p0->z, p1->z, p2->z }; const FxV *fe[3] = { &p0->fe, &p1->fe, &p2->fe }; fx_tri_begin(&ft, zz, fe, p->mat, w0, A, B, inv, S); fx_defer(&ft, t, X1, Y1, X2, Y2); fxi = 1; }
-                            fx_px(G, &ft, (size_t)Y * stride + X, X - X1, Y - Y1, sm);
+                            fx_px(G, &ft, (size_t)Y * stride + X, X - X1, Y - Y1, sm, nfr);
+                            if (!sm) G->sh[(size_t)Y * stride + X] = (u8)nsh;
                         }
                     }
                     for (int k = 0; k < na; k++) val[k] += at[k][1];
@@ -2294,6 +2393,13 @@ void gpu_dump2d(const char *path) {
 /* dessine tout de suite à l'origine, met en attente pour la mémoire agrandie, et enregistre pour l'interpolation */
 static void submit(Prim *p) {
     if (gpu_d2on) d2_add(p);
+    /* écriture dans la mémoire vidéo d'origine (fx_vram_dirty : tables de teinte de la neige) : zone de dessin, ou
+     * rectangle rempli ; notée de nouveau seulement si fx.c a lu les dates depuis (ou si la zone change) */
+    if (p->kind == 2) fx_vram_dirty(p->v[0].x, p->v[0].y, p->w, p->h);
+    else {
+        static u32 seen; static int k0 = -1, k1 = -1; int a = p->st.cx1 | p->st.cy1 << 16, b = p->st.cx2 | p->st.cy2 << 16;
+        if (seen != fx_vread || a != k0 || b != k1) { fx_vram_dirty(p->st.cx1, p->st.cy1, p->st.cx2 - p->st.cx1 + 1, p->st.cy2 - p->st.cy1 + 1); seen = fx_vread; k0 = a; k1 = b; }
+    }
     draw_prim(vram_buf, 1024, 1, p, 0, 1);
     if (REC_ON) {
         rec_add(p);
@@ -2394,7 +2500,7 @@ static void tri(Vtx v0, Vtx v1, Vtx v2, int gouraud, int textured, int raw, int 
 }
 
 static inline int sx11(u32 v) { return ((s32)(v << 21)) >> 21; }
-static void vtx_xy(Vtx *v, u32 w) { v->x = sx11(w) + off_x; v->y = sx11(w >> 16) + off_y; v->fx = v->pfx = v->x * FP; v->fy = v->pfy = v->y * FP; v->z = 0; v->id = 0; v->fe.ok = 0; }
+static void vtx_xy(Vtx *v, u32 w) { v->x = sx11(w) + off_x; v->y = sx11(w >> 16) + off_y; v->fx = v->pfx = v->x * FP; v->fy = v->pfy = v->y * FP; v->z = 0; v->id = 0; v->fe.ok = 0; v->fe.ps = 0; }
 /* sommet de polygone : position exacte, profondeur et identité s'il vient d'une projection du GTE */
 static void vtx_poly(Vtx *v, u32 w) {
     vtx_xy(v, w);
@@ -2514,7 +2620,7 @@ static void fill(void) {
 static void copy_vram(void) {
     int sx = cmd[1] & 0x3ff, sy = (cmd[1] >> 16) & 0x1ff, dx = cmd[2] & 0x3ff, dy = (cmd[2] >> 16) & 0x1ff;
     int w = ((cmd[3] - 1) & 0x3ff) + 1, h = (((cmd[3] >> 16) - 1) & 0x1ff) + 1;
-    rec_vram_write(dx, dy, w, h);
+    rec_vram_write(dx, dy, w, h); fx_vram_dirty(dx, dy, w, h);
     if (gpu_hvram) { gpu_flush(); fx_clear_rect(gpu_hvram, gpu_scale, dx, dy, w, h); }
     static u16 *tmp; static size_t tmp_n;
     int S = gpu_scale;
@@ -2571,7 +2677,7 @@ static void exec(void) {
         gpu_flush();
         load_x = cmd[1] & 0x3ff; load_y = (cmd[1] >> 16) & 0x1ff;
         load_w = ((cmd[2] - 1) & 0x3ff) + 1; load_h = (((cmd[2] >> 16) - 1) & 0x1ff) + 1; load_i = 0; load_active = 1;
-        rec_vram_write(load_x, load_y, load_w, load_h);
+        rec_vram_write(load_x, load_y, load_w, load_h); fx_vram_dirty(load_x, load_y, load_w, load_h);
         if (gpu_hvram) fx_clear_rect(gpu_hvram, gpu_scale, load_x, load_y, load_w, load_h);
     }
     else if (op >= 0xc0 && op < 0xe0) {
@@ -2770,6 +2876,7 @@ void gpu_state(StIo io, int load) {
     sync_rendu();
     gpu_flush();
     io(vram_buf, sizeof vram_buf); io(&stat_, sizeof stat_);
+    if (load) fx_vram_dirty(0, 0, 1024, 512);
     int *iv[] = { &tex_x, &tex_y, &tex_depth, &semi_mode, &dither, &draw_display, &tex_disable, &flip_x, &flip_y, &da_x1, &da_y1,
                   &da_x2, &da_y2, &off_x, &off_y, &set_mask, &check_mask, &disp_x, &disp_y, &h1, &h2, &v1, &v2, &disp_mode,
                   &disp_off, &dma_dir, &irq, &ncmd, &need, &poly_line, &load_active, &load_x, &load_y, &load_w, &load_h, &load_i,
