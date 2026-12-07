@@ -208,11 +208,12 @@ s32 regions_spu_sample(int v, u32 pitch) {
  * changent pas : même --hash) : quand le jeu se tait pendant qu'il lit des données sur le CD, ce son reprend, là où le
  * jeu l'avait laissé s'il venait de le jouer (sinon au début), avec un fondu, et s'efface dès que le jeu fait de nouveau
  * entendre quelque chose ou que la lecture s'arrête. Son du disque du joueur, décodé au lancement (rien de stocké).
- * Option « Musique pendant les chargements » (reg_usmus, oui par défaut). */
+ * Option « Musique pendant les chargements » (reg_usmus, oui par défaut). Jamais avant le premier départ de ce son par
+ * le jeu : pas de musique au lancement, jusqu'à l'écran titre. */
 int cd_lit_donnees(void);
 #define LM_HZ 44100
 static struct { s16 *pcm; u32 n, loop; u8 head[64]; } LMS[2];
-static struct { u64 t, rd, loud, t0; int k, on, recent; u32 pos; float g; } LM;
+static struct { u64 t, rd, loud, t0; int k, on, recent, ever; u32 pos; float g; } LM;
 static float lm_gain = 0.68f;                     /* niveau du son 8 dans le jeu (voix 23, volume 0xC0) : mesuré */
 static void lm_prepare(void) {
     for (int k = 0; k < 2; k++) {
@@ -247,7 +248,7 @@ static void lm_prepare(void) {
 static void lm_key_on(int v, const u8 *spu_ram, u32 addr) {
     (void)v;
     for (int k = 0; k < 2; k++)
-        if (LMS[k].pcm && addr + 64 <= 512 * 1024 && !memcmp(spu_ram + addr, LMS[k].head, 64)) { LM.k = k; LM.t0 = LM.t; LM.recent = 1; return; }
+        if (LMS[k].pcm && addr + 64 <= 512 * 1024 && !memcmp(spu_ram + addr, LMS[k].head, 64)) { LM.k = k; LM.t0 = LM.t; LM.recent = 1; LM.ever = 1; return; }
 }
 void regions_loadmus_mix(s32 *L, s32 *R) {
     LM.t++;
@@ -255,6 +256,9 @@ void regions_loadmus_mix(s32 *L, s32 *R) {
     s32 a = (*L < 0 ? -*L : *L) + (*R < 0 ? -*R : *R);
     if (a > 120) LM.loud = LM.t;
     if (!reg_usmus || !LMS[LM.k].pcm) { LM.on = 0; return; }
+    /* rien avant que le jeu ait joué ce son une première fois (après le lancement) : au démarrage, les lectures du
+     * CD passent en accéléré (intro_ff, main.c) et le propriétaire ne veut pas de musique avant l'écran titre */
+    if (!LM.ever) { LM.on = 0; return; }
     int lit = LM.t - LM.rd < LM_HZ * 4 / 10;     /* le CD lit (ou vient de lire) */
     u64 sil = LM.t - LM.loud;
     if (!LM.on) {
