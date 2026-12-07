@@ -517,6 +517,9 @@ def check_sign_box(disc, sign_ops):
             x = b''.join(o[s[2]:s[2] + s[1]] if s[0] == 0 else bytes.fromhex(s[1]) for s in op[3]); b[op[2]:op[2] + len(x)] = x
         X, Y, Wb, Hb = SIGN_BOX; HD, WW = title.HDR, title.W
         diff = [i - HD for i in range(HD, HD + WW * title.H) if a[i] != b[i]]
+        # (v112: the version number "vNN", v101, is drawn by the same ops, bottom right, out of the box on purpose)
+        ver = lambda x, y: title.VER_RIGHT - 48 <= x < title.VER_RIGHT and title.VER_Y <= y < title.VER_Y + 12
+        diff = [i for i in diff if not ver(i % WW, i // WW)]
         assert diff and all(X <= i % WW < X + Wb and Y <= i // WW < Y + Hb for i in diff), ('signature hors de la boîte', p)
         for y in range(Y, Y + Hb):
             r = a[HD + y * WW + X - 1:HD + y * WW + X + Wb]; assert len(set(r)) == 1, ('boîte de la signature non unie', p, y)

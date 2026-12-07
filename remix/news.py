@@ -26,8 +26,8 @@ MENUS = (5, 6)
 HUB, HUB_FN = 0x8005B280, 0x8005BFD0                 # hub loop: jal func_8005BFD0 (delay slot: addiu a0, sp, 0x20)
 MS_CODE = (0x8007586C, 0x80075A28)                  # dead functions of MAIN_SEL (no call, jump or pointer to them)
 MS_TABLE = (0x80077E2C, 0x80077FA8)
-MS_STR = (0x80078F54, 0x800790B8)
-MS_CODE2 = (0x80079F3C, 0x8007A074)                # ncomp
+MS_STR = (0x80078F54, 0x80079020)                  # (v112 : la fin, 0x80079020..0x800790B8, au code de hmlabel)
+MS_CODE2 = (0x80079F3C, 0x8007A044)                # ncomp (v112 : la fin, 0x8007A044..0x8007A074, à hmlabel)
 MS_CODE3 = (0x80075118, 0x800751C0)                # nbox
 TEXTFN, TEXT_LAST, PRIMS = 0x8005E784, 0x8007B2F8, 0x80058E0C
 OPT_FLAGS, OPT_BIT = 0x80057438, 4          # in-game options (mod options): bit set = announcements off

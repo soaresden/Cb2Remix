@@ -50,6 +50,7 @@ import ridersel; pkg['ops']['ridersel'] = ridersel.ops(O); print('ridersel', len
 import boardlist; pkg['ops']['boardlist'] = boardlist.ops(O); print('boardlist', len(pkg['ops']['boardlist']))
 import touches; pkg['ops']['touches'] = touches.ops(O); print('touches', len(pkg['ops']['touches']))
 pkg['ops']['hardmirror'] = [op for op in pkg['ops']['hardmirror'] if op[0] != 'px4'] + touches.tv_hint_ops(O); print('hardmirror (bulles de la télé, v98)', len(pkg['ops']['hardmirror']))
+import hmlabel; pkg['ops']['hardmirror'] = hmlabel.merge(O, pkg['ops']['hardmirror']); print('hardmirror (étiquette BOARDER, son de la manip, v112)', len(pkg['ops']['hardmirror']), 'son', hmlabel.HM_SOUND)
 import tricknames; pkg['ops']['tricknames'] = tricknames.ops(O); print('tricknames', len(pkg['ops']['tricknames']))
 import nosect; pkg['ops']['nosect'] = nosect.ops(O); print('nosect', len(pkg['ops']['nosect']))
 import bearsecret; pkg['ops'][modular.BEAR] = bearsecret.ops(O); print('bear', len(pkg['ops'][modular.BEAR]))   # v109: with any mod

@@ -8,7 +8,7 @@ près**.
 |---|---|---|
 | `unlock` | Tout débloqué | INIT (valeurs de départ), MAIN_SEL 0x80063EA8 (riders sélectionnables avec une ancienne sauvegarde) |
 | `special` | Planches SPECIAL partout | MAIN_SEL 0x8005B0C4 + lectures de 0x80057442 |
-| `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` |
+| `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` ; v112 : mode écrit sur l'écran BOARDER (MAIN_SEL 0x800627B8, code 0x80079020–0x800790B8 et 0x8007A044–0x8007A074, `remix/hmlabel.py`) |
 | `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py) | caves de l'exe, MAIN_SEL, SBC1/SBC2, ENEMY1, EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
 | `outfits` | Tenues cachées de Cindy et Irin | MAIN_SEL (grandit : déplacé à la fin de SBCMOVE.STR, coupée), exe |
 | `max` | Stats MAX | MAIN_SEL + écrans de course |
@@ -1517,3 +1517,30 @@ v111 : **coupes lisibles sur l'écran COURSE, secret de l'ours expliqué, code d
   - Vérifié : paquet complet appliqué au PAL. Changements limités à 0x80074DC0..0x800751A4 (FREE), au bloc de progress
     et aux 2 cellules de police. Portage x1/x4 et Beetle PSX ; lignes simulées dans la liste du coureur.
     Non vérifié : vraie descente jusqu'au 5e sapin, US (non porté), 2 joueurs.
+
+v112 : **le mode écrit sur l'écran BOARDER, et le son de la manip Hard + Mirror** (`hardmirror`, `remix/hmlabel.py`)
+- Le propriétaire : « j'aimerais bien un texte qui indique à l'écran des boarders si on est en hard, mirror ou Hard
+  Mirror ». Le mode en cours est dans G_HARD 0x8005742C et G_MIRROR 0x8005742E (s16 de l'exe, remis à 0 à l'entrée de
+  MODE_SEL en 0x8005B094 / 0x8005B09C, posés à la validation de Competition ; 0x80057444 / 0x80057446 ne sont que les
+  déblocages). sel_drawBoarderInfo (MAIN_SEL 0x800625E4, la fiche du rider, appelée seulement par l'écran BOARDER) :
+  0x800627B8 `move a0, s4` devient `jal hmtx`, qui écrit « HARD » (teinte 3 du jeu, rouge) puis « MIRROR » (teinte 5,
+  bleu) avec main_sel_draw_text (police 1 du menu, 8 x 12, comme « R1 : MAX »), une ligne chacun, en haut entre le
+  titre BOARDER et le portrait, au-dessus du rider (x 142 / 134, y 22 et 36) ; rien en mode normal. Code : 38 mots à la
+  fin de la fonction morte 0x80078F54..0x800790B8 (news.MS_STR s'arrête à 0x80079020) et 7 mots + les deux textes à la
+  fin de 0x80079F3C..0x8007A074 (news.MS_CODE2 s'arrête à 0x8007A044) ; aucune autre op ne touche ces mots. Site de
+  l'interrupteur `hardmirror` de l'écran REMIX (toggle_sites) : coupé, plus d'étiquette.
+- Le son : « y'a aussi le son qui change en hard mirror ». Dans le jeu, valider Competition avec L1 (Hard) ou R1 (Mirror)
+  joue un cri tiré au hasard, `rand() % 2 + 15` : son 15 ou 16 de la banque 1, SEL_VO.VB dans les menus (jeu de sons 3,
+  17 sons à 16 kHz) ; le crochet `hm` (L1 + R1 + X) repart dans le même tirage. Les trois manips font donc le même son
+  (Beetle PSX, même état de départ : 15 ou 16 selon l'image de l'appui, le même pour HARD, MIRROR et HARD MIRROR ;
+  corrélation 0,93 à 0,97 ; pas de bip de validation). Ce n'est pas un défaut : rien ne change par défaut.
+  `hmlabel.HM_SOUND` (None = le tirage du jeu) choisit un son fixe de SEL_VO pour HARD MIRROR seulement : `hm` en
+  10 mots (le 10e mot de sa cave était libre) saute en 0x8005B878 (`jal bank1_play` du jeu) avec a0 = 0x20000,
+  v0 = n - 15, s1 = 1. Vérifié avec HM_SOUND = 1 : HARD garde son cri, HARD MIRROR joue le son 1, sans bip.
+  Page d'écoute envoyée au propriétaire (17 candidats : tous les sons de SEL_VO) ; à lui de choisir.
+- `options.check_sign_box` ignore le numéro de version (v101, hors de la boîte exprès) : la vérification échouait.
+- Paquet : ops de `hardmirror`, `options` (table des interrupteurs : un groupe MAIN_SEL de plus), `sign`, `sign_r`
+  reprises de la reconstruction sous Windows ; `crew` et `max` gardés (lettres). JS = Python vérifié.
+- Vérifié dans Beetle PSX, tous les mods et `unlock,hardmirror` seuls : écran BOARDER en normal, HARD, MIRROR, HARD
+  MIRROR (et après Droite) ; interrupteur coupé (bit 9 de 0x80057438) : plus d'étiquette. Captures :
+  `recette/remix/07_boarder_*_v112.png`. Non porté : Remix US (seul `hm` y est, inchangé), 2 joueurs non regardés.
