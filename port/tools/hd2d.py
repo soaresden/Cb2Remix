@@ -44,6 +44,8 @@ SEUILS = {('petite', 'L'): 0.40, ('petite', '7'): 0.40,
           ('bandeau16', 'PRESS START'): 0.40, ('bandeau16', 'ALL'): 0.38,   # PRESS START d'origine (0,45 de justesse) restait en pixels
           ('chargement/fleche', '↑+/↓+'): 0.40, ('note', 'BOO!'): 0.42, ('resultat', 'YOU LOSE'): 0.42,
           ('boutons', 'SELECT'): 0.40,
+          # suffixes T-1 / T-2 des pilules ALPINE du RANKING : T en « 7 » penché, à barre courte (0,37 et 0,42 ; T-3 : 0,47)
+          ('pilule/suffixe', 'T-1'): 0.36, ('pilule/suffixe', 'T-2'): 0.40,
           # noms sur les photos des parcours : traits d'un texel, anticrénelés sur le ciel (recouvrement 0,2 à 0,4 même juste)
           ('photo', None): 0.18}
 VERSION_MESURE = 3                              # à monter quand fit() change (invalide le cache)
@@ -230,9 +232,27 @@ for pl, v0 in GRAFFITI:
     CATALOGUE += [(str(k), 'knewave', pl + (16 * k, v0, 16, 16), ATLAS, 'graffiti') for k in range(10)]
     CATALOGUE += [(ch, 'knewave', pl + (16 + 16 * k, v0 + 16, 16, 16), ATLAS, 'graffiti') for k, ch in enumerate('ABCDEFGHIJKLMNO')]
     CATALOGUE += [(ch, 'knewave', pl + (16 * k, v0 + 32, 16, 16), ATLAS, 'graffiti') for k, ch in enumerate('PQRSTUVWXYZ!?&')]
-# pilule ALPINE de RANKING (texte jaune saturé, suffixe T-n blanc) ; logo WEAR (graffiti bleu et rose, contour violet)
-CATALOGUE += [dict(text='ALPINE', font='marker', r=(960, 256, 0, 912, 465, 0, 152, 96, 24), zone=(4, 2, 62, 20), texte='sat', tol=9, fam='pilule'),
-              dict(text=['T-1', 'T-2', 'T-3', 'SP'], font='marker', r=(960, 256, 0, 912, 465, 0, 152, 96, 24), zone=(64, 2, 32, 20), texte=[0x7fff, 0x779b, 0x7bde], tol=5, fam='pilule/suffixe')]
+# pilules des planches de RANKING (texte jaune saturé, suffixe T-n / SP blanc) : les 12 planches sont dans la mémoire
+# vidéo à la fois, 4 cases 96 x 24 par style (T-1 0,128 ; T-2 96,128 ; T-3 0,152 ; SP 96,152) : page 960,256 ALPINE
+# (palette 912,465), 896,256 ALL-AROUND (896,465), 832,256 FREESTYLE (864,465). Chaque pilule est une image à part (l'ALPINE
+# de T-1 n'a pas les texels de celui de T-3) : une entrée par case. Zone du nom jusqu'au suffixe : jaune jusqu'à x 65
+# (ALPINE, FREESTYLE), x 71 (ALL-AROUND, plus long, suffixe à partir de x 73)
+# ALL-AROUND est dessiné autrement (lettres droites et étroites, ombre brune à gauche, suffixe droit) : famille à part,
+# police choisie à l'essai parmi les grasses étroites (Knewave, pinceau penché de la famille pilule, le couchait) :
+# recouvrement moyen du nom Passion One 0,74, Luckiest 0,73, Bangers 0,71, Anton 0,71 ; du suffixe Anton 0,70, Bangers 0,65
+PILULES_RANKING = [('ALPINE', (960, 256, 0, 912, 465), (4, 2, 62, 20), (64, 2, 32, 20), 'pilule', 'marker', 'marker'),
+                   ('ALL-AROUND', (896, 256, 0, 896, 465), (2, 2, 71, 20), (72, 2, 24, 20), 'allaround', 'passion', 'anton'),
+                   ('FREESTYLE', (832, 256, 0, 864, 465), (0, 2, 66, 20), (64, 2, 32, 20), 'pilule', 'marker', 'marker')]
+# (suffixe ALL-AROUND : famille à part, sinon l'harmonisation lui imposait l'ombre du nom, ou au nom l'absence d'ombre du suffixe)
+for _nom, _pg, _zn, _zs, _fam, _fn, _fs in PILULES_RANKING:
+    for _u, _v, _suf in ((0, 128, 'T-1'), (96, 128, 'T-2'), (0, 152, 'T-3'), (96, 152, 'SP')):
+        CATALOGUE += [dict(text=_nom, font=_fn, r=_pg + (_u, _v, 96, 24), zone=_zn, texte='sat', tol=9, fam=_fam) if _fam != 'allaround' else
+                      # ALL-AROUND : le texte = le jaune (rouge >= 16) ; le brun (12, 8, 0) à gauche et dessous des traits est
+                      # l'ombre, imposée (trop fine pour être mesurée)
+                      dict(text=_nom, font=_fn, r=_pg + (_u, _v, 96, 24), zone=_zn, texte=lambda c: (c[..., 0] >= 16) & (c[..., 0] - c[..., 2] >= 9), fam=_fam,
+                           force=dict(sdx=-1, sdy=1, shadow=(12, 8, 0))),
+                      dict(text=_suf, font=_fs, r=_pg + (_u, _v, 96, 24), zone=_zs, texte=[0x7fff, 0x779b, 0x7bde], tol=5, fam='pilule/suffixe' if _fam == 'pilule' else 'allaround_suffixe')]
+# logo WEAR (graffiti bleu et rose, contour violet)
 CATALOGUE += [('WEAR', ['knewave', 'marker', 'bangers'], (576, 256, 0, 1008, 463, 80, 24, 80, 24), ATLAS, 'wearlogo')]
 
 # ---- Big Air : mots du juge (COOL / UNCOOL / STOOLIE), REPLAY ; half-pipe : panneau des juges (lettres étroites, Anton)
@@ -1411,7 +1431,7 @@ def _courbe(P, n=6):
     return out
 
 
-PLANCHES = {   # v de la case : profil du haut, de la spatule gauche à droite (x, y, coin), bord du remplissage
+SILHOUETTES = {   # v de la case : profil du haut, de la spatule gauche à droite (x, y, coin), bord du remplissage
     124: ('planche twin', [(0.15, 6, 0), (0.6, 4.1, 0), (1.5, 2.6, 0), (3.3, 1.3, 0), (6.4, 0.3, 0), (10, 0, 0), (13.6, 0.3, 0), (17, 1.0, 0),
                            (20.5, 1.8, 0), (24, 2.3, 0), (27.5, 1.8, 0), (31, 1.0, 0), (34.4, 0.3, 0), (38, 0, 0), (41.6, 0.3, 0), (44.7, 1.3, 0),
                            (46.5, 2.6, 0), (47.4, 4.1, 0), (47.85, 6, 0)]),
@@ -1426,7 +1446,7 @@ PLANCHES = {   # v de la case : profil du haut, de la spatule gauche à droite (
 def _planche(t, v):
     """recette d'une planche : contour (profil et son miroir), remplissage = couleur la plus fréquente de la case,
     liseré (contour de 0,6 texel) = l'autre couleur"""
-    nom, haut = PLANCHES[v]; H = t.shape[0]
+    nom, haut = SILHOUETTES[v]; H = t.shape[0]
     bas = [(x, H - y, c) for x, y, c in reversed(haut) if y < H / 2 - 1e-6]
     vals, cnt = np.unique(t[t != 0], return_counts=True)
     plein = int(vals[np.argmax(cnt)]); autre = [int(c) for c in vals if c != plein]
@@ -1451,10 +1471,10 @@ def formes(dumps, fonts):
                 t = decode(vr, r)
                 if (fnv(t), 16, 16) not in vus:
                     vus.add((fnv(t), 16, 16)); out += _calques('flèche du menu de fin', [(fnv(t), 0)], 16, 16, _fleche_menu(t, u0 == 192)); print('flèche du menu    %08x' % fnv(t))
-            elif (w, h, e['px'], e['py'], e['cx'], e['cy'], u0) == (48, 12, 384, 256, 992, 465, 192) and v0 in PLANCHES:
+            elif (w, h, e['px'], e['py'], e['cx'], e['cy'], u0) == (48, 12, 384, 256, 992, 465, 192) and v0 in SILHOUETTES:
                 t = decode(vr, r)
                 if (t != 0).mean() >= 0.8 and len(np.unique(t[t != 0])) <= 3 and (fnv(t), 48, 12) not in vus:
-                    vus.add((fnv(t), 48, 12)); out.append(_planche(t, v0)); print('%-17s %08x' % (PLANCHES[v0][0], fnv(t)))
+                    vus.add((fnv(t), 48, 12)); out.append(_planche(t, v0)); print('%-17s %08x' % (SILHOUETTES[v0][0], fnv(t)))
             elif (w, h, e['cx'], e['cy'], u0, v0) == (16, 16, 832, 461, 200, 120):
                 t = decode(vr, r)
                 if (fnv(t), 16, 16) not in vus: vus.add((fnv(t), 16, 16)); out.append(_fleche(t)); print('flèche            %08x' % fnv(t))
