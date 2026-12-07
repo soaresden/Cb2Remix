@@ -44,6 +44,12 @@ SEUILS = {('petite', 'L'): 0.40, ('petite', '7'): 0.40,
           ('bandeau16', 'PRESS START'): 0.40, ('bandeau16', 'ALL'): 0.38,   # PRESS START d'origine (0,45 de justesse) restait en pixels
           ('chargement/fleche', '↑+/↓+'): 0.40, ('note', 'BOO!'): 0.42, ('resultat', 'YOU LOSE'): 0.42,
           ('boutons', 'SELECT'): 0.40,
+          # noms des riders au feutre (traits de 2 texels tournés : recouvrement 0,32 à 0,50 même bien placés)
+          ('nom_rider', None): 0.28,
+          # police fine de la bulle du hub (traits d'un à deux texels : 7, F, i, ? entre 0,28 et 0,45 bien placés)
+          ('bulle_titre', None): 0.25,
+          # GAME OVER tigré : rayures sombres dans les lettres et bords en dents de scie (0,42 bien placé)
+          ('gameover', 'GAME OVER'): 0.38,
           # suffixes T-1 / T-2 des pilules ALPINE du RANKING : T en « 7 » penché, à barre courte (0,37 et 0,42 ; T-3 : 0,47)
           ('pilule/suffixe', 'T-1'): 0.36, ('pilule/suffixe', 'T-2'): 0.40,
           # noms sur les photos des parcours : traits d'un texel, anticrénelés sur le ciel (recouvrement 0,2 à 0,4 même juste)
@@ -64,10 +70,11 @@ POLICES = {'petite': 'passion', 'bandeau12': 'knewave', 'bandeau16': 'knewave', 
 # READY est chromé en dégradé : tout l'opaque est du remplissage, le contour n'est pas mesuré.
 POLICES.update({'resultat': 'knewave', 'vs': 'luckiest', 'classement': 'luckiest', 'chronorank': 'changa', 'graffiti': 'knewave'})
 FAMILLES['unite'] = ['noto']
+FAMILLES['bulle_titre'] = ['kalam', 'comicrelief', 'marker', 'caveat']
 FAMILLES['wearlogo'] = ['knewave', 'marker', 'bangers']
 FAMILLES['note'] = ['luckiest', 'bangers']        # UNCOOL! est plus serré que GOOD! (Bangers)
-FAMILLES['bust'] = ['knewave', 'marker']; FAMILLES['fin'] = ['knewave', 'marker']   # pinceaux voisins, chacun le mieux ajusté
-PLEIN = {'juges', 'juges/gros', 'ready', 'cool/25'}
+FAMILLES['bust'] = ['knewave', 'marker']; FAMILLES['fin'] = ['knewave', 'marker']; FAMILLES['gameover'] = ['knewave', 'marker']   # pinceaux voisins, chacun le mieux ajusté
+PLEIN = {'juges', 'juges/gros', 'ready', 'cool/25', 'gameover'}   # (GAME OVER : rayures tigrées jusqu'au bas des lettres)
 
 # (texte, police, endroit dans la mémoire vidéo : page x, page y, profondeur, palette x, palette y, u0, v0, largeur,
 #  hauteur ; empreinte attendue, ou None : toutes les variantes trouvées à cet endroit dont le texte s'ajuste ;
@@ -202,6 +209,12 @@ CATALOGUE += [(ch, 'changa', (320, 256, 0, 992, 460, (ord(ch) % 16) * 8, (ord(ch
 
 # petite police : minuscules aussi (« Press X Button or Start Button » du titre)
 CATALOGUE += [(ch, 'marker', (320, 256, 0, 992, 460, (ord(ch) % 16) * 8, (ord(ch) - 32) // 16 * 12, 8, 12), ATLAS, 'petite') for ch in 'abcdefghijklmnopqrstuvwxyz']
+# police manuscrite de la bulle du hub (titre de la musique à côté du poste : « The Siren »...) : planche ASCII 16 x 6
+# de cases 8 x 12 à la page 320,0 (u 128-255), palette 992,455 (encre noire sur la bulle blanche) ; feutre fin, autre
+# dessin que la petite police. Chasse fixe de 8 texels comme le jeu. Trait noir plein (pas de contour) bordé de gris
+# d'anticrénelage vers le blanc de la bulle : les gris les plus clairs (canal > 18) sont écartés de la mesure
+CATALOGUE += [dict(text=chr(k), font='kalam', r=(320, 0, 0, 992, 455, 128 + (k % 16) * 8, (k - 32) // 16 * 12, 8, 12), zone=(0, 0, 8, 12),
+                   texte=lambda c: c.max(-1) <= 18, plein=True, vram=True, fam='bulle_titre') for k in range(33, 127) if k != 92]
 
 # ---- écrans de la Compétition et des résultats (relevés sur les disques PAL, Remix et américain ; empreintes cherchées
 # dans chaque vidage) : chiffres jaunes de ROUND n (16 x 24), chiffre de ROUND n des résultats (8 x 16), places au pinceau
@@ -359,12 +372,17 @@ CATALOGUE += [dict(text=t, font='marker', r=r, zone=z, fond=VERTS, tol=2, fam='s
 # menu de fin de manche de la Compétition (NEXT ROUND / GEAR SELECT / SAVE, table D_8008E9A8 de SBC2) et du GAME OVER
 # (RETRY / EXIT, D_8008E980 ; EXIT sert aussi à la 4e ligne du Remix) : lettres au pinceau blanc-gris, contour noir, sur
 # fond transparent ; jamais dessinés dans les vidages (manche gagnée) : empreintes prises dans la mémoire vidéo de SBC2
-CATALOGUE += [dict(text=t, font=['knewave'], r=r, zone=(0, 0, r[7], r[8]), fond=('lum', -1), want=h, vram=True, fam='menufin')
-              for t, r, h in (('NEXT ROUND', (384, 256, 0, 928, 465, 0, 160, 88, 16), 0xaa55cfbe),
-                              ('GEAR SELECT', (320, 256, 0, 928, 465, 160, 168, 88, 16), 0x0326ea31),
-                              ('SAVE', (320, 256, 0, 944, 465, 128, 172, 32, 16), 0x7cd4d96d),
-                              ('RETRY', (384, 256, 0, 944, 465, 192, 84, 48, 16), 0x0317ab95),
-                              ('EXIT', (384, 256, 0, 944, 465, 136, 144, 40, 16), 0xdbd24f58))]
+# Le jeu centre les cases sur x = 164 et les flèches du curseur sur 160 (milieu de l'écran) ; l'encre n'est pas centrée
+# dans les cases : NEXT ROUND, GEAR SELECT et RETRY tombent sur 160, SAVE sur 164 et EXIT sur 157,5 (mots décalés,
+# remarque du propriétaire du 7 décembre). Redessinés, les mots sont centrés sur l'axe des flèches : encre centrée à
+# x = centre de la case (centre, en texels), SAVE (encre sur toute sa case) déplacé de 4 texels à gauche à l'affichage
+# (COLONNES)
+CATALOGUE += [dict(text=t, font=['knewave'], r=r, zone=(0, 0, r[7], r[8]), fond=('lum', -1), want=h, vram=True, centre=c, fam='menufin')
+              for t, r, h, c in (('NEXT ROUND', (384, 256, 0, 928, 465, 0, 160, 88, 16), 0xaa55cfbe, 40),
+                                 ('GEAR SELECT', (320, 256, 0, 928, 465, 160, 168, 88, 16), 0x0326ea31, 40),
+                                 ('SAVE', (320, 256, 0, 944, 465, 128, 172, 32, 16), 0x7cd4d96d, 16),
+                                 ('RETRY', (384, 256, 0, 944, 465, 192, 84, 48, 16), 0x0317ab95, 20),
+                                 ('EXIT', (384, 256, 0, 944, 465, 136, 144, 40, 16), 0xdbd24f58, 16))]
 # fiche d'un parcours du Big Air : BEST jaune en biais (monte vers la droite) et Pts brun (page 384,0, palette 832,464)
 T4 = (384, 0, 0, 832, 464, 104, 150, 105, 35)
 # (famille à part : ses voisines LENGTH... restent celles mesurées sur la fiche du Free Style ; Pts = ses texels orangés et
@@ -401,7 +419,23 @@ CATALOGUE += [dict(text=t, font='liberation', r=PHOTO, zone=z, si=si, texte=lamb
 # de Liberation en anneau fin qu'on ne voyait pas)
 CATALOGUE += [dict(text=t, font=f, r=T1, zone=z, fond=VERTS, tol=2, fam='unite') for t, f, z in
               [('m', 'noto', (91, 10, 14, 11)), ('°', 'noto', (94, 26, 10, 9)), ('°', 'noto', (94, 46, 10, 9))]]
-CATALOGUE += [(t, 'caveat', (320, 0, 0, 768, 464, 80, 160, 49, 33), None, 'nom_rider') for t in ['YAGGI']]
+# nom du rider à côté de son portrait (hub, choix du rider, WEAR) : écrit au feutre blanc penché, tourné de 20 à 36°,
+# cerné de gris foncé ; une case par nom dans la planche de la page 320,0 (palette 768,464), dessinée en quadrilatère
+# (49 x 33, SNOWMAN 48 x 32 sur deux lignes). Mêmes empreintes sur le PAL, le Remix et le disque américain.
+# Permanent Marker (le plus proche des polices libres : Caveat Brush, Kalam, Comic Relief essayés), amincie (trait du
+# feutre plus fin que la police) ; la dernière ligne et la dernière colonne de la case sont le bord du nom voisin de la
+# planche (vide : écartées de la mesure)
+NOMS_RIDERS = [('YAGGI', 80, 160, 49, 33), ('CINDY', 128, 160, 49, 33), ('JIN', 176, 160, 49, 33), ('IRIN', 80, 192, 49, 33),
+               ('BOSS', 128, 192, 49, 33), ('GRAY', 176, 192, 49, 33)]
+CATALOGUE += [dict(text=t, font='marker', r=(320, 0, 0, 768, 464, u, v, w, h), zone=(0, 0, w, h), fond=('lum', -1), vide=[(48, 0, w, h), (0, 32, w, h)],
+                   rots=(16, 20, 24, 28, 32, 36), force=dict(wg=-0.5, orad=1.0, sdx=0, sdy=0), fam='nom_rider') for t, u, v, w, h in NOMS_RIDERS]
+# SNOW / MAN sur deux lignes : SNOW en haut à gauche, MAN en bas à droite (coupe parallèle aux lignes, penchées de 30°)
+CATALOGUE += [dict(text='SNOW|MAN', font='marker', r=(320, 0, 0, 768, 464, 128, 224, 48, 32), zone=(0, 0, 48, 32), fond=('lum', -1),
+                   rots=(24, 28, 32, 36), force=dict(wg=-0.5, orad=1.0, sdx=0, sdy=0), fam='nom_rider')]
+# noms des riders ajoutés par le Remix (mod crew : Noto Sans Black Italic tourné de 14°, blanc cerné de noir), page
+# 960,256 (cases 49 x 33 à u = 0, 48, 96, v = 96)
+CATALOGUE += [dict(text=t, font='noto', r=(960, 256, 0, 768, 464, u, 96, 49, 33), zone=(0, 0, 49, 33), fond=('lum', -1),
+                   vide=[(48, 0, 49, 33), (0, 32, 49, 33)], rots=(10, 12, 14, 16, 18), skews=(0,), fam='nom_crew') for t, u in (('JICCHI', 0), ('NICK', 48), ('KELLY', 96))]
 # écran BOARD : types de planche, MAX, pilules du style (texte jaune saturé sur pilule bleu-gris)
 CATALOGUE += [(t, 'marker', (320, 256, 0, 960, 455, u, 240, 64, 16), None, 'type') for t, u in [('TYPE-1', 0), ('TYPE-2', 64), ('TYPE-3', 128), ('SPECIAL', 192)]]
 CATALOGUE += [('MAX', 'marker', (960, 256, 0, 960, 455, 160, 104, 64, 16), None, 'type')]
@@ -430,6 +464,14 @@ CATALOGUE += [
     ('UNCOOL!', NOTES, (320, 0, 0, 800, 466, 0, 96, 80, 16), 0x056d45aa, 'note'),
     ('FINISH', ['knewave', 'marker', 'caveat'], (320, 256, 0, 784, 461, 128, 32, 127, 31), 0x09b84f1b, 'fin'),
     ('TIME OVER', ['knewave', 'marker', 'caveat'], (320, 256, 0, 912, 461, 128, 64, 127, 31), 0xcafa89f0, 'fin'),
+    # les mêmes sur 32 lignes : le jeu dessine FINISH (et TIME OVER) en trois bandes (10, 6 et 16 lignes : v 32-42, 42-48,
+    # 48-64) ; la bande du bas va jusqu'à la 32e ligne, une recette de 31 lignes ne la couvrait pas (gpu.c : bande d'une
+    # recette plus haute) et le bas du FINISH d'origine restait en pixels sous le FINISH redessiné
+    ('FINISH', ['knewave', 'marker', 'caveat'], (320, 256, 0, 784, 461, 128, 32, 127, 32), 0x61ab1359, 'fin'),
+    ('TIME OVER', ['knewave', 'marker', 'caveat'], (320, 256, 0, 912, 461, 128, 64, 127, 32), 0x5074fc11, 'fin'),
+    # GAME OVER de la Compétition (au-dessus de RETRY / EXIT) : même planche que FINISH (u 128, v 96), palette tigrée orange,
+    # brun et blanc 992,464 ; famille à part pour ne pas déplacer les réglages de FINISH
+    ('GAME OVER', ['knewave', 'marker', 'caveat'], (320, 256, 0, 992, 464, 128, 96, 128, 32), 0x8c4660cf, 'gameover'),
     ('YOU WIN', ['knewave', 'luckiest', 'bangers'], (320, 0, 0, 848, 466, 0, 0, 127, 24), 0xf51393c0, 'resultat'),
     ('YOU LOSE', ['knewave', 'luckiest', 'bangers'], (320, 0, 0, 864, 466, 0, 24, 127, 24), 0x4aab6bba, 'resultat'),
     ('DRAW', ['knewave', 'luckiest', 'bangers'], (320, 0, 0, 880, 466, 0, 48, 127, 24), 0x9dacbf73, 'resultat'),
@@ -726,7 +768,8 @@ def _place16(x, y): return 1 if x >= 9 and y >= 6 else 0      # places 16 x 16 d
 
 
 SPLITS = {(t, 16, 16): _place16 for t in ['1|st', '2|nd', '3|rd', '4|th', '5|th', '6|th', '7|th', '8|th']}   # (texte, case) : propre à cette taille
-SPLITS.update({'km|/|h': _kmh, '/|8': lambda x, y: 1 if x + 0.5 >= 11.0 - 0.5 * y else 0, 'S|TOOLIE': lambda x, y: 1 if x >= 17 else 0})
+SPLITS.update({'SNOW|MAN': lambda x, y: 1 if y > 17 - 0.58 * (x - 26) else 0,   # MAN : sous la droite penchée comme les lignes
+               'km|/|h': _kmh, '/|8': lambda x, y: 1 if x + 0.5 >= 11.0 - 0.5 * y else 0, 'S|TOOLIE': lambda x, y: 1 if x >= 17 else 0})
 # morceaux de couleurs différentes : un calque (une recette) par morceau, même empreinte ; le moteur les superpose
 LAYERED = {'/|8'}
 
@@ -795,20 +838,22 @@ def fit_multi(font, text, t, c, alpha, fill):
         suf = fill.copy(); suf[:, :xc] = False
         if suf.sum() < 4 or (fill & ~suf).sum() < 4: return None
         masks = [fill & ~suf, suf]
-    P = []; C = []; segs_pc = []; segs_info = []
+    P = []; C = []; segs_pc = []; segs_info = []; rots = []
     for seg, f, m in zip(segs, fl, masks):
         ys, xs = np.nonzero(m); b0 = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1); best = None
         tracks = (0,) if len(seg) == 1 else (-0.04, 0, 0.05)
-        for skew in (0, -0.06, -0.12, 0.06, -0.2, 0.2, 0.35, 0.5):
+        for rot in ROTS:                                    # (texte tourné : SNOW / MAN des noms des riders)
+          for skew in ((0, -0.06, -0.12, 0.06, -0.2, 0.2, 0.35, 0.5) if ROTS == (0,) else SKEWS):
             for track in tracks:
                 for dx0 in (-0.5, 0, 0.5):
                     for dx1 in (-0.5, 0, 0.5):
                         for dy0 in (-0.5, 0):
                             box = (b0[0] + dx0, b0[1] + dy0, b0[2] + dx1, b0[3])
-                            Pp, _ = place(f, seg, skew, track, box)
+                            Pp, _ = place(f, seg, skew, track, box, rot)
                             v = iou(raster(Pp, W, H) >= 0.5, m)
-                            if not best or v > best[0]: best = (v, skew, track, box)
-        Pp, Cc = place(f, seg, best[1], best[2], best[3]); P += Pp; C += Cc; segs_pc.append((Pp, Cc)); segs_info.append((seg, best[1], best[2], best[3]))
+                            if not best or v > best[0]: best = (v, skew, track, box, rot)
+        Pp, Cc = place(f, seg, best[1], best[2], best[3], best[4]); P += Pp; C += Cc; segs_pc.append((Pp, Cc)); segs_info.append((seg, best[1], best[2], best[3]))
+        rots.append(best[4])
     if text in LAYERED:
         lab = np.array([[SPLITS[text](x, y) for x in range(W)] for y in range(H)])
         out = []
@@ -819,7 +864,7 @@ def fit_multi(font, text, t, c, alpha, fill):
         sc = iou(raster(P, W, H) >= 0.5, fill)
         return dict(out[0], score=sc, ombre_score=min(r['ombre_score'] for r in out), layers=out, segs=segs_info)
     R = finish(P, C, t, c, alpha, fill, masks[0])
-    if R: R['segs'] = segs_info
+    if R: R['segs'] = segs_info; R['rot'] = rots[0]          # (tourné : pas réaligné par aligne)
     return R
 
 
@@ -936,10 +981,15 @@ def harmonise(recs, polices, rapport):
 # était étiré dans la boîte d'encre du pixel du jeu (un « 1 » de 2 texels, un « b » décalé, des écarts irréguliers)
 NATUREL = {'petite', 'systeme', 'chrono', 'chrono12', 'chronorank', 'gros', 'chiffres24', 'juges', 'bulle', 'chiffres16', 'graffiti'}
 ALIGNE = {('chrono', 16): (2, 15), ('systeme', 8): (1, 7), ('etiq8', 8): (1, 7), ('petite', 12): (1, 10)}   # (haut des capitales, ligne de base)
+# boîte d'un texte imposée (x0, x1, haut des capitales, ligne de base) quand l'ajustement l'a rapetissé : IRIN du classement
+# (encre de l'original x 1-35, y 0-11 comme BOSS ou NICK ; l'ajustement donnait des capitales de 6 texels au lieu de 8)
+BOITE_TEXTE = {0xf2ec2a47: (1.5, 35.5, 2, 10)}
 # colonnes du HUD de course (correction d'affichage seule : l'exe décale les cases à l'écran, le jeu ne change pas) : les
 # valeurs des lignes SECT1-3 (cases 8 x 8 à partir de x + 28 de l'étiquette, pas 8) sont posées à x + 34, au même x que
 # la valeur de TIME (étiquette TIME de 32 texels, SECT de 24) ; le bloc RECORD (valeurs à x + 24) est déjà aligné
-COLONNES = [(('SECT1', 'SECT2', 'SECT3'), 'etiq8', 8, 8, 28, 8, 8, 6)]   # (textes ancres, famille, case w, h, dx de la 1re, pas, nombre, décalage)
+# (textes ancres, famille, case w, h, dx de la 1re, pas, nombre, décalage) ; SAVE du menu de fin de manche : sur l'axe des autres mots
+COLONNES = [(('SECT1', 'SECT2', 'SECT3'), 'etiq8', 8, 8, 28, 8, 8, 6),
+            (('SAVE',), 'menufin', 32, 16, 0, 1, 1, -4)]
 
 
 def _arr(v, pas=1.0): return round(v / pas) * pas
@@ -1128,6 +1178,7 @@ def aligne(G, fonts, rapport):
                 R.update(C0=C, box=(a, y0, b, y1)); rapport.append('    aligné %-12s %2dx%2d : %-14s boîte y %d-%d' % (fam, W, H, R['text'], y0, y1)); continue
             Yb, Hc = (force[1], force[1] - force[0]) if force else (_arr(I['Yb']), max(1, _arr(I['Hc'])))
             Yc, Yb = bornes(Yb - Hc, Yb); a, b = xb(I['x0'], I['x1'])
+            if R.get('sum') in BOITE_TEXTE: a, b, Yc, Yb = BOITE_TEXTE[R['sum']]
             (_, C, gi), (ka, kd) = pose_texte(font, R['text'], R['skew'], R['track'], a, b, Yc, Yb, I['cap'], lo_y, hi_y)
             s = (Yb - Yc) / I['cap']; C = aplanir(C, gi, [Yb, Yc, Yb - I['xh'] * s], _tol(Yc, Yb))
             R.update(C0=C, box=(a, Yc, b, Yb))
@@ -1265,6 +1316,7 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
     if not variants: print('  absent  %-14s (partielle)' % nom); return out
     for hz, (tz, dec) in variants.items():
         t = tz.copy(); t[fond_masque(tz, ent.get('fond'), ent.get('tol', 3), ent.get('texte'))] = 0
+        for x0, y0, x1, y1 in ent.get('vide', ()): t[y0:y1, x0:x1] = 0   # bouts des cases voisines (empreinte inchangée)
         if (t != 0).sum() < 4: print('  rejeté %-14s %08x (zone vide hors du fond)' % (nom, hz)); continue
         global ROTS, SKEWS
         ROTS = tuple(ent.get('rots', (0,))); SKEWS = tuple(ent.get('skews', (0, -0.06, -0.12, 0.06)))
@@ -1273,6 +1325,10 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
         if not R or R['score'] < SEUILS.get((ent.get('fam'), nom), SEUILS.get((ent.get('fam'), None), SEUIL)): print('  rejeté %-14s %08x %s' % (nom, hz, R and round(R['score'], 2))); continue
         if ent.get('force'):                                  # contour / ombre imposés (fond trop sombre pour les mesurer)
             R.update(ent['force']); R['contours'] = contain(R['C0'], zw, zh, R['orad'] + max(0, R['wg']), R['sdx'], R['sdy'])
+        if ent.get('centre') is not None and R.get('box') is not None:   # encre centrée sur x = centre de la case (mots d'un menu)
+            d = ent['centre'] - (R['box'][0] + R['box'][2]) / 2; b = R['box']
+            R['box'] = (b[0] + d, b[1], b[2] + d, b[3]); R['C0'] = [[(x + d, y, on) for x, y, on in c] for c in R['C0']]
+            R['contours'] = contain(R['C0'], zw, zh, R['orad'] + max(0, R['wg']), R['sdx'], R['sdy'])
         print('%-18s %08x  recouvrement %.2f  silhouette %.2f  penche %.2f  espace %.2f  contour %.1f  ombre (%d,%d)  graisse %+.2f  %s (partielle)' % (
             R['text'], hz, R['score'], R['ombre_score'], R['skew'], R['track'], R['orad'], R['sdx'], R['sdy'], R['wg'], ent.get('fam') or ''))
         for tp, (r, dx, dy) in zip(dec, pieces):
@@ -1455,6 +1511,46 @@ def _planche(t, v):
                 shadow=col(autre[0] if autre else plein), stp_f=False, stp_s=False, sdx=0, sdy=0, orad=0.6, wg=0, calque=False)
 
 
+def _iso(m):
+    """contours fermés de la ligne de niveau 0,5 d'un masque (carrés marchants entre les centres des texels) : les marches
+    d'escalier du pixel deviennent des diagonales, rien d'autre n'est arrondi. Sens de parcours : intérieur à gauche (trous
+    en sens inverse, règle non nulle)"""
+    H, W = m.shape; g = np.zeros((H + 2, W + 2), bool); g[1:-1, 1:-1] = m
+    segs = {}
+    def mil(a, b): return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    for y in range(H + 1):
+        for x in range(W + 1):
+            c = [(x - 0.5, y - 0.5), (x + 0.5, y - 0.5), (x + 0.5, y + 0.5), (x - 0.5, y + 0.5)]   # coins : centres des texels
+            v = [g[y, x], g[y, x + 1], g[y + 1, x + 1], g[y + 1, x]]
+            k = sum(b << i for i, b in enumerate(v))
+            if k in (0, 15): continue
+            e = [mil(c[0], c[1]), mil(c[1], c[2]), mil(c[2], c[3]), mil(c[3], c[0])]   # haut, droite, bas, gauche
+            # arêtes : (entrée, sortie) avec l'intérieur à gauche du sens de parcours (y vers le bas)
+            T = {1: [(0, 3)], 2: [(1, 0)], 3: [(1, 3)], 4: [(2, 1)], 5: [(0, 1), (2, 3)], 6: [(2, 0)], 7: [(2, 3)], 8: [(3, 2)],
+                 9: [(0, 2)], 10: [(1, 2), (3, 0)], 11: [(1, 2)], 12: [(3, 1)], 13: [(0, 1)], 14: [(3, 0)]}[k]
+            for a, b in T: segs[e[a]] = e[b]
+    out = []
+    while segs:
+        p0, q = segs.popitem(); P = [p0]
+        while q != p0 and q in segs: P.append(q); q = segs.pop(q)
+        Q = [P[i] for i in range(len(P)) if (P[i - 1][0] - P[i][0]) * (P[(i + 1) % len(P)][1] - P[i][1]) != (P[i - 1][1] - P[i][1]) * (P[(i + 1) % len(P)][0] - P[i][0])]
+        if len(Q) >= 3: out.append([(x, y, 1) for x, y in Q])
+    return out
+
+
+def _bulle_hub(t):
+    """bulle blanche dentelée du hub (titre de la musique) : silhouette noire (tous les texels opaques), puis l'intérieur
+    blanc (texels clairs), tracés le long des texels du jeu ; couleurs des lignes : médianes des texels du jeu"""
+    c = rgb(t); op = t != 0; blanc = op & (c.min(-1) >= 20); noir = op & ~blanc; H = t.shape[0]
+    def lignes(m, defaut):
+        out = []
+        for j in range(H):
+            cc = c[j][m[j]]
+            out.append(tuple(int(round(v)) for v in np.median(cc, 0)) if len(cc) else defaut)   # (médiane : le gris d'anticrénelage ne voile pas les lignes du bord)
+        return out
+    return [(_iso(op), lignes(noir, (1, 1, 1))), (_iso(blanc), lignes(blanc, (31, 31, 31)))]
+
+
 def formes(dumps, fonts):
     out = []; vus = set()
     for els, vr in dumps:                                           # grand START du Remix, flèche des places, planches
@@ -1475,6 +1571,10 @@ def formes(dumps, fonts):
                 t = decode(vr, r)
                 if (t != 0).mean() >= 0.8 and len(np.unique(t[t != 0])) <= 3 and (fnv(t), 48, 12) not in vus:
                     vus.add((fnv(t), 48, 12)); out.append(_planche(t, v0)); print('%-17s %08x' % (SILHOUETTES[v0][0], fnv(t)))
+            elif (w, h, e['px'], e['py'], e['cx'], e['cy'], u0, v0) == (144, 48, 448, 256, 768, 455, 0, 144):   # bulle du hub
+                t = decode(vr, r)
+                if (fnv(t), 144, 48) not in vus and (t != 0).mean() >= 0.6:
+                    vus.add((fnv(t), 144, 48)); out += _calques('bulle du hub', [(fnv(t), 0)], 144, 48, _bulle_hub(t)); print('bulle du hub      %08x' % fnv(t))
             elif (w, h, e['cx'], e['cy'], u0, v0) == (16, 16, 832, 461, 200, 120):
                 t = decode(vr, r)
                 if (fnv(t), 16, 16) not in vus: vus.add((fnv(t), 16, 16)); out.append(_fleche(t)); print('flèche            %08x' % fnv(t))
