@@ -36,15 +36,25 @@
  *   White Resort (piste 0) : la poche 44 est plus longue (pas un raccourci). Les autres pistes n'ont pas
  *   d'embranchement.
  *
- * Dessin : par-dessus l'image affichée (après neige, éclairage, sensation de vitesse), dans un cadre semi-transparent
- * à gauche sous les temps SECT : la piste à venir (quelques secondes), le haut tourné vers la suite du parcours
- * (point de la piste ~9000 unités plus loin, lissé), le joueur en flèche tournée selon sa direction, les adversaires
- * en points de couleur. Image 16:9 de course (compressée en largeur, étirée par la fenêtre) : dessin compressé
- * d'autant. Réglage : onglet JEU du menu F1 (« GPS du parcours », activé par
+ * Dessin : par-dessus l'image affichée (après neige, éclairage, sensation de vitesse), dans un cadre sombre à gauche
+ * sous les temps SECT : la piste à venir (5 à 6 s), vue de dessus (x du jeu à droite, z en haut : vérifié en tenant
+ * Droite, le rider part vers la droite de la carte), le haut tourné vers la suite du parcours (point de la piste ~9000
+ * unités plus loin, lissé) ; sol clair à contour sombre net (couverture 4 x 4 ou 2 x 2 points par pixel, contour par
+ * élargissement), raccourcis en orange ; le joueur : sa tête (portrait du menu, visages.c) dans un rond jaune et une
+ * pointe dans le sens de son déplacement ; adversaires du Boarder Cross : leurs têtes (comme le radar du Remix), ou la
+ * couleur de leur carré sur la barre S ... F quand le disque n'a pas leur portrait. Image 16:9 de course (compressée en
+ * largeur, étirée par la fenêtre) : dessin compressé d'autant.
+ * Corrigé le 8 décembre 2026 (« le tracé il suit pas ») : (1) le sol d'un segment déborde derrière les barrières dans
+ * les virages : seul le sol entre les bords est dessiné (clip_to_walls) ; (2) en MIRROR le jeu retourne la piste après
+ * l'avoir chargée : le cache est refait quand l'empreinte de la piste change (track_sig) ; (3) la flèche du joueur
+ * tournait à l'envers de son écart avec la carte. Vérifié : le joueur est sur le sol dessiné à chaque image (GPS_TRACE,
+ * White Resort normal et MIRROR, Freezing Point, Boarder Cross).
+ * Réglage : onglet JEU du menu F1 (« GPS du parcours », activé par
  * défaut, gps_parcours= dans cb2native.ini), touche F4. Adresses européennes seulement (comme la jauge des figures). */
 #include "psx.h"
 #include "menu.h"
 #include "journal.h"
+#include "visages.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,18 +92,21 @@ static const GpsOvl OVL[3] = {
 #define FICHE_SIZE   4744u
 #define R_FICHE      18728u                       /* rider SBC2 : fiche du concurrent qu'il représente */
 #define G_TRACK      0x8005741Cu                  /* s16 : piste de l'épreuve en cours */
+#define G_RIDER      0x80057408u                  /* s16 : rider du joueur */
+static const u32 OVL_MIRROR[3] = { 0, 0x8008F2E4u, 0x800987B8u };   /* s32 : -1 si la piste est en miroir (sbc2_b.c, free_b.c) */
 #define FILE_TABLE   0x800583E8u                  /* table des fichiers de l'exe (8 octets : MSF BCD, taille) */
 #define NPC_FILE0    301                          /* DATA/CHR/AI/AS3.NPC (piste 0) … AS5.NPC (piste 9) */
 
 
 /* ------------------------------------------------------------------ piste en cache (refaite à chaque nouvelle piste) */
 #define MAXSEG 512
-typedef struct { s16 x0, z0, x1, z1, x2, z2; } Tri;     /* relatif à l'origine du segment, vu de dessus */
+typedef struct { s16 x0, z0, x1, z1, x2, z2; u8 in; } Tri;   /* relatif à l'origine du segment, vu de dessus ; in : entre les bords */
 typedef struct {
     s32 ox, oz;                     /* origine */
     float cx, cz;                   /* milieu du sol (centre de la boîte des triangles) */
     s16 nb[3];
     int tri0, ntri;                 /* triangles du sol */
+    int xt0, nxt;                   /* morceaux de triangles coupés par un bord (côté piste), après les autres */
     u8 cpu, cut;                    /* passage des riders de l'ordinateur ; 1 : raccourci */
     s16 fw[6]; u8 nfw;              /* suivants (sens de la course) */
     s16 bw[6]; u8 nbw;              /* précédents */
@@ -101,12 +114,15 @@ typedef struct {
 } Seg;
 static struct {
     int ok, ovl, track, n;
-    u32 segs;
+    u32 segs, sig;
     Seg s[MAXSEG];
     Tri *tri; int ntri, cap;
     struct { int n; float x[64], z[64]; s16 seg0, seg1; } rail[2]; int nrail;
     int icons; struct { float x, z; u8 kind; } icon[16];   /* kind 0 : saut, 1 : tuyau */
 } T;
+
+/* t-ième triangle du segment g : les siens, puis les morceaux coupés au bord */
+#define TRI_AT(g, t) ((t) < (g)->ntri ? (g)->tri0 + (t) : (g)->xt0 + (t) - (g)->ntri)
 
 static float fdist(float ax, float az, float bx, float bz) { float dx = ax - bx, dz = az - bz; return sqrtf(dx * dx + dz * dz); }
 
@@ -122,7 +138,7 @@ static void add_tri(s16 a, s16 b, s16 c, s16 d, s16 e, s16 f) {
         int nc = T.cap ? T.cap * 2 : 8192; Tri *nt = realloc(T.tri, sizeof(Tri) * (size_t)nc);
         if (!nt) return; T.tri = nt; T.cap = nc;
     }
-    Tri *t = &T.tri[T.ntri++]; t->x0 = a; t->z0 = b; t->x1 = c; t->z1 = d; t->x2 = e; t->z2 = f;
+    Tri *t = &T.tri[T.ntri++]; t->x0 = a; t->z0 = b; t->x1 = c; t->z1 = d; t->x2 = e; t->z2 = f; t->in = 1;
 }
 static void seg_mesh(int k, u32 s) {
     Seg *g = &T.s[k];
@@ -157,8 +173,9 @@ static void seg_mesh(int k, u32 s) {
 
 /* trajectoires des riders de l'ordinateur (fichier .NPC du disque) : segments où ils passent, passages a -> b */
 static u8 *npc_next;                               /* n x 8 : s16 segment suivant de chaque couloir */
+static s32 *npc_pts;                               /* n x 8 x (x, z) : point de chaque couloir (+0 x[8], +32 z[8]) */
 static int npc_read(int track, int n) {
-    free(npc_next); npc_next = 0;
+    free(npc_next); npc_next = 0; free(npc_pts); npc_pts = 0;
     if (track < 0 || track > 9) return 0;
     u32 e = FILE_TABLE + 8u * (u32)(NPC_FILE0 + track), w = r32(e), size = r32(e + 4);
     if (size != (u32)n * 144u) return 0;
@@ -169,6 +186,13 @@ static int npc_read(int track, int n) {
     for (u32 o = 0; o < size; o += 2048) if (!cd_read_sector_user((u32)lba + o / 2048, buf + o)) { free(buf); return 0; }
     npc_next = malloc((size_t)n * 16); if (!npc_next) { free(buf); return 0; }
     for (int k = 0; k < n; k++) memcpy(npc_next + 16 * k, buf + 144 * k + 96, 16);
+    npc_pts = malloc((size_t)n * 64);
+    if (npc_pts)
+        for (int k = 0; k < n; k++) for (int l = 0; l < 8; l++) {
+            const u8 *x = buf + 144 * k + 4 * l, *z = buf + 144 * k + 32 + 4 * l;
+            npc_pts[(8 * k + l) * 2] = (s32)(x[0] | x[1] << 8 | x[2] << 16 | (u32)x[3] << 24);
+            npc_pts[(8 * k + l) * 2 + 1] = (s32)(z[0] | z[1] << 8 | z[2] << 16 | (u32)z[3] << 24);
+        }
     free(buf);
     return 1;
 }
@@ -199,6 +223,186 @@ static void dist_to_end(float *d, const u8 *only) {
     }
 }
 
+/* Le sol d'un segment déborde souvent de la piste : dans les virages, de grands triangles continuent derrière les
+ * barrières (White Resort, segments 21-27 : le sol fait 12 000 à 14 000 de large, la piste entre les barrières 6 000).
+ * Seuls comptent les triangles qu'on atteint depuis les trajectoires des riders de l'ordinateur sans franchir un bord
+ * (mur) : remplissage de proche en proche par les côtés communs des triangles, arrêté par les bords des segments
+ * voisins (couchés sur le côté ou le coupant). Bords : liste +24 du segment (+20 : nombre) de numéros de faces (table
+ * COL_FACES, 6 octets : sommets a, b, type), sommets en COL_VERTS (8 octets : x, z). */
+typedef struct { float ax, az, bx, bz; } Wall;
+typedef struct { s32 k[4]; int tri, side; } Edge;
+static int edge_cmp(const void *a, const void *b) {
+    const Edge *x = a, *y = b;
+    for (int i = 0; i < 4; i++) if (x->k[i] != y->k[i]) return x->k[i] < y->k[i] ? -1 : 1;
+    return 0;
+}
+static float tri_c[3][2];
+static void tri_world(int i, int k) {
+    const Tri *q = &T.tri[i]; const Seg *g = &T.s[k];
+    tri_c[0][0] = (float)(g->ox + q->x0); tri_c[0][1] = (float)(g->oz + q->z0);
+    tri_c[1][0] = (float)(g->ox + q->x1); tri_c[1][1] = (float)(g->oz + q->z1);
+    tri_c[2][0] = (float)(g->ox + q->x2); tri_c[2][1] = (float)(g->oz + q->z2);
+}
+static int pt_in_tri(float x, float z) {
+    int pos = 0, neg = 0;
+    for (int i = 0; i < 3; i++) {
+        int m = (i + 1) % 3;
+        float c = (tri_c[m][0] - tri_c[i][0]) * (z - tri_c[i][1]) - (tri_c[m][1] - tri_c[i][1]) * (x - tri_c[i][0]);
+        if (c > 0) pos++; else if (c < 0) neg++;
+    }
+    return !pos || !neg;
+}
+/* le côté (px, pz)-(qx, qz) est-il couché sur le bord w ou le coupe-t-il ? */
+static int edge_blocked(const Wall *w, float px, float pz, float qx, float qz) {
+    float dx = w->bx - w->ax, dz = w->bz - w->az, l = sqrtf(dx * dx + dz * dz); if (l < 1) return 0;
+    float ux = dx / l, uz = dz / l;
+    float dp = (px - w->ax) * uz - (pz - w->az) * ux, dq = (qx - w->ax) * uz - (qz - w->az) * ux;
+    if (fabsf(dp) < 120 && fabsf(dq) < 120) {                   /* le long du bord : chevauchement des projections */
+        float tp = (px - w->ax) * ux + (pz - w->az) * uz, tq = (qx - w->ax) * ux + (qz - w->az) * uz;
+        float lo = fmaxf(fminf(tp, tq), 0), hi = fminf(fmaxf(tp, tq), l);
+        return hi - lo > 0.3f * fabsf(tq - tp) ? 1 : 0;
+    }
+    if ((dp > 0) == (dq > 0)) return 0;                           /* coupé : les deux bouts de part et d'autre */
+    float ea = (w->ax - px) * (qz - pz) - (w->az - pz) * (qx - px), eb = (w->bx - px) * (qz - pz) - (w->bz - pz) * (qx - px);
+    return (ea > 0) != (eb > 0) ? 2 : 0;
+}
+typedef struct { int seg; Tri t; } XTri;
+static int xtri_cmp(const void *a, const void *b) { return ((const XTri *)a)->seg - ((const XTri *)b)->seg; }
+static void clip_to_walls(int ovl, u32 segs, int npc) {
+    int n = T.n, N = T.ntri;
+    for (int i = 0; i < N; i++) T.tri[i].in = 1;
+    if (!npc || !npc_pts || N <= 0) return;
+    /* bords de chaque segment */
+    static int w0[MAXSEG + 1];
+    u32 vtab = r32(OVL[ovl].verts), ftab = r32(OVL[ovl].verts + 4);
+    int nw = 0;
+    for (int k = 0; k < n; k++) { u32 s = segs + 56u * (u32)k; nw += ptr_ok(r32(s + 24)) ? r16(s + 20) : 0; }
+    Wall *W = malloc(sizeof(Wall) * (size_t)(nw + 1)); int *segof = malloc(sizeof(int) * (size_t)N);
+    Edge *E = malloc(sizeof(Edge) * (size_t)N * 3); int *nbr = malloc(sizeof(int) * (size_t)N * 3), *q = malloc(sizeof(int) * (size_t)N);
+    u8 *in = calloc((size_t)N, 1);
+    if (!W || !segof || !E || !nbr || !q || !in || !ptr_ok(vtab) || !ptr_ok(ftab)) { free(W); free(segof); free(E); free(nbr); free(q); free(in); return; }
+    nw = 0;
+    for (int k = 0; k < n; k++) {
+        u32 s = segs + 56u * (u32)k, wl = r32(s + 24); int c = ptr_ok(wl) ? r16(s + 20) : 0;
+        w0[k] = nw;
+        for (int i = 0; i < c; i++) {
+            u32 f = ftab + 6u * r16(wl + 2u * (u32)i), a = vtab + 8u * r16(f), b = vtab + 8u * r16(f + 2);
+            Wall *w = &W[nw++]; w->ax = (float)s32r(a); w->az = (float)s32r(a + 4); w->bx = (float)s32r(b); w->bz = (float)s32r(b + 4);
+        }
+    }
+    w0[n] = nw;
+    /* côtés communs (mêmes coordonnées dans le monde) */
+    for (int k = 0; k < n; k++) for (int t = 0; t < T.s[k].ntri; t++) segof[T.s[k].tri0 + t] = k;
+    for (int i = 0; i < N; i++) {
+        tri_world(i, segof[i]);
+        for (int e = 0; e < 3; e++) {
+            s32 ax = (s32)tri_c[e][0], az = (s32)tri_c[e][1], bx = (s32)tri_c[(e + 1) % 3][0], bz = (s32)tri_c[(e + 1) % 3][1];
+            Edge *d = &E[3 * i + e]; int sw = ax > bx || (ax == bx && az > bz);
+            d->k[0] = sw ? bx : ax; d->k[1] = sw ? bz : az; d->k[2] = sw ? ax : bx; d->k[3] = sw ? az : bz; d->tri = i; d->side = e;
+            nbr[3 * i + e] = -1;
+        }
+    }
+    qsort(E, (size_t)N * 3, sizeof(Edge), edge_cmp);
+    for (int i = 0; i + 1 < N * 3; i++)
+        if (!edge_cmp(&E[i], &E[i + 1])) { nbr[3 * E[i].tri + E[i].side] = E[i + 1].tri; nbr[3 * E[i + 1].tri + E[i + 1].side] = E[i].tri; }
+    /* départs : triangles sous les points des 8 couloirs de chaque segment (x opposés si le jeu a retourné la piste :
+     * le sens qui tombe le plus souvent sur le sol) */
+    int hits[2] = { 0, 0 };
+    for (int sg = 0; sg < 2; sg++)
+        for (int k = 0; k < n; k++) for (int l = 0; l < 8; l += 3) {
+            float x = (float)npc_pts[(8 * k + l) * 2] * (sg ? -1.f : 1.f), z = (float)npc_pts[(8 * k + l) * 2 + 1];
+            for (int t = 0; t < T.s[k].ntri; t++) { tri_world(T.s[k].tri0 + t, k); if (pt_in_tri(x, z)) { hits[sg]++; break; } }
+        }
+    float sgn = hits[1] > hits[0] ? -1.f : 1.f;
+    int nq = 0;
+    for (int k = 0; k < n; k++) for (int l = 0; l < 8; l++) {
+        float x = (float)npc_pts[(8 * k + l) * 2] * sgn, z = (float)npc_pts[(8 * k + l) * 2 + 1];
+        for (int t = 0; t < T.s[k].ntri; t++) {
+            int i = T.s[k].tri0 + t; tri_world(i, k);
+            if (pt_in_tri(x, z)) { if (!in[i]) { in[i] = 1; q[nq++] = i; } break; }
+        }
+    }
+    /* remplissage, arrêté par les bords des segments des deux triangles et de leurs voisins */
+    typedef struct { int j, w, i; } Cut;
+    Cut *cut = malloc(sizeof(Cut) * (size_t)N * 3); int ncut = 0;
+    for (int qi = 0; qi < nq; qi++) {
+        int i = q[qi], k = segof[i]; tri_world(i, k);
+        float c[3][2]; memcpy(c, tri_c, sizeof c);
+        for (int e = 0; e < 3; e++) {
+            int j = nbr[3 * i + e]; if (j < 0 || in[j]) continue;
+            float px = c[e][0], pz = c[e][1], qx = c[(e + 1) % 3][0], qz = c[(e + 1) % 3][1];
+            int ks[8], nk = 0, blocked = 0; ks[nk++] = k; if (segof[j] != k) ks[nk++] = segof[j];
+            for (int m = 0; m < 3; m++) if (T.s[k].nb[m] >= 0) ks[nk++] = T.s[k].nb[m];
+            int bw = -1;
+            for (int a = 0; a < nk && !blocked; a++) for (int w = w0[ks[a]]; w < w0[ks[a] + 1] && !blocked; w++) { blocked = edge_blocked(&W[w], px, pz, qx, qz); bw = w; }
+            if (!blocked) { in[j] = 1; q[nq++] = j; }
+            else if (blocked == 2 && cut && ncut < N * 3) { cut[ncut].j = j; cut[ncut].w = bw; cut[ncut].i = i; ncut++; }
+        }
+    }
+    /* triangles coupés par un bord, à côté du sol gardé : on en garde la partie du côté de la piste (le bord net
+     * au lieu de dents de scie) */
+    XTri *xt = malloc(sizeof(XTri) * (size_t)(ncut * 2 + 1)); int nxt = 0;
+    u8 *done = calloc((size_t)N, 1);
+    for (int c = 0; xt && done && c < ncut; c++) {
+        int j = cut[c].j; if (in[j] || done[j]) continue;
+        done[j] = 1;
+        const Wall *w = &W[cut[c].w];
+        tri_world(cut[c].i, segof[cut[c].i]);
+        float gx = (tri_c[0][0] + tri_c[1][0] + tri_c[2][0]) / 3, gz = (tri_c[0][1] + tri_c[1][1] + tri_c[2][1]) / 3;
+        #define SIDE(x, z) (((x) - w->ax) * (w->bz - w->az) - ((z) - w->az) * (w->bx - w->ax))
+        float ref = SIDE(gx, gz);
+        tri_world(j, segof[j]);
+        float o[5][2]; int no = 0;
+        for (int e = 0; e < 3; e++) {
+            float *A = tri_c[e], *B = tri_c[(e + 1) % 3]; float sa = SIDE(A[0], A[1]) * ref, sb = SIDE(B[0], B[1]) * ref;
+            if (sa >= 0) { o[no][0] = A[0]; o[no][1] = A[1]; no++; }
+            if ((sa >= 0) != (sb >= 0) && no < 5) { float t = sa / (sa - sb); o[no][0] = A[0] + (B[0] - A[0]) * t; o[no][1] = A[1] + (B[1] - A[1]) * t; no++; }
+        }
+        #undef SIDE
+        const Seg *g = &T.s[segof[j]];
+        for (int f = 1; f + 1 < no; f++) {
+            XTri *x = &xt[nxt++]; x->seg = segof[j];
+            x->t.x0 = (s16)(o[0][0] - g->ox); x->t.z0 = (s16)(o[0][1] - g->oz);
+            x->t.x1 = (s16)(o[f][0] - g->ox); x->t.z1 = (s16)(o[f][1] - g->oz);
+            x->t.x2 = (s16)(o[f + 1][0] - g->ox); x->t.z2 = (s16)(o[f + 1][1] - g->oz); x->t.in = 1;
+        }
+    }
+    int kept = 0;
+    for (int k = 0; k < n; k++) {
+        int any = 0; for (int t = 0; t < T.s[k].ntri; t++) any |= in[T.s[k].tri0 + t];
+        for (int t = 0; t < T.s[k].ntri; t++) { int i = T.s[k].tri0 + t; T.tri[i].in = any ? in[i] : 1; kept += T.tri[i].in; }
+    }
+    if (xt && nxt) {
+        qsort(xt, (size_t)nxt, sizeof(XTri), xtri_cmp);
+        for (int a = 0; a < nxt; ) {
+            int k = xt[a].seg, b = a; Seg *g = &T.s[k];
+            g->xt0 = T.ntri;
+            for (; b < nxt && xt[b].seg == k; b++) { const Tri *t = &xt[b].t; add_tri(t->x0, t->z0, t->x1, t->z1, t->x2, t->z2); }
+            g->nxt = T.ntri - g->xt0; a = b;
+        }
+    }
+    journal("GPS : piste %d, %d bords ; sol gardé entre les bords : %d triangles sur %d, %d morceaux coupés au bord (couloirs%s)",
+            T.track, nw, kept, N, nxt, sgn < 0 ? " retournés : miroir" : "");
+    free(xt); free(done); free(cut);
+    free(W); free(segof); free(E); free(nbr); free(q); free(in);
+}
+/* milieu du sol gardé de chaque segment (boîte des triangles) */
+static void seg_centres(void) {
+    for (int k = 0; k < T.n; k++) {
+        Seg *g = &T.s[k]; float mnx = 0, mxx = 0, mnz = 0, mxz = 0; int any = 0;
+        for (int t = 0; t < g->ntri + g->nxt; t++) {
+            const Tri *q = &T.tri[TRI_AT(g, t)]; if (!q->in) continue;
+            s16 xs[3] = { q->x0, q->x1, q->x2 }, zs[3] = { q->z0, q->z1, q->z2 };
+            for (int j = 0; j < 3; j++) {
+                if (!any) { mnx = mxx = xs[j]; mnz = mxz = zs[j]; any = 1; }
+                if (xs[j] < mnx) mnx = xs[j]; if (xs[j] > mxx) mxx = xs[j];
+                if (zs[j] < mnz) mnz = zs[j]; if (zs[j] > mxz) mxz = zs[j];
+            }
+        }
+        if (any) { g->cx = (float)g->ox + (mnx + mxx) / 2; g->cz = (float)g->oz + (mnz + mxz) / 2; }
+    }
+}
+
 static void build(int ovl, u32 segs) {
     memset(&T.s, 0, sizeof T.s); T.ntri = 0; T.nrail = 0; T.icons = 0; T.ok = 0;
     int n = (int)r32(segs - 4);
@@ -213,6 +417,8 @@ static void build(int ovl, u32 segs) {
     /* sens de la course : passages des riders de l'ordinateur (aller-retour entre deux segments : ignorés, couloirs
      * inutilisés de Dive into the Cave), sinon du plus petit numéro au plus grand */
     int npc = npc_read(T.track, n);
+    clip_to_walls(ovl, segs, npc);
+    seg_centres();
     static u8 cpu_ab[MAXSEG][MAXSEG / 8];
     memset(cpu_ab, 0, sizeof cpu_ab);
     if (npc) {
@@ -282,22 +488,85 @@ static void build(int ovl, u32 segs) {
     }
     journal("GPS : piste %d (%s) : %d segments, %d triangles du sol, trajectoires des riders de l'ordinateur %s",
             T.track, ovl == 1 ? "Boarder Cross" : "Free Style", n, T.ntri, npc ? "lues" : "absentes");
+    {   /* essais : GPS_DUMP=fichier : triangles du sol et bords (murs) de chaque segment, en coordonnées du monde */
+        const char *dp = getenv("GPS_DUMP"); FILE *df = dp ? fopen(dp, "w") : 0;
+        if (df) {
+            u32 vtab = r32(OVL[ovl].verts), ftab = r32(OVL[ovl].verts + 4);
+            for (int k = 0; k < n; k++) {
+                const Seg *g = &T.s[k];
+                for (int t = 0; t < g->ntri + g->nxt; t++) { const Tri *q = &T.tri[TRI_AT(g, t)];
+                    fprintf(df, "T %d %d %d %d %d %d %d %d\n", k, g->ox + q->x0, g->oz + q->z0, g->ox + q->x1, g->oz + q->z1, g->ox + q->x2, g->oz + q->z2, q->in); }
+                u32 s = segs + 56u * (u32)k, wl = r32(s + 24); int nw = r16(s + 20);
+                for (int w = 0; w < nw && ptr_ok(wl) && ptr_ok(vtab) && ptr_ok(ftab); w++) {
+                    u32 f = ftab + 6u * r16(wl + 2u * (u32)w); u32 a = vtab + 8u * r16(f), b = vtab + 8u * r16(f + 2);
+                    fprintf(df, "W %d %d %d %d %d %d\n", k, s32r(a), s32r(a + 4), s32r(b), s32r(b + 4), r16(f + 4));
+                }
+            }
+            fclose(df);
+        }
+    }
     T.ok = 1;
 }
 
 /* ------------------------------------------------------------------ état de l'image (relevé à chaque VBlank) */
-typedef struct { float x, z; u8 col; } Dot;
+typedef struct { float x, z; u8 col; s8 head; u32 rgb; } Dot;   /* head : tête (visages.c, ordre de la bande BOARDER), -1 : aucune */
 typedef struct {
     int on;
     float px, pz, head, motion;     /* joueur : position, cap de la carte, cap du déplacement (radians ; 0 : vers -z) */
     int seg;
     int nvis; s16 vis[MAXSEG];      /* segments à dessiner */
     int ndot; Dot dot[8];
-    int wide;
+    int wide, mirror;
+    s8 phead;                       /* tête du joueur */
 } View;
 static View V[2]; static volatile int vcur;
 static float hang, mang; static int hvalid, mvalid;   /* cap du déplacement, cap de la carte (radians) */
 static float histx[16], histz[16]; static int hn;
+
+/* empreinte de la piste en RAM : origines des segments et 1er sommet de leur sol. Le jeu retourne la piste après
+ * l'avoir chargée quand elle est en miroir (Mirror : x opposés, 0x8005742E) : le cache est alors refait. */
+static u32 track_sig(u32 segs) {
+    int n = (int)r32(segs - 4); if (n < 2 || n > MAXSEG) return 0;
+    u32 h = 2166136261u;
+    for (int k = 0; k < n; k++) {
+        u32 s = segs + 56u * (u32)k, t = r32(s + 32), o = ptr_ok(t) ? r32(t + 8) : 0, v = ptr_ok(o) ? r32(o) : 0;
+        h = (h ^ r32(s)) * 16777619u; h = (h ^ r32(s + 8)) * 16777619u;
+        if (ptr_ok(v)) h = (h ^ r32(v)) * 16777619u;
+    }
+    return h;
+}
+
+static s8 cpu_head(int slot, int gr, int phead) {
+    if (slot == phead && slot != gr) return (s8)gr;      /* le rider de l'ordinateur qui a la tête du joueur prend sa place */
+    if (slot == gr) return (s8)phead;
+    return (s8)slot;
+}
+
+/* couleur d'un concurrent du Boarder Cross sur la barre S ... F du jeu (SBC2 : 8 x { r, v, b, - }, sbc2_d.c) */
+static u32 slot_rgb(int slot) { u32 a = 0x8008DD88u + 4u * (u32)(slot & 7); return (u32)r8(a) << 16 | (u32)r8(a + 1) << 8 | r8(a + 2); }
+
+/* (x, z) est-il sur un triangle du sol du segment seg ou d'un segment voisin ? (essais : GPS_TRACE) */
+static int ground_in(int k, float x, float z) {
+    const Seg *g = &T.s[k]; float lx = x - (float)g->ox, lz = z - (float)g->oz;
+    for (int t = 0; t < g->ntri + g->nxt; t++) {
+        const Tri *q = &T.tri[TRI_AT(g, t)]; if (!q->in) continue;
+        float X[3] = { q->x0, q->x1, q->x2 }, Z[3] = { q->z0, q->z1, q->z2 }; int pos = 0, neg = 0;
+        for (int i = 0; i < 3; i++) {
+            int m = (i + 1) % 3; float c = (X[m] - X[i]) * (lz - Z[i]) - (Z[m] - Z[i]) * (lx - X[i]);
+            if (c > 0) pos++; else if (c < 0) neg++;
+        }
+        if (!pos || !neg) return 1;
+    }
+    return 0;
+}
+static int ground_at(int seg, float x, float z) {
+    if (ground_in(seg, x, z)) return 1;
+    const Seg *g = &T.s[seg];
+    for (int i = 0; i < 3; i++) if (g->nb[i] >= 0 && ground_in(g->nb[i], x, z)) return 1;
+    for (int i = 0; i < g->nfw; i++) if (ground_in(g->fw[i], x, z)) return 1;
+    for (int i = 0; i < g->nbw; i++) if (ground_in(g->bw[i], x, z)) return 1;
+    return 0;
+}
 
 static int gps_large;
 void gps_tick(int ovl, int wide) {
@@ -309,8 +578,9 @@ void gps_tick(int ovl, int wide) {
     u32 segs = r32(o->segs), r0 = r32(o->riders);
     if (!ptr_ok(segs) || !ptr_ok(r0)) { V[vcur].on = 0; return; }
     if (!ptr_ok(r32(segs + 32))) { V[vcur].on = 0; return; }    /* sol pas encore relogé (chargement de la piste) */
-    if (!T.ok || T.segs != segs || T.ovl != ovl || T.track != s16r(G_TRACK) || T.n != (int)r32(segs - 4)) {
-        LOCK_W(); build(ovl, segs); UNLOCK_W();
+    u32 sig = track_sig(segs);
+    if (!T.ok || T.segs != segs || T.ovl != ovl || T.track != s16r(G_TRACK) || T.n != (int)r32(segs - 4) || T.sig != sig) {
+        LOCK_W(); build(ovl, segs); T.sig = sig; UNLOCK_W();
         hvalid = mvalid = 0; hn = 0;
         if (!T.ok) { V[vcur].on = 0; return; }
     }
@@ -379,6 +649,12 @@ void gps_tick(int ovl, int wide) {
             seen[b] = 1; dd[b] = d; q[nq++] = b; v->vis[v->nvis++] = (s16)b;
         }
     }
+    /* têtes (comme le radar du Remix, remix/radar.py rhid) : bande BOARDER YAGGI JIN CINDY IRIN JICCHI NICK KELLY BOSS
+     * GRAY SNOWMAN ; joueur : g_rider (0..3, puis Boss Gray Snowman = 4..6 -> 7..9) ; riders de l'ordinateur du Boarder
+     * Cross : leur place dans la liste des concurrents (fiche + 3, 0..7 = la bande), le joueur ayant celle de g_rider */
+    int gr = s16r(G_RIDER);
+    v->phead = (s8)(gr >= 0 && gr < 4 ? gr : gr >= 4 && gr < 7 ? gr + 3 : -1);
+    v->mirror = s32r(OVL_MIRROR[ovl]) == -1;
     /* adversaires */
     v->ndot = 0;
     if (ovl == 1) {
@@ -390,6 +666,7 @@ void gps_tick(int ovl, int wide) {
             int id = (int)((f - SBC2_FICHES) / FICHE_SIZE); if (id < 0 || id > 7 || shown[id]) continue;
             shown[id] = 1;
             Dot *d = &v->dot[v->ndot++]; d->x = (float)s32r(r + 44); d->z = (float)s32r(r + 52); d->col = r8(f + 3) & 7;
+            d->head = cpu_head(d->col, gr, v->phead); d->rgb = slot_rgb(d->col);
         }
         for (int id = 0; id < 8 && v->ndot < 8; id++) {   /* les autres : entre deux milieux de segment */
             u32 f = SBC2_FICHES + FICHE_SIZE * (u32)id;
@@ -401,14 +678,14 @@ void gps_tick(int ovl, int wide) {
             if (per > 0 && in > 0) t = (float)in / (float)per; if (t > 1) t = 1;
             Dot *d = &v->dot[v->ndot++];
             d->x = g->cx + (nx >= 0 ? (T.s[nx].cx - g->cx) * t : 0); d->z = g->cz + (nx >= 0 ? (T.s[nx].cz - g->cz) * t : 0);
-            d->col = r8(f + 3) & 7;
+            d->col = r8(f + 3) & 7; d->head = cpu_head(d->col, gr, v->phead); d->rgb = slot_rgb(d->col);
         }
     } else {
         for (int i = 1; i < o->nriders; i++) {
             u32 r = r32(o->riders + 4 * i); if (!ptr_ok(r) || r == r0) continue;
             float x = (float)s32r(r + 44), z = (float)s32r(r + 52); int s = s16r(r + 60);
             if (s < 0 || s >= T.n || (fabsf(x - px) < 50 && fabsf(z - pz) < 50)) continue;   /* Free Style : copie du joueur */
-            Dot *d = &v->dot[v->ndot++]; d->x = x; d->z = z; d->col = (u8)i;
+            Dot *d = &v->dot[v->ndot++]; d->x = x; d->z = z; d->col = (u8)i; d->head = -1; d->rgb = 0x4C8CFF;
         }
     }
     v->on = 1;
@@ -416,7 +693,17 @@ void gps_tick(int ovl, int wide) {
     {   /* essais : GPS_TRACE=fichier, une ligne par VBlank (image, segment, position, cap) */
         static FILE *tf; static int topen; const char *tp;
         if (!topen) { topen = 1; tp = getenv("GPS_TRACE"); if (tp) tf = fopen(tp, "w"); }
-        if (tf) { fprintf(tf, "%u seg %d x %.0f z %.0f cap %.3f cut %d\n", P->frames, seg, px, pz, hang, T.s[seg].cut); fflush(tf); }
+        if (tf) {
+            /* sol sous le joueur, et largeur de sol à sa droite / à sa gauche (selon son déplacement), pour vérifier la
+             * carte contre l'image : « droite 800 » = le bord droit de la piste à 800 unités */
+            float cr = cosf(hang), sr = sinf(hang), rx = -cr, rz = -sr; int dr = 0, dg = 0;
+            while (dr < 20000 && ground_at(seg, px + rx * (float)(dr + 100), pz + rz * (float)(dr + 100))) dr += 100;
+            while (dg < 20000 && ground_at(seg, px - rx * (float)(dg + 100), pz - rz * (float)(dg + 100))) dg += 100;
+            fprintf(tf, "%u seg %d x %.0f z %.0f cap %.3f carte %.3f cut %d sol %d droite %d gauche %d rider %d tete %d adv %d %d\n",
+                    P->frames, seg, px, pz, hang, mang, T.s[seg].cut, ground_at(seg, px, pz), dr, dg, s16r(G_RIDER), v->phead,
+                    v->ndot > 0 ? v->dot[0].head : -9, v->ndot > 1 ? v->dot[1].head : -9);
+            fflush(tf);
+        }
     }
 }
 
@@ -428,33 +715,33 @@ static inline u32 blend(u32 d, u32 c, float a) {
     int b = (int)((d & 255) + ((int)(c & 255) - (int)(d & 255)) * a);
     return (u32)r << 16 | (u32)g << 8 | (u32)b;
 }
-/* coverage : 2 x 2 points par pixel ; cov[i] : bits 0-3 piste, 4-7 raccourci */
-static u8 *cov; static int covw, covh;
+/* couverture de la piste : n x n points par pixel (n = 4 jusqu'en x2, 2 au-delà) ; cv : sol, cc : raccourcis */
+static u8 *cv, *cc; static float *fa, *fb2; static int covw, covh, covn;
 static void raster_tri(float x0, float y0, float x1, float y1, float x2, float y2, int cut) {
-    /* points d'échantillonnage : (i + 0.25 / 0.75, j + 0.25 / 0.75) */
     float mnx = fminf(x0, fminf(x1, x2)), mxx = fmaxf(x0, fmaxf(x1, x2)), mny = fminf(y0, fminf(y1, y2)), mxy = fmaxf(y0, fmaxf(y1, y2));
     int i0 = (int)floorf(mnx), i1 = (int)ceilf(mxx), j0 = (int)floorf(mny), j1 = (int)ceilf(mxy);
     if (i0 < 0) i0 = 0; if (j0 < 0) j0 = 0; if (i1 > covw - 1) i1 = covw - 1; if (j1 > covh - 1) j1 = covh - 1;
     if (i0 > i1 || j0 > j1) return;
-    float area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    float area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
     if (fabsf(area) < 1e-6f) return;
-    float sg = area > 0 ? 1.f : -1.f;
+    float sg = area > 0 ? 1.f : -1.f, inv = 1.f / (float)covn; int nn = covn * covn;
+    u8 *buf = cut ? cc : cv;
     for (int j = j0; j <= j1; j++)
         for (int i = i0; i <= i1; i++) {
-            u8 bits = 0;
-            for (int s = 0; s < 4; s++) {
-                float x = (float)i + ((s & 1) ? 0.75f : 0.25f), y = (float)j + ((s & 2) ? 0.75f : 0.25f);
-                float e0 = ((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) * sg;
-                float e1 = ((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) * sg;
-                float e2 = ((x0 - x2) * (y - y2) - (y0 - y2) * (x - x2)) * sg;
-                if (e0 >= 0 && e1 >= 0 && e2 >= 0) bits |= (u8)(1 << s);
+            int cnt = 0;
+            for (int sy = 0; sy < covn; sy++) {
+                float y = (float)j + ((float)sy + 0.5f) * inv;
+                for (int sx = 0; sx < covn; sx++) {
+                    float x = (float)i + ((float)sx + 0.5f) * inv;
+                    if (((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) * sg >= 0 && ((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) * sg >= 0
+                        && ((x0 - x2) * (y - y2) - (y0 - y2) * (x - x2)) * sg >= 0) cnt++;
+                }
             }
-            if (bits) cov[j * covw + i] |= cut ? (u8)(bits << 4) : bits;
+            if (cnt) { int k = j * covw + i, t = buf[k] + cnt; buf[k] = (u8)(t > nn ? nn : t); }
         }
 }
-static int popc4(int b) { return (b & 1) + (b >> 1 & 1) + (b >> 2 & 1) + (b >> 3 & 1); }
 
-/* forme pleine anticrénelée : disque (cx, cy, r) */
+/* disque anticrénelé (cx, cy), rayons rx, ry ; anneau si r_in > 0 (rayon intérieur, relatif comme rx) */
 static void put_disc(u32 *fb, int W, int H, float cx, float cy, float rx, float ry, u32 col, float alpha, int bx0, int by0, int bx1, int by1) {
     int i0 = (int)floorf(cx - rx - 1), i1 = (int)ceilf(cx + rx + 1), j0 = (int)floorf(cy - ry - 1), j1 = (int)ceilf(cy + ry + 1);
     if (i0 < bx0) i0 = bx0; if (j0 < by0) j0 = by0; if (i1 > bx1 - 1) i1 = bx1 - 1; if (j1 > by1 - 1) j1 = by1 - 1;
@@ -493,6 +780,36 @@ static void put_line(u32 *fb, int W, int H, float ax, float ay, float bx, float 
     put_poly(fb, W, H, px, py, 4, col, alpha, bx0, by0, bx1, by1);
 }
 
+/* tête d'un rider dans un rond : fond sombre, portrait 64 x 64 du menu (visages.c) réduit (3 x 3 points par pixel),
+ * liseré ; sans portrait : rond de couleur. R : rayon (pixels de l'image, en hauteur ; en largeur x xs) */
+static void put_head(u32 *fb, int W, int H, float cx, float cy, float R, float xs, int head, u32 fill, u32 ring, float rw,
+                     int bx0, int by0, int bx1, int by1) {
+    const u16 *pt = visages_portrait(head);
+    put_disc(fb, W, H, cx, cy, R * xs, R, ring, 1.f, bx0, by0, bx1, by1);                 /* liseré */
+    float ri = R - rw;
+    put_disc(fb, W, H, cx, cy, ri * xs, ri, pt ? 0x1A2233 : fill, 1.f, bx0, by0, bx1, by1);
+    if (!pt) return;
+    int i0 = (int)floorf(cx - ri * xs), i1 = (int)ceilf(cx + ri * xs), j0 = (int)floorf(cy - ri), j1 = (int)ceilf(cy + ri);
+    if (i0 < bx0) i0 = bx0; if (j0 < by0) j0 = by0; if (i1 > bx1 - 1) i1 = bx1 - 1; if (j1 > by1 - 1) j1 = by1 - 1;
+    if (i1 >= W) i1 = W - 1; if (j1 >= H) j1 = H - 1;
+    const float zoom = 0.84f, oy = -0.04f;          /* le visage remplit le rond (portrait un peu recadré, vers le haut) */
+    for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
+        int n = 0, in = 0; float r = 0, g = 0, b = 0;
+        for (int s = 0; s < 9; s++) {
+            float x = ((float)i + ((s % 3) + 0.5f) / 3 - cx) / xs, y = (float)j + ((s / 3) + 0.5f) / 3 - cy;
+            if (x * x + y * y > ri * ri) continue;
+            in++;
+            int tx = (int)((x / (ri * zoom) * 0.5f + 0.5f) * 64), ty = (int)((y / (ri * zoom) * 0.5f + 0.5f + oy) * 64);
+            if (tx < 0 || ty < 0 || tx > 63 || ty > 63) continue;
+            u16 c = pt[ty * 64 + tx]; if (!c) continue;
+            r += (float)((c & 31) << 3); g += (float)((c >> 5 & 31) << 3); b += (float)((c >> 10 & 31) << 3); n++;
+        }
+        if (!n) continue;
+        u32 col = (u32)(r / n) << 16 | (u32)(g / n) << 8 | (u32)(b / n);
+        fb[j * W + i] = blend(fb[j * W + i], col, (float)n / 9.f * (in ? 1.f : 0.f));
+    }
+}
+
 extern int gpu_sans_hud;
 /* fb : image affichée (W x H), S : échelle de la résolution interne */
 void gps_post(u32 *fb, int W, int H, int S) {
@@ -504,53 +821,71 @@ void gps_post(u32 *fb, int W, int H, int S) {
     float u = (float)S;                              /* pixels de l'image par pixel d'origine */
     float xs = v->wide ? 0.75f : 1.f;                /* course 16:9 : image compressée en largeur */
     /* cadre (coordonnées d'origine, 4:3) : à gauche, sous TIME / SECT1-3 et TOTAL TRICK, au-dessus de la place */
-    float fx0 = 6, fy0 = 99, fw = 76, fh = 84;
+    float fx0 = 6, fy0 = 99, fw = 78, fh = 84;
     int bx0 = (int)(fx0 * u * xs), by0 = (int)(fy0 * u), bx1 = (int)((fx0 + fw) * u * xs), by1 = (int)((fy0 + fh) * u);
     if (bx1 > W) bx1 = W; if (by1 > H) by1 = H;
     int pw = bx1 - bx0, ph = by1 - by0; if (pw < 8 || ph < 8) { UNLOCK_R(); return; }
-    /* fond : sombre, semi-transparent, coins arrondis, liseré */
-    float rad = 5 * u;
+    /* fond : sombre, coins arrondis, liseré clair fin */
+    float rad = 6 * u, bw = u < 2 ? 1.f : 0.75f * u;
     for (int j = by0; j < by1; j++) for (int i = bx0; i < bx1; i++) {
         float x = ((float)i + 0.5f - (float)bx0) / xs, y = (float)j + 0.5f - (float)by0, ww = (float)pw / xs, hh = (float)ph;
         float qx = fmaxf(fmaxf(rad - x, x - (ww - rad)), 0), qy = fmaxf(fmaxf(rad - y, y - (hh - rad)), 0);
         float d = sqrtf(qx * qx + qy * qy) - rad;      /* distance au bord (négative dedans) */
         float a = 0.5f - d; if (a <= 0) continue; if (a > 1) a = 1;
-        float edge = -d < 1.2f * u ? 1 : 0;
-        fb[j * W + i] = blend(fb[j * W + i], edge ? 0xB8C4DC : 0x0A0E18, a * (edge ? 0.55f : 0.42f));
+        float e = -d - bw; float in = e <= -0.5f ? 0 : e >= 0.5f ? 1 : e + 0.5f;   /* 0 : liseré, 1 : dedans */
+        u32 *p = &fb[j * W + i];
+        *p = blend(*p, 0x0B111C, a * 0.72f);
+        if (in < 1) *p = blend(*p, 0xC8D4EA, a * (1 - in) * 0.85f);
     }
-    /* carte : joueur en bas au milieu, le haut = devant */
-    float cx = (float)bx0 + (float)pw / 2, cy = (float)by0 + (float)ph * 0.80f;
-    float upm = 620.f / u;                          /* unités du jeu par pixel de l'image */
+    /* carte : joueur aux 3/4 de la hauteur, au milieu ; le haut = la suite du parcours */
+    float cx = (float)bx0 + (float)pw / 2, cy = (float)by0 + (float)ph * 0.74f;
+    float upm = 500.f / u;                          /* unités du jeu par pixel de l'image (5 à 6 s de course devant) */
     float ch = cosf(v->head), sh = sinf(v->head);
     /* vu de dessus (y du jeu vers le bas) : x à droite, z vers le haut ; avant f = (sin h, -cos h), droite r = (-cos h, -sin h) */
 #define MAPX(wx, wz) (cx - (((wx) - v->px) * ch + ((wz) - v->pz) * sh) / upm * xs)
 #define MAPY(wx, wz) (cy - (((wx) - v->px) * sh - ((wz) - v->pz) * ch) / upm)
-    if (covw != pw || covh != ph) { free(cov); cov = malloc((size_t)pw * ph); covw = cov ? pw : 0; covh = cov ? ph : 0; }
-    if (!cov) { UNLOCK_R(); return; }
-    memset(cov, 0, (size_t)pw * ph);
+    int n = S <= 2 ? 4 : 2;
+    if (covw != pw || covh != ph) {
+        free(cv); free(cc); free(fa); free(fb2);
+        cv = calloc((size_t)pw * ph, 1); cc = calloc((size_t)pw * ph, 1); fa = malloc(sizeof(float) * pw * ph); fb2 = malloc(sizeof(float) * pw * ph);
+        covw = cv && cc && fa && fb2 ? pw : 0; covh = covw ? ph : 0;
+    }
+    if (!covw) { UNLOCK_R(); return; }
+    covn = n;
+    memset(cv, 0, (size_t)pw * ph); memset(cc, 0, (size_t)pw * ph);
     for (int k = 0; k < v->nvis; k++) {
         const Seg *g = &T.s[v->vis[k]];
-        for (int t = 0; t < g->ntri; t++) {
-            const Tri *tr = &T.tri[g->tri0 + t];
+        for (int t = 0; t < g->ntri + g->nxt; t++) {
+            const Tri *tr = &T.tri[TRI_AT(g, t)]; if (!tr->in) continue;
             float ax = (float)g->ox + tr->x0, az = (float)g->oz + tr->z0, bx = (float)g->ox + tr->x1, bz = (float)g->oz + tr->z1;
             float qx = (float)g->ox + tr->x2, qz = (float)g->oz + tr->z2;
             raster_tri(MAPX(ax, az) - bx0, MAPY(ax, az) - by0, MAPX(bx, bz) - bx0, MAPY(bx, bz) - by0, MAPX(qx, qz) - bx0, MAPY(qx, qz) - by0, g->cut);
         }
     }
-    /* piste : remplissage clair, bord plus sombre (pixel couvert dont un voisin à e pixels ne l'est pas) ; raccourcis
-     * en orange ; fondu en haut du cadre */
-    int e = (int)(u * 0.9f); if (e < 1) e = 1;
-    for (int j = 0; j < ph; j++) {
-        float fade = (float)j / (ph * 0.22f); if (fade > 1) fade = 1;
-        for (int i = 0; i < pw; i++) {
-            int c = cov[j * covw + i]; if (!c) continue;
-            int n1 = popc4(c & 15), n2 = popc4(c >> 4), nn = n1 > n2 ? n1 : n2; if (n1 + n2 > 4) nn = 4; else nn = n1 + n2 > nn ? n1 + n2 : nn;
-            int edge = 0;
-            static const int DX[4] = { 1, -1, 0, 0 }, DY[4] = { 0, 0, 1, -1 };
-            for (int d = 0; d < 4 && !edge; d++) { int x = i + DX[d] * e, y = j + DY[d] * e; if (x < 0 || y < 0 || x >= pw || y >= ph || !cov[y * covw + x]) edge = 1; }
-            u32 col = n2 > 0 ? (edge ? 0xB04A00 : 0xFF9A20) : (edge ? 0x46597A : 0xE6EEF8);
-            u32 *p = &fb[(by0 + j) * W + bx0 + i];
-            *p = blend(*p, col, (edge ? 0.95f : 0.80f) * (float)nn / 4 * fade);
+    /* piste : remplissage clair net, contour sombre (couverture élargie de ~1,3 pixel d'origine) ; raccourcis en
+     * orange ; fondu en haut du cadre et dans les coins (hors du cadre arrondi) */
+    float nn = (float)(n * n);
+    for (int k = 0; k < pw * ph; k++) { float c = (float)(cv[k] + cc[k]) / nn; fa[k] = c > 1 ? 1 : c; }
+    int rr = (int)(1.3f * u + 0.5f); if (rr < 1) rr = 1;
+    for (int j = 0; j < ph; j++) for (int i = 0; i < pw; i++) {          /* élargi en largeur (rayon rr * xs) */
+        int r2 = (int)((float)rr * xs + 0.5f); if (r2 < 1) r2 = 1;
+        float m = 0; for (int d = -r2; d <= r2; d++) { int x = i + d; if (x >= 0 && x < pw && fa[j * pw + x] > m) m = fa[j * pw + x]; }
+        fb2[j * pw + i] = m;
+    }
+    for (int j = 0; j < ph; j++) for (int i = 0; i < pw; i++) {
+        float m = 0; for (int d = -rr; d <= rr; d++) { int y = j + d; if (y >= 0 && y < ph && fb2[y * pw + i] > m) m = fb2[y * pw + i]; }
+        float f = fa[j * pw + i];
+        if (m <= 0) continue;
+        float fade = (float)j / ((float)ph * 0.20f); if (fade > 1) fade = 1;
+        float ins = 1.f;                                  /* reste dans le cadre arrondi, en retrait du liseré */
+        { float x = ((float)i + 0.5f) / xs, y = (float)j + 0.5f, ww = (float)pw / xs, hh = (float)ph, rd2 = rad - 1.5f * u;
+          float qx = fmaxf(fmaxf(rad - x, x - (ww - rad)), 0), qy = fmaxf(fmaxf(rad - y, y - (hh - rad)), 0);
+          float d = sqrtf(qx * qx + qy * qy) - rad + 1.5f * u; (void)rd2; ins = 0.5f - d; if (ins <= 0) continue; if (ins > 1) ins = 1; }
+        u32 *p = &fb[(by0 + j) * W + bx0 + i];
+        *p = blend(*p, 0x0E1420, m * 0.92f * fade * ins);
+        if (f > 0) {
+            int k = j * pw + i; u32 col = cc[k] > cv[k] ? 0xFF9824 : 0xF2F5FA;
+            *p = blend(*p, col, f * 0.96f * fade * ins);
         }
     }
     /* rails : traits orange foncé */
@@ -558,47 +893,40 @@ void gps_post(u32 *fb, int W, int H, int S) {
         for (int p = 0; p + 1 < T.rail[r].n; p++) {
             float ax = MAPX(T.rail[r].x[p], T.rail[r].z[p]), ay = MAPY(T.rail[r].x[p], T.rail[r].z[p]);
             float bx = MAPX(T.rail[r].x[p + 1], T.rail[r].z[p + 1]), by = MAPY(T.rail[r].x[p + 1], T.rail[r].z[p + 1]);
-            put_line(fb, W, H, ax, ay, bx, by, 1.6f * u, 0xD24800, 0.95f, bx0, by0, bx1, by1);
+            put_line(fb, W, H, ax, ay, bx, by, 1.4f * u, 0xC24000, 0.95f, bx0, by0 + (int)(ph * 0.1f), bx1, by1);
         }
-    /* icônes des raccourcis (saut : petit tremplin et flèche ; tuyau : anneau) */
+    /* icônes des raccourcis (saut : tremplin ; tuyau : anneau) */
     for (int c = 0; c < T.icons; c++) {
-        float x = MAPX(T.icon[c].x, T.icon[c].z), y = MAPY(T.icon[c].x, T.icon[c].z), s = 4.2f * u;
-        if (x < bx0 + s || x > bx1 - s || y < by0 + s || y > by1 - s) continue;
-        put_disc(fb, W, H, x, y, s * xs, s, 0x101010, 0.85f, bx0, by0, bx1, by1);
-        put_disc(fb, W, H, x, y, (s - 0.8f * u) * xs, s - 0.8f * u, 0xFF9A20, 1.f, bx0, by0, bx1, by1);
-        if (T.icon[c].kind == 1) {                   /* tuyau : anneau sombre */
-            put_disc(fb, W, H, x, y, (s - 1.9f * u) * xs, s - 1.9f * u, 0x101010, 1.f, bx0, by0, bx1, by1);
-            put_disc(fb, W, H, x, y, (s - 2.8f * u) * xs, s - 2.8f * u, 0xFF9A20, 1.f, bx0, by0, bx1, by1);
-        } else {                                     /* saut : tremplin (triangle) */
-            float tx[3] = { x - 2.3f * u * xs, x + 2.3f * u * xs, x + 2.3f * u * xs }, ty[3] = { y + 1.8f * u, y + 1.8f * u, y - 1.8f * u };
-            put_poly(fb, W, H, tx, ty, 3, 0x101010, 1.f, bx0, by0, bx1, by1);
+        float x = MAPX(T.icon[c].x, T.icon[c].z), y = MAPY(T.icon[c].x, T.icon[c].z), s = 4.5f * u;
+        if (x < bx0 + s * xs || x > bx1 - s * xs || y < by0 + s + ph * 0.1f || y > by1 - s) continue;
+        put_disc(fb, W, H, x, y, s * xs, s, 0x0E1420, 0.95f, bx0, by0, bx1, by1);
+        put_disc(fb, W, H, x, y, (s - 1.f * u) * xs, s - 1.f * u, 0xFF9824, 1.f, bx0, by0, bx1, by1);
+        if (T.icon[c].kind == 1) {
+            put_disc(fb, W, H, x, y, (s - 2.1f * u) * xs, s - 2.1f * u, 0x0E1420, 1.f, bx0, by0, bx1, by1);
+            put_disc(fb, W, H, x, y, (s - 3.0f * u) * xs, s - 3.0f * u, 0xFF9824, 1.f, bx0, by0, bx1, by1);
+        } else {
+            float tx[3] = { x - 2.2f * u * xs, x + 2.2f * u * xs, x + 2.2f * u * xs }, ty[3] = { y + 1.7f * u, y + 1.7f * u, y - 1.9f * u };
+            put_poly(fb, W, H, tx, ty, 3, 0x0E1420, 1.f, bx0, by0, bx1, by1);
         }
     }
-    /* adversaires */
-    static const u32 DCOL[8] = { 0xFF4040, 0x40D060, 0x4C8CFF, 0x30E0E0, 0xE050E0, 0xF0E040, 0xFF8CB0, 0xB0FF60 };
+    /* adversaires : leur tête (Boarder Cross), sinon un rond de couleur */
     for (int d = 0; d < v->ndot; d++) {
-        float x = MAPX(v->dot[d].x, v->dot[d].z), y = MAPY(v->dot[d].x, v->dot[d].z), s = 2.6f * u;
-        if (x < bx0 + s || x > bx1 - s || y < by0 + s || y > by1 - s) continue;
-        put_disc(fb, W, H, x, y, s * xs, s, 0x000000, 0.9f, bx0, by0, bx1, by1);
-        put_disc(fb, W, H, x, y, (s - 0.8f * u) * xs, s - 0.8f * u, DCOL[v->dot[d].col & 7], 1.f, bx0, by0, bx1, by1);
+        float x = MAPX(v->dot[d].x, v->dot[d].z), y = MAPY(v->dot[d].x, v->dot[d].z), R = 6.f * u, m = R + 2.f * u;
+        if (x < bx0 + m * xs || x > bx1 - m * xs || y < by0 + m + ph * 0.08f || y > by1 - m) continue;   /* entière dans le cadre */
+        put_head(fb, W, H, x, y, R, xs, v->dot[d].head, v->dot[d].rgb, 0x0E1420, 1.0f * u, bx0, by0, bx1, by1);
     }
-    /* joueur : flèche vers le haut */
+    /* joueur : sa tête dans un rond jaune, une pointe dans le sens où il va (écart avec le haut de la carte) */
     {
-        float s = 4.6f * u, o = 0.9f * u, rel = v->motion - v->head, rc = cosf(rel), rs = sinf(rel);
-        /* flèche tournée de l'écart entre le déplacement du joueur et la carte (coordonnées locales : y vers le bas) */
-        float lx0[4] = { 0, 0.78f * s, 0, -0.78f * s }, ly0[4] = { -s, 0.72f * s, 0.32f * s, 0.72f * s };
-        float lx1[4] = { 0, 0.78f * s + o * 1.3f, 0, -0.78f * s - o * 1.3f }, ly1[4] = { -s - o * 1.6f, 0.72f * s + o, 0.32f * s + o * 0.9f, 0.72f * s + o };
-        float ax[4], ay[4], oxs[4], oys[4];
-        for (int k = 0; k < 4; k++) {
-            ax[k] = cx + (lx0[k] * rc - ly0[k] * rs) * xs; ay[k] = cy + lx0[k] * rs + ly0[k] * rc;
-            oxs[k] = cx + (lx1[k] * rc - ly1[k] * rs) * xs; oys[k] = cy + lx1[k] * rs + ly1[k] * rc;
-        }
-        float lx[3] = { oxs[0], oxs[1], oxs[2] }, ly[3] = { oys[0], oys[1], oys[2] }, rx_[3] = { oxs[0], oxs[2], oxs[3] }, ry_[3] = { oys[0], oys[2], oys[3] };
-        put_poly(fb, W, H, lx, ly, 3, 0x000000, 0.9f, bx0, by0, bx1, by1);
-        put_poly(fb, W, H, rx_, ry_, 3, 0x000000, 0.9f, bx0, by0, bx1, by1);
-        float l2x[3] = { ax[0], ax[1], ax[2] }, l2y[3] = { ay[0], ay[1], ay[2] }, r2x[3] = { ax[0], ax[2], ax[3] }, r2y[3] = { ay[0], ay[2], ay[3] };
-        put_poly(fb, W, H, l2x, l2y, 3, 0xFFE040, 1.f, bx0, by0, bx1, by1);
-        put_poly(fb, W, H, r2x, r2y, 3, 0xFFC010, 1.f, bx0, by0, bx1, by1);
+        float R = 7.5f * u, rel = v->motion - v->head, dxr = -sinf(rel), dyr = -cosf(rel);   /* vers l'écran : x = -sin, y = -cos */
+        float tip = R + 4.2f * u, base = R - 1.0f * u, hw = 3.6f * u, nxr = -dyr, nyr = dxr;
+        float ox[3] = { cx + dxr * (tip + 1.1f * u) * xs, cx + (dxr * base + nxr * (hw + 1.2f * u)) * xs, cx + (dxr * base - nxr * (hw + 1.2f * u)) * xs };
+        float oy[3] = { cy + dyr * (tip + 1.1f * u), cy + dyr * base + nyr * (hw + 1.2f * u), cy + dyr * base - nyr * (hw + 1.2f * u) };
+        put_poly(fb, W, H, ox, oy, 3, 0x0E1420, 0.95f, bx0, by0, bx1, by1);
+        float px[3] = { cx + dxr * tip * xs, cx + (dxr * base + nxr * hw) * xs, cx + (dxr * base - nxr * hw) * xs };
+        float py[3] = { cy + dyr * tip, cy + dyr * base + nyr * hw, cy + dyr * base - nyr * hw };
+        put_poly(fb, W, H, px, py, 3, 0xFFD23A, 1.f, bx0, by0, bx1, by1);
+        put_disc(fb, W, H, cx, cy, (R + 1.0f * u) * xs, R + 1.0f * u, 0x0E1420, 0.95f, bx0, by0, bx1, by1);
+        put_head(fb, W, H, cx, cy, R, xs, v->phead, 0xFFD23A, 0xFFD23A, 1.5f * u, bx0, by0, bx1, by1);
     }
 #undef MAPX
 #undef MAPY

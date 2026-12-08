@@ -120,3 +120,7 @@ const u16 *visages_image(const u16 *vram, int px, int py, int cx, int cy, int u0
     e->used = pass ? pass : 1;
     return e->res < 0 ? 0 : hd[e->res >> 1][e->res & 1];
 }
+
+/* portrait 64 x 64 du rider k (ordre de la bande BOARDER), en couleurs 15 bits (0 = transparent) ; 0 s'il manque
+ * (Jicchi, Nick, Kelly : seulement sur un disque du Remix avec le mod crew) — GPS du parcours (gps.c) */
+const u16 *visages_portrait(int k) { return k >= 0 && k < NV && nv_ok[k] ? hd[k][0] : 0; }
