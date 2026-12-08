@@ -536,10 +536,13 @@ int manettes_menu_lines(MenuLine *out) {
     maps_init();
     int n = 0; Dev *a = dev_rang(0), *b = dev_rang(1); int ok = dev_du_type(sel_type) >= 0;
     snprintf(out[n].label, 64, "Joueur 1"); snprintf(out[n++].value, 40, "%s", a ? a->nom : "clavier (aucune manette)");
+    /* menu F1 : valeurs côte à côte (réglages du PC : toutes en blanc) */
     snprintf(out[n].label, 64, "Joueur 2 (2e manette branchée)");
-    snprintf(out[n++].value, 40, "%s", !j2_on ? "coupé (2e manette ignorée)" : b ? b->nom : "aucune");
+    { const char *v[2] = { "coupé (ignorée)", b ? b->nom : "actif (aucune)" }; menu_valeurs(&out[n++], 2, j2_on, -1, v); }
     snprintf(out[n].label, 64, "Touches du type de manette");
-    snprintf(out[n++].value, 40, "%s%s", TYPE_NOM[sel_type], ok ? "" : " (non branchée)");
+    { char t[40]; const char *v[MT_N]; for (int i = 0; i < MT_N; i++) v[i] = TYPE_NOM[i];
+      if (!ok) { snprintf(t, sizeof t, "%s (non branchée)", TYPE_NOM[sel_type]); v[sel_type] = t; }
+      menu_valeurs(&out[n++], MT_N, sel_type, -1, v); }
     snprintf(out[n].label, 64, "Reconfigurer toutes les touches");
     snprintf(out[n++].value, 40, "%s", cap_on && !cap_seul ? "en cours (Échap : annuler)" : ok ? "Entrée" : "branchez-la d'abord");
     snprintf(out[n].label, 64, "Rétablir les touches par défaut"); snprintf(out[n++].value, 40, "Entrée");

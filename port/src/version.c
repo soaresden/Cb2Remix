@@ -129,11 +129,11 @@ int version_music_apply(void) {
 void version_set_exe_dir(const char *dir) { snprintf(exe_dir, sizeof exe_dir, "%s", dir); }
 
 /* ligne du menu (onglet SON) */
-const char *version_music_label(void) {
+const char *version_music_autre(void) {
     static char s[64];
     if (cb2_version == CB2_AUTRE) return "de ce disque";
-    if (!cfg.music) return "de ce disque";
-    if (!music_ok()) return "autre version introuvable";
+    if (!music_ok()) return cfg.music ? "autre version introuvable" : cb2_version == CB2_EUROPE ? "de la version US" : "de la version PAL";
     snprintf(s, sizeof s, "de la version %s", music_ver);
     return s;
 }
+const char *version_music_label(void) { return cfg.music ? version_music_autre() : "de ce disque"; }

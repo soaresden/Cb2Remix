@@ -1845,12 +1845,19 @@ static int mrow[MENU_NL];                          /* rider de chaque ligne de l
 static const int MORDER[NRIDERS] = { 0, 1, 2, 3, 7, 8, 9, 4, 5, 6 };
 int custom_menu_lines(MenuLine *out) {
     int n = 0;
-    snprintf(out[n].label, 64, "Costumes perso (Gauche / Droite : choisir)"); snprintf(out[n].value, 40, "%d chargé%s%s", ncos, ncos > 1 ? "s" : "", cos_err ? ", erreurs : journal" : ""); mrow[n++] = -1;
+    snprintf(out[n].label, 64, "Costumes perso (Gauche / Droite : choisir)"); snprintf(out[n].value, 40, "%d chargé%s%s", ncos, ncos > 1 ? "s" : "", cos_err ? ", erreurs : journal" : ""); out[n].nouveau = 1; mrow[n++] = -1;
     for (int q = 0; q < NRIDERS && n < MENU_NL; q++) {
         int r = MORDER[q], cnt = 0; for (int i = 0; i < ncos; i++) if (cos_[i].r == r) cnt++;
         if (!cnt) continue;
         char t[160]; snprintf(t, sizeof t, "  %s (%d costume%s%s)", RIDERS[r].name, cnt, cnt > 1 ? "s" : "", wear_rider(r) ? ", aussi sur l'écran WEAR" : ""); set_name(out[n].label, 64, t);
         if (choice[r] >= 0) set_name(out[n].value, 40, cos_[choice[r]].name); else snprintf(out[n].value, 40, "tenue du jeu");
+        {   /* menu F1 : « tenue du jeu » (jeu d'origine, en blanc) puis ses costumes, dans l'ordre de custom_menu_input */
+            const char *v[MAXF + 1]; int nv = 0, cur = 0; v[nv++] = "tenue du jeu";
+            for (int i = 0; i < ncos; i++) if (cos_[i].r == r) { if (choice[r] == i) cur = nv; v[nv++] = cos_[i].name; }
+            char keep[40]; snprintf(keep, sizeof keep, "%s", out[n].value);
+            menu_valeurs(&out[n], nv, cur, 0, v);
+            snprintf(out[n].value, 40, "%s", keep);   /* nom passé par set_name (caractères affichables) */
+        }
         mrow[n++] = r;
     }
     return n;
