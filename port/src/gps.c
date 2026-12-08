@@ -49,6 +49,13 @@
  * l'avoir chargée : le cache est refait quand l'empreinte de la piste change (track_sig) ; (3) la flèche du joueur
  * tournait à l'envers de son écart avec la carte. Vérifié : le joueur est sur le sol dessiné à chaque image (GPS_TRACE,
  * White Resort normal et MIRROR, Freezing Point, Boarder Cross).
+ * Corrigé le 9 décembre 2026 (Compétition HARD MIRROR, Freezing Point : ruban cassé, têtes hors du ruban) : (4) un
+ * triangle qui enjambe une barrière est coupé au bord exact au lieu d'être gardé ou jeté entier (pont du segment 125 :
+ * il n'en restait qu'un mince filet) ; les lignes en travers de la piste (types 1, 18, 19) ne sont plus des murs ;
+ * (5) la route dessinée s'arrête où elle sort du cadre (une épingle qui ressortait puis revenait faisait un morceau
+ * détaché) ; (6) les adversaires hors de vue suivent le chemin des couloirs de l'ordinateur (et non la ligne droite
+ * entre les milieux des segments) ; une tête hors de la route dessinée (et loin du joueur) n'est pas montrée.
+ * Mesuré (GPS_TRACE, Freezing Point HARD MIRROR, 7 150 images) : têtes du cadre sur le ruban 93 % -> 99 %.
  * Réglage : onglet JEU du menu F1 (« GPS du parcours », activé par
  * défaut, gps_parcours= dans cb2native.ini), touche F4. Adresses européennes seulement (comme la jauge des figures). */
 #include "psx.h"
@@ -111,6 +118,7 @@ typedef struct {
     s16 fw[6]; u8 nfw;              /* suivants (sens de la course) */
     s16 bw[6]; u8 nbw;              /* précédents */
     float dfe;                      /* distance jusqu'à l'arrivée (plus court chemin) */
+    float lx, lz; u8 lane;          /* milieu des 8 couloirs des riders de l'ordinateur (lane : lu) */
 } Seg;
 static struct {
     int ok, ovl, track, n;
@@ -225,10 +233,12 @@ static void dist_to_end(float *d, const u8 *only) {
 
 /* Le sol d'un segment déborde souvent de la piste : dans les virages, de grands triangles continuent derrière les
  * barrières (White Resort, segments 21-27 : le sol fait 12 000 à 14 000 de large, la piste entre les barrières 6 000).
- * Seuls comptent les triangles qu'on atteint depuis les trajectoires des riders de l'ordinateur sans franchir un bord
- * (mur) : remplissage de proche en proche par les côtés communs des triangles, arrêté par les bords des segments
- * voisins (couchés sur le côté ou le coupant). Bords : liste +24 du segment (+20 : nombre) de numéros de faces (table
- * COL_FACES, 6 octets : sommets a, b, type), sommets en COL_VERTS (8 octets : x, z). */
+ * Seul compte le sol qu'on atteint depuis les trajectoires des riders de l'ordinateur sans franchir un bord (mur).
+ * Chaque triangle est découpé en morceaux convexes par les droites des bords qui y entrent ; on passe d'un morceau à
+ * l'autre (même triangle ou triangle voisin) par un côté qu'aucun bord ne ferme. Les grands triangles qui enjambent
+ * une barrière (pont de Freezing Point, segment 125 : rambardes à 1 300 l'une de l'autre dans des triangles de 5 800)
+ * sont ainsi coupés au bord exact. Bords : liste +24 du segment (+20 : nombre) de numéros de faces (table COL_FACES,
+ * 6 octets : sommets a, b, type), sommets en COL_VERTS (8 octets : x, z). */
 typedef struct { float ax, az, bx, bz; } Wall;
 typedef struct { s32 k[4]; int tri, side; } Edge;
 static int edge_cmp(const void *a, const void *b) {
@@ -252,46 +262,110 @@ static int pt_in_tri(float x, float z) {
     }
     return !pos || !neg;
 }
-/* le côté (px, pz)-(qx, qz) est-il couché sur le bord w ou le coupe-t-il ? */
-static int edge_blocked(const Wall *w, float px, float pz, float qx, float qz) {
-    float dx = w->bx - w->ax, dz = w->bz - w->az, l = sqrtf(dx * dx + dz * dz); if (l < 1) return 0;
-    float ux = dx / l, uz = dz / l;
-    float dp = (px - w->ax) * uz - (pz - w->az) * ux, dq = (qx - w->ax) * uz - (qz - w->az) * ux;
-    if (fabsf(dp) < 120 && fabsf(dq) < 120) {                   /* le long du bord : chevauchement des projections */
-        float tp = (px - w->ax) * ux + (pz - w->az) * uz, tq = (qx - w->ax) * ux + (qz - w->az) * uz;
-        float lo = fmaxf(fminf(tp, tq), 0), hi = fminf(fmaxf(tp, tq), l);
-        return hi - lo > 0.3f * fabsf(tq - tp) ? 1 : 0;
-    }
-    if ((dp > 0) == (dq > 0)) return 0;                           /* coupé : les deux bouts de part et d'autre */
-    float ea = (w->ax - px) * (qz - pz) - (w->az - pz) * (qx - px), eb = (w->bx - px) * (qz - pz) - (w->bz - pz) * (qx - px);
-    return (ea > 0) != (eb > 0) ? 2 : 0;
-}
+/* Bords qui arrêtent : les barrières (types 9 et 17 : le long de la piste, jamais franchis par les couloirs des riders
+ * de l'ordinateur). Les autres types ne sont pas des murs : 1 (lignes en travers de la piste), 18 / 19 (bouts des
+ * ponts, en travers, dans les deux sens), 3 (petits bouts que les couloirs traversent parfois), 57 / 58 (points). */
+static int wall_blocks(int type) { return type != 1 && type != 3 && type != 18 && type != 19 && type != 57 && type != 58; }
 typedef struct { int seg; Tri t; } XTri;
 static int xtri_cmp(const void *a, const void *b) { return ((const XTri *)a)->seg - ((const XTri *)b)->seg; }
+/* morceau convexe d'un triangle, découpé par les droites des bords qui le traversent */
+#define CELLV 16
+typedef struct { float x[CELLV], z[CELLV]; int n, tri; } Cell;
+static int seg_hits_tri(const Wall *w) {                 /* le bord w entre-t-il dans le triangle tri_c ? */
+    if (pt_in_tri(w->ax, w->az) || pt_in_tri(w->bx, w->bz)) return 1;
+    for (int e = 0; e < 3; e++) {
+        float px = tri_c[e][0], pz = tri_c[e][1], qx = tri_c[(e + 1) % 3][0], qz = tri_c[(e + 1) % 3][1];
+        float d1 = (qx - px) * (w->az - pz) - (qz - pz) * (w->ax - px), d2 = (qx - px) * (w->bz - pz) - (qz - pz) * (w->bx - px);
+        float d3 = (w->bx - w->ax) * (pz - w->az) - (w->bz - w->az) * (px - w->ax), d4 = (w->bx - w->ax) * (qz - w->az) - (w->bz - w->az) * (qx - w->ax);
+        if (((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0))) return 1;
+    }
+    return 0;
+}
+/* coupe c par la droite de w : a = côté positif, b = côté négatif ; 0 si la droite ne traverse pas c */
+static int cell_split(const Cell *c, const Wall *w, Cell *a, Cell *b) {
+    float dx = w->bx - w->ax, dz = w->bz - w->az, l = sqrtf(dx * dx + dz * dz); if (l < 1) return 0;
+    float s[CELLV]; int pos = 0, neg = 0;
+    for (int i = 0; i < c->n; i++) { s[i] = ((c->x[i] - w->ax) * dz - (c->z[i] - w->az) * dx) / l; if (s[i] > 1) pos++; if (s[i] < -1) neg++; }
+    if (!pos || !neg) return 0;
+    a->n = b->n = 0; a->tri = b->tri = c->tri;
+    for (int i = 0; i < c->n; i++) {
+        int j = (i + 1) % c->n;
+        if (s[i] >= 0 && a->n < CELLV) { a->x[a->n] = c->x[i]; a->z[a->n++] = c->z[i]; }
+        if (s[i] <= 0 && b->n < CELLV) { b->x[b->n] = c->x[i]; b->z[b->n++] = c->z[i]; }
+        if ((s[i] > 0 && s[j] < 0) || (s[i] < 0 && s[j] > 0)) {
+            float t = s[i] / (s[i] - s[j]), x = c->x[i] + (c->x[j] - c->x[i]) * t, z = c->z[i] + (c->z[j] - c->z[i]) * t;
+            if (a->n < CELLV) { a->x[a->n] = x; a->z[a->n++] = z; }
+            if (b->n < CELLV) { b->x[b->n] = x; b->z[b->n++] = z; }
+        }
+    }
+    return a->n >= 3 && b->n >= 3;
+}
+static int cell_has(const Cell *c, float x, float z) {
+    int pos = 0, neg = 0;
+    for (int i = 0; i < c->n; i++) {
+        int m = (i + 1) % c->n; float k = (c->x[m] - c->x[i]) * (z - c->z[i]) - (c->z[m] - c->z[i]) * (x - c->x[i]);
+        if (k > 0) pos++; else if (k < 0) neg++;
+    }
+    return !pos || !neg;
+}
+/* c et d se touchent-ils par un côté qu'aucun bord ne ferme ? (côtés sur une même droite, à 2 unités près) */
+static int cell_open(const Cell *c, const Cell *d, const Wall *W, const int *wl, int nwl) {
+    for (int e = 0; e < c->n; e++) {
+        float ax = c->x[e], az = c->z[e], bx = c->x[(e + 1) % c->n], bz = c->z[(e + 1) % c->n];
+        float ux = bx - ax, uz = bz - az, l = sqrtf(ux * ux + uz * uz); if (l < 2) continue;
+        ux /= l; uz /= l;
+        for (int f = 0; f < d->n; f++) {
+            float cx = d->x[f], cz = d->z[f], ex = d->x[(f + 1) % d->n], ez = d->z[(f + 1) % d->n];
+            if (fabsf((cx - ax) * uz - (cz - az) * ux) > 2 || fabsf((ex - ax) * uz - (ez - az) * ux) > 2) continue;
+            float t0 = (cx - ax) * ux + (cz - az) * uz, t1 = (ex - ax) * ux + (ez - az) * uz;
+            float lo = fmaxf(fminf(t0, t1), 0), hi = fminf(fmaxf(t0, t1), l);
+            if (hi - lo < 2) continue;
+            /* le côté commun [lo, hi] : ouvert si un de ses points n'est sous aucun bord (bord couché à 120 près) */
+            for (int sN = 0; sN < 8; sN++) {
+                float t = lo + (hi - lo) * ((float)sN + 0.5f) / 8, px = ax + ux * t, pz = az + uz * t; int cov = 0;
+                for (int m = 0; m < nwl && !cov; m++) {
+                    const Wall *w = &W[wl[m]];
+                    float wx = w->bx - w->ax, wz = w->bz - w->az, wlen = sqrtf(wx * wx + wz * wz); if (wlen < 1) continue;
+                    wx /= wlen; wz /= wlen;
+                    if (fabsf(wx * uz - wz * ux) > 0.2f) continue;                                   /* pas parallèle */
+                    if (fabsf((px - w->ax) * wz - (pz - w->az) * wx) > 120) continue;                 /* trop loin */
+                    float tw = (px - w->ax) * wx + (pz - w->az) * wz;
+                    cov = tw >= -1 && tw <= wlen + 1;
+                }
+                if (!cov) return 1;
+            }
+        }
+    }
+    return 0;
+}
 static void clip_to_walls(int ovl, u32 segs, int npc) {
     int n = T.n, N = T.ntri;
     for (int i = 0; i < N; i++) T.tri[i].in = 1;
     if (!npc || !npc_pts || N <= 0) return;
-    /* bords de chaque segment */
+    /* bords qui arrêtent, par segment */
     static int w0[MAXSEG + 1];
     u32 vtab = r32(OVL[ovl].verts), ftab = r32(OVL[ovl].verts + 4);
+    if (!ptr_ok(vtab) || !ptr_ok(ftab)) return;
     int nw = 0;
     for (int k = 0; k < n; k++) { u32 s = segs + 56u * (u32)k; nw += ptr_ok(r32(s + 24)) ? r16(s + 20) : 0; }
     Wall *W = malloc(sizeof(Wall) * (size_t)(nw + 1)); int *segof = malloc(sizeof(int) * (size_t)N);
-    Edge *E = malloc(sizeof(Edge) * (size_t)N * 3); int *nbr = malloc(sizeof(int) * (size_t)N * 3), *q = malloc(sizeof(int) * (size_t)N);
-    u8 *in = calloc((size_t)N, 1);
-    if (!W || !segof || !E || !nbr || !q || !in || !ptr_ok(vtab) || !ptr_ok(ftab)) { free(W); free(segof); free(E); free(nbr); free(q); free(in); return; }
+    Edge *E = malloc(sizeof(Edge) * (size_t)N * 3); int *nbr = malloc(sizeof(int) * (size_t)N * 3);
+    int *c0 = malloc(sizeof(int) * (size_t)(N + 1));
+    int ccap = N * 2 + 64, nc = 0; Cell *C = malloc(sizeof(Cell) * (size_t)ccap);
+    if (!W || !segof || !E || !nbr || !c0 || !C) { free(W); free(segof); free(E); free(nbr); free(c0); free(C); return; }
     nw = 0;
     for (int k = 0; k < n; k++) {
         u32 s = segs + 56u * (u32)k, wl = r32(s + 24); int c = ptr_ok(wl) ? r16(s + 20) : 0;
         w0[k] = nw;
         for (int i = 0; i < c; i++) {
             u32 f = ftab + 6u * r16(wl + 2u * (u32)i), a = vtab + 8u * r16(f), b = vtab + 8u * r16(f + 2);
-            Wall *w = &W[nw++]; w->ax = (float)s32r(a); w->az = (float)s32r(a + 4); w->bx = (float)s32r(b); w->bz = (float)s32r(b + 4);
+            if (!wall_blocks(r16(f + 4))) continue;
+            Wall *w = &W[nw]; w->ax = (float)s32r(a); w->az = (float)s32r(a + 4); w->bx = (float)s32r(b); w->bz = (float)s32r(b + 4);
+            if (fabsf(w->bx - w->ax) + fabsf(w->bz - w->az) >= 1) nw++;
         }
     }
     w0[n] = nw;
-    /* côtés communs (mêmes coordonnées dans le monde) */
+    /* côtés communs des triangles (mêmes coordonnées dans le monde) */
     for (int k = 0; k < n; k++) for (int t = 0; t < T.s[k].ntri; t++) segof[T.s[k].tri0 + t] = k;
     for (int i = 0; i < N; i++) {
         tri_world(i, segof[i]);
@@ -305,8 +379,45 @@ static void clip_to_walls(int ovl, u32 segs, int npc) {
     qsort(E, (size_t)N * 3, sizeof(Edge), edge_cmp);
     for (int i = 0; i + 1 < N * 3; i++)
         if (!edge_cmp(&E[i], &E[i + 1])) { nbr[3 * E[i].tri + E[i].side] = E[i + 1].tri; nbr[3 * E[i + 1].tri + E[i + 1].side] = E[i].tri; }
-    /* départs : triangles sous les points des 8 couloirs de chaque segment (x opposés si le jeu a retourné la piste :
-     * le sens qui tombe le plus souvent sur le sol) */
+    /* bords proches d'un triangle : tous ceux dont la boîte touche la sienne (à 200 près), quel que soit leur segment
+     * (un grand triangle d'un segment est souvent traversé par les bords des segments d'à côté) */
+    int *tw0 = malloc(sizeof(int) * (size_t)(N + 1)), twn = 0, twcap = N * 8 + 64; int *tw = malloc(sizeof(int) * (size_t)twcap);
+    for (int i = 0; i < N && tw0 && tw; i++) {
+        tw0[i] = twn; tri_world(i, segof[i]);
+        float x0 = fminf(fminf(tri_c[0][0], tri_c[1][0]), tri_c[2][0]) - 200, x1 = fmaxf(fmaxf(tri_c[0][0], tri_c[1][0]), tri_c[2][0]) + 200;
+        float z0 = fminf(fminf(tri_c[0][1], tri_c[1][1]), tri_c[2][1]) - 200, z1 = fmaxf(fmaxf(tri_c[0][1], tri_c[1][1]), tri_c[2][1]) + 200;
+        for (int w = 0; w < nw; w++) {
+            if (fmaxf(W[w].ax, W[w].bx) < x0 || fminf(W[w].ax, W[w].bx) > x1 || fmaxf(W[w].az, W[w].bz) < z0 || fminf(W[w].az, W[w].bz) > z1) continue;
+            if (twn >= twcap) { int *nt = realloc(tw, sizeof(int) * (size_t)(twcap *= 2)); if (!nt) break; tw = nt; }
+            tw[twn++] = w;
+        }
+    }
+    if (!tw0 || !tw) { free(tw0); free(tw); free(W); free(segof); free(E); free(nbr); free(c0); free(C); return; }
+    tw0[N] = twn;
+    #define NEAR_WALLS(i, list, cnt) do { for (int w_ = tw0[i]; w_ < tw0[(i) + 1] && cnt < 160; w_++) { \
+            int dup_ = 0; for (int b_ = 0; b_ < cnt; b_++) if (list[b_] == tw[w_]) { dup_ = 1; break; } if (!dup_) list[cnt++] = tw[w_]; } } while (0)
+    /* chaque triangle découpé en morceaux convexes par les droites des bords qui y entrent */
+    for (int i = 0; i < N; i++) {
+        c0[i] = nc;
+        tri_world(i, segof[i]);
+        if (nc + 1 >= ccap) { ccap *= 2; Cell *nC = realloc(C, sizeof(Cell) * (size_t)ccap); if (!nC) break; C = nC; }
+        Cell *c = &C[nc++]; c->n = 3; c->tri = i;
+        for (int v = 0; v < 3; v++) { c->x[v] = tri_c[v][0]; c->z[v] = tri_c[v][1]; }
+        int wl[160], nwl = 0; NEAR_WALLS(i, wl, nwl);
+        for (int m = 0; m < nwl; m++) {
+            tri_world(i, segof[i]);
+            if (!seg_hits_tri(&W[wl[m]])) continue;
+            for (int q = c0[i], end = nc; q < end && nc - c0[i] < 48; q++) {
+                Cell a, b;
+                if (!cell_split(&C[q], &W[wl[m]], &a, &b)) continue;
+                if (nc + 1 >= ccap) { ccap *= 2; Cell *nC = realloc(C, sizeof(Cell) * (size_t)ccap); if (!nC) break; C = nC; }
+                C[q] = a; C[nc++] = b;
+            }
+        }
+    }
+    c0[N] = nc;
+    /* départs : morceaux sous les points des 8 couloirs de chaque segment (x opposés si le jeu a retourné la piste : le
+     * sens qui tombe le plus souvent sur le sol) */
     int hits[2] = { 0, 0 };
     for (int sg = 0; sg < 2; sg++)
         for (int k = 0; k < n; k++) for (int l = 0; l < 8; l += 3) {
@@ -314,63 +425,51 @@ static void clip_to_walls(int ovl, u32 segs, int npc) {
             for (int t = 0; t < T.s[k].ntri; t++) { tri_world(T.s[k].tri0 + t, k); if (pt_in_tri(x, z)) { hits[sg]++; break; } }
         }
     float sgn = hits[1] > hits[0] ? -1.f : 1.f;
-    int nq = 0;
+    u8 *in = calloc((size_t)nc, 1); int *q = malloc(sizeof(int) * (size_t)nc), nq = 0;
+    if (!in || !q) { free(in); free(q); free(W); free(segof); free(E); free(nbr); free(c0); free(C); return; }
     for (int k = 0; k < n; k++) for (int l = 0; l < 8; l++) {
         float x = (float)npc_pts[(8 * k + l) * 2] * sgn, z = (float)npc_pts[(8 * k + l) * 2 + 1];
         for (int t = 0; t < T.s[k].ntri; t++) {
-            int i = T.s[k].tri0 + t; tri_world(i, k);
-            if (pt_in_tri(x, z)) { if (!in[i]) { in[i] = 1; q[nq++] = i; } break; }
+            int i = T.s[k].tri0 + t, hit = 0;
+            for (int c = c0[i]; c < c0[i + 1]; c++) if (cell_has(&C[c], x, z)) { if (!in[c]) { in[c] = 1; q[nq++] = c; } hit = 1; break; }
+            if (hit) break;
         }
     }
-    /* remplissage, arrêté par les bords des segments des deux triangles et de leurs voisins */
-    typedef struct { int j, w, i; } Cut;
-    Cut *cut = malloc(sizeof(Cut) * (size_t)N * 3); int ncut = 0;
+    /* remplissage : d'un morceau à un morceau d'un triangle voisin, par un côté qu'aucun bord ne ferme. Jamais d'un
+     * morceau à l'autre du même triangle : la droite d'un bord qui y finit le prolonge (sinon le sol fuirait par le bout
+     * des barrières, Freezing Point segments 76-85 : la pente derrière la barrière est rattachée au bout de celle-ci) */
     for (int qi = 0; qi < nq; qi++) {
-        int i = q[qi], k = segof[i]; tri_world(i, k);
-        float c[3][2]; memcpy(c, tri_c, sizeof c);
-        for (int e = 0; e < 3; e++) {
-            int j = nbr[3 * i + e]; if (j < 0 || in[j]) continue;
-            float px = c[e][0], pz = c[e][1], qx = c[(e + 1) % 3][0], qz = c[(e + 1) % 3][1];
-            int ks[8], nk = 0, blocked = 0; ks[nk++] = k; if (segof[j] != k) ks[nk++] = segof[j];
-            for (int m = 0; m < 3; m++) if (T.s[k].nb[m] >= 0) ks[nk++] = T.s[k].nb[m];
-            int bw = -1;
-            for (int a = 0; a < nk && !blocked; a++) for (int w = w0[ks[a]]; w < w0[ks[a] + 1] && !blocked; w++) { blocked = edge_blocked(&W[w], px, pz, qx, qz); bw = w; }
-            if (!blocked) { in[j] = 1; q[nq++] = j; }
-            else if (blocked == 2 && cut && ncut < N * 3) { cut[ncut].j = j; cut[ncut].w = bw; cut[ncut].i = i; ncut++; }
+        int c = q[qi], i = C[c].tri;
+        int wl[160], nwl = 0; NEAR_WALLS(i, wl, nwl);
+        int tris[4] = { i, nbr[3 * i], nbr[3 * i + 1], nbr[3 * i + 2] };
+        for (int a = 1; a < 4; a++) {
+            int j = tris[a]; if (j < 0) continue;
+            for (int d = c0[j]; d < c0[j + 1]; d++) {
+                if (in[d] || d == c) continue;
+                if (j != i) { int wl2[160], nwl2 = 0; NEAR_WALLS(j, wl2, nwl2); for (int m = 0; m < nwl2 && nwl < 160; m++) { int dup = 0; for (int b = 0; b < nwl; b++) if (wl[b] == wl2[m]) { dup = 1; break; } if (!dup) wl[nwl++] = wl2[m]; } }
+                if (cell_open(&C[c], &C[d], W, wl, nwl)) { in[d] = 1; q[nq++] = d; }
+            }
         }
     }
-    /* triangles coupés par un bord, à côté du sol gardé : on en garde la partie du côté de la piste (le bord net
-     * au lieu de dents de scie) */
-    XTri *xt = malloc(sizeof(XTri) * (size_t)(ncut * 2 + 1)); int nxt = 0;
-    u8 *done = calloc((size_t)N, 1);
-    for (int c = 0; xt && done && c < ncut; c++) {
-        int j = cut[c].j; if (in[j] || done[j]) continue;
-        done[j] = 1;
-        const Wall *w = &W[cut[c].w];
-        tri_world(cut[c].i, segof[cut[c].i]);
-        float gx = (tri_c[0][0] + tri_c[1][0] + tri_c[2][0]) / 3, gz = (tri_c[0][1] + tri_c[1][1] + tri_c[2][1]) / 3;
-        #define SIDE(x, z) (((x) - w->ax) * (w->bz - w->az) - ((z) - w->az) * (w->bx - w->ax))
-        float ref = SIDE(gx, gz);
-        tri_world(j, segof[j]);
-        float o[5][2]; int no = 0;
-        for (int e = 0; e < 3; e++) {
-            float *A = tri_c[e], *B = tri_c[(e + 1) % 3]; float sa = SIDE(A[0], A[1]) * ref, sb = SIDE(B[0], B[1]) * ref;
-            if (sa >= 0) { o[no][0] = A[0]; o[no][1] = A[1]; no++; }
-            if ((sa >= 0) != (sb >= 0) && no < 5) { float t = sa / (sa - sb); o[no][0] = A[0] + (B[0] - A[0]) * t; o[no][1] = A[1] + (B[1] - A[1]) * t; no++; }
+    #undef NEAR_WALLS
+    /* résultat : triangle entier gardé, ou ses morceaux gardés (en éventail), ajoutés après les triangles */
+    XTri *xt = malloc(sizeof(XTri) * (size_t)(nc * (CELLV - 2) + 1)); int nxt = 0, kept = 0;
+    u8 *segany = calloc((size_t)n, 1);
+    for (int i = 0; i < N; i++) for (int c = c0[i]; c < c0[i + 1]; c++) if (in[c]) segany[segof[i]] = 1;
+    for (int i = 0; i < N; i++) {
+        int k = segof[i]; const Seg *g = &T.s[k];
+        if (!segany || !segany[k]) { T.tri[i].in = 1; kept++; continue; }    /* segment sans départ : tout gardé */
+        if (c0[i + 1] - c0[i] == 1) { T.tri[i].in = in[c0[i]]; kept += in[c0[i]]; continue; }
+        T.tri[i].in = 0;
+        for (int c = c0[i]; c < c0[i + 1] && xt; c++) {
+            if (!in[c]) continue;
+            for (int f = 1; f + 1 < C[c].n; f++) {
+                XTri *x = &xt[nxt++]; x->seg = k;
+                x->t.x0 = (s16)lrintf(C[c].x[0] - (float)g->ox); x->t.z0 = (s16)lrintf(C[c].z[0] - (float)g->oz);
+                x->t.x1 = (s16)lrintf(C[c].x[f] - (float)g->ox); x->t.z1 = (s16)lrintf(C[c].z[f] - (float)g->oz);
+                x->t.x2 = (s16)lrintf(C[c].x[f + 1] - (float)g->ox); x->t.z2 = (s16)lrintf(C[c].z[f + 1] - (float)g->oz); x->t.in = 1;
+            }
         }
-        #undef SIDE
-        const Seg *g = &T.s[segof[j]];
-        for (int f = 1; f + 1 < no; f++) {
-            XTri *x = &xt[nxt++]; x->seg = segof[j];
-            x->t.x0 = (s16)(o[0][0] - g->ox); x->t.z0 = (s16)(o[0][1] - g->oz);
-            x->t.x1 = (s16)(o[f][0] - g->ox); x->t.z1 = (s16)(o[f][1] - g->oz);
-            x->t.x2 = (s16)(o[f + 1][0] - g->ox); x->t.z2 = (s16)(o[f + 1][1] - g->oz); x->t.in = 1;
-        }
-    }
-    int kept = 0;
-    for (int k = 0; k < n; k++) {
-        int any = 0; for (int t = 0; t < T.s[k].ntri; t++) any |= in[T.s[k].tri0 + t];
-        for (int t = 0; t < T.s[k].ntri; t++) { int i = T.s[k].tri0 + t; T.tri[i].in = any ? in[i] : 1; kept += T.tri[i].in; }
     }
     if (xt && nxt) {
         qsort(xt, (size_t)nxt, sizeof(XTri), xtri_cmp);
@@ -381,10 +480,15 @@ static void clip_to_walls(int ovl, u32 segs, int npc) {
             g->nxt = T.ntri - g->xt0; a = b;
         }
     }
-    journal("GPS : piste %d, %d bords ; sol gardé entre les bords : %d triangles sur %d, %d morceaux coupés au bord (couloirs%s)",
-            T.track, nw, kept, N, nxt, sgn < 0 ? " retournés : miroir" : "");
-    free(xt); free(done); free(cut);
-    free(W); free(segof); free(E); free(nbr); free(q); free(in);
+    /* points des couloirs (milieu des 8), dans le sens où le jeu a mis la piste : position des riders hors de vue */
+    for (int k = 0; k < n; k++) {
+        float sx = 0, sz = 0; for (int l = 0; l < 8; l++) { sx += (float)npc_pts[(8 * k + l) * 2] * sgn; sz += (float)npc_pts[(8 * k + l) * 2 + 1]; }
+        T.s[k].lx = sx / 8; T.s[k].lz = sz / 8; T.s[k].lane = 1;
+    }
+    journal("GPS : piste %d, %d bords ; sol gardé entre les bords : %d triangles entiers sur %d et %d morceaux (%d cellules, couloirs%s)",
+            T.track, nw, kept, N, nxt, nc, sgn < 0 ? " retournés : miroir" : "");
+    free(segany); free(xt); free(in); free(q); free(tw0); free(tw);
+    free(W); free(segof); free(E); free(nbr); free(c0); free(C);
 }
 /* milieu du sol gardé de chaque segment (boîte des triangles) */
 static void seg_centres(void) {
@@ -494,6 +598,11 @@ static void build(int ovl, u32 segs) {
             u32 vtab = r32(OVL[ovl].verts), ftab = r32(OVL[ovl].verts + 4);
             for (int k = 0; k < n; k++) {
                 const Seg *g = &T.s[k];
+                fprintf(df, "S %d %d %d %.0f %.0f %d %d %d %d %d fw", k, g->ox, g->oz, g->cx, g->cz, g->cpu, g->cut, g->nb[0], g->nb[1], g->nb[2]);
+                for (int i = 0; i < g->nfw; i++) fprintf(df, " %d", g->fw[i]);
+                fprintf(df, " bw"); for (int i = 0; i < g->nbw; i++) fprintf(df, " %d", g->bw[i]);
+                fputc('\n', df);
+                if (npc_pts) for (int l = 0; l < 8; l++) fprintf(df, "L %d %d %d %d\n", k, l, npc_pts[(8 * k + l) * 2], npc_pts[(8 * k + l) * 2 + 1]);
                 for (int t = 0; t < g->ntri + g->nxt; t++) { const Tri *q = &T.tri[TRI_AT(g, t)];
                     fprintf(df, "T %d %d %d %d %d %d %d %d\n", k, g->ox + q->x0, g->oz + q->z0, g->ox + q->x1, g->oz + q->z1, g->ox + q->x2, g->oz + q->z2, q->in); }
                 u32 s = segs + 56u * (u32)k, wl = r32(s + 24); int nw = r16(s + 20);
@@ -509,7 +618,7 @@ static void build(int ovl, u32 segs) {
 }
 
 /* ------------------------------------------------------------------ état de l'image (relevé à chaque VBlank) */
-typedef struct { float x, z; u8 col; s8 head; u32 rgb; } Dot;   /* head : tête (visages.c, ordre de la bande BOARDER), -1 : aucune */
+typedef struct { float x, z; u8 col; s8 head; u32 rgb; s16 seg; } Dot;   /* head : tête (visages.c, ordre de la bande BOARDER), -1 : aucune */
 typedef struct {
     int on;
     float px, pz, head, motion;     /* joueur : position, cap de la carte, cap du déplacement (radians ; 0 : vers -z) */
@@ -629,9 +738,17 @@ void gps_tick(int ovl, int wide) {
     static float dd[MAXSEG]; static u8 seen[MAXSEG]; int q[MAXSEG], nq = 0;
     memset(seen, 0, (size_t)T.n);
     v->nvis = 0;
+    /* la route s'arrête où elle sort du cadre (milieu du segment hors du cadre, marge comprise) : un virage en épingle
+     * qui ressort puis revient dans le cadre ne fait pas de morceau détaché. Cadre : ~31 000 devant, ~11 000 derrière,
+     * ~26 000 de côté (16:9 compris) ; voir gps_post. */
+    float fsx = sinf(mang), fsz = -cosf(mang);
+    #define IN_FRAME(k) (fabsf((T.s[k].cx - px) * fsz - (T.s[k].cz - pz) * fsx) < 29000.f && \
+                         ((T.s[k].cx - px) * fsx + (T.s[k].cz - pz) * fsz) < 34000.f && \
+                         ((T.s[k].cx - px) * fsx + (T.s[k].cz - pz) * fsz) > -14000.f)
     q[nq++] = seg; seen[seg] = 1; dd[seg] = 0;
     for (int qi = 0; qi < nq; qi++) {
         int a = q[qi]; v->vis[v->nvis++] = (s16)a;
+        if (a != seg && !IN_FRAME(a)) continue;
         for (int i = 0; i < T.s[a].nfw; i++) {
             int b = T.s[a].fw[i]; if (seen[b]) continue;
             float d = dd[a] + fdist(T.s[a].cx, T.s[a].cz, T.s[b].cx, T.s[b].cz);
@@ -642,6 +759,7 @@ void gps_tick(int ovl, int wide) {
     nq = 0; q[nq++] = seg;
     for (int qi = 0; qi < nq; qi++) {
         int a = q[qi];
+        if (a != seg && !IN_FRAME(a)) continue;
         for (int i = 0; i < T.s[a].nbw; i++) {
             int b = T.s[a].bw[i]; if (seen[b]) continue;
             float d = (a == seg ? 0 : dd[a]) + fdist(T.s[a].cx, T.s[a].cz, T.s[b].cx, T.s[b].cz);
@@ -666,6 +784,7 @@ void gps_tick(int ovl, int wide) {
             int id = (int)((f - SBC2_FICHES) / FICHE_SIZE); if (id < 0 || id > 7 || shown[id]) continue;
             shown[id] = 1;
             Dot *d = &v->dot[v->ndot++]; d->x = (float)s32r(r + 44); d->z = (float)s32r(r + 52); d->col = r8(f + 3) & 7;
+            { int rs = s16r(r + 60); d->seg = (s16)(rs >= 0 && rs < T.n ? rs : -1); }
             d->head = cpu_head(d->col, gr, v->phead); d->rgb = slot_rgb(d->col);
         }
         for (int id = 0; id < 8 && v->ndot < 8; id++) {   /* les autres : entre deux milieux de segment */
@@ -677,7 +796,10 @@ void gps_tick(int ovl, int wide) {
             float t = 0; int per = s16r(f + 96), in = s16r(f + 98);
             if (per > 0 && in > 0) t = (float)in / (float)per; if (t > 1) t = 1;
             Dot *d = &v->dot[v->ndot++];
-            d->x = g->cx + (nx >= 0 ? (T.s[nx].cx - g->cx) * t : 0); d->z = g->cz + (nx >= 0 ? (T.s[nx].cz - g->cz) * t : 0);
+            if (g->lane && (nx < 0 || T.s[nx].lane)) {     /* sur le chemin des riders de l'ordinateur (dans la piste) */
+                d->x = g->lx + (nx >= 0 ? (T.s[nx].lx - g->lx) * t : 0); d->z = g->lz + (nx >= 0 ? (T.s[nx].lz - g->lz) * t : 0);
+            } else { d->x = g->cx + (nx >= 0 ? (T.s[nx].cx - g->cx) * t : 0); d->z = g->cz + (nx >= 0 ? (T.s[nx].cz - g->cz) * t : 0); }
+            d->seg = (s16)(t > 0.5f && nx >= 0 ? nx : s);
             d->col = r8(f + 3) & 7; d->head = cpu_head(d->col, gr, v->phead); d->rgb = slot_rgb(d->col);
         }
     } else {
@@ -685,9 +807,24 @@ void gps_tick(int ovl, int wide) {
             u32 r = r32(o->riders + 4 * i); if (!ptr_ok(r) || r == r0) continue;
             float x = (float)s32r(r + 44), z = (float)s32r(r + 52); int s = s16r(r + 60);
             if (s < 0 || s >= T.n || (fabsf(x - px) < 50 && fabsf(z - pz) < 50)) continue;   /* Free Style : copie du joueur */
-            Dot *d = &v->dot[v->ndot++]; d->x = x; d->z = z; d->col = (u8)i; d->head = -1; d->rgb = 0x4C8CFF;
+            Dot *d = &v->dot[v->ndot++]; d->x = x; d->z = z; d->col = (u8)i; d->head = -1; d->rgb = 0x4C8CFF; d->seg = (s16)s;
         }
     }
+    /* adversaires : seulement sur la route dessinée (ou tout près du joueur, en l'air ou tombés) ; une tête sur un bout
+     * de piste que la route n'atteint pas dans le cadre (après une épingle) flotterait dans le vide */
+    static int t_npr, t_onr, t_hid; t_npr = t_onr = t_hid = 0;
+    {
+        int nd = 0;
+        for (int d = 0; d < v->ndot; d++) {
+            float ex = v->dot[d].x - px, ez = v->dot[d].z - pz, e2 = ex * ex + ez * ez; int on = 0;
+            for (int i = 0; i < v->nvis && !on; i++) on = ground_in(v->vis[i], v->dot[d].x, v->dot[d].z);
+            if (e2 < 15000.f * 15000.f) { t_npr++; t_onr += on; }
+            if (!on && e2 > 4000.f * 4000.f) { t_hid++; continue; }
+            v->dot[nd++] = v->dot[d];
+        }
+        v->ndot = nd;
+    }
+    #undef IN_FRAME
     v->on = 1;
     vcur ^= 1;
     {   /* essais : GPS_TRACE=fichier, une ligne par VBlank (image, segment, position, cap) */
@@ -699,9 +836,9 @@ void gps_tick(int ovl, int wide) {
             float cr = cosf(hang), sr = sinf(hang), rx = -cr, rz = -sr; int dr = 0, dg = 0;
             while (dr < 20000 && ground_at(seg, px + rx * (float)(dr + 100), pz + rz * (float)(dr + 100))) dr += 100;
             while (dg < 20000 && ground_at(seg, px - rx * (float)(dg + 100), pz - rz * (float)(dg + 100))) dg += 100;
-            fprintf(tf, "%u seg %d x %.0f z %.0f cap %.3f carte %.3f cut %d sol %d droite %d gauche %d rider %d tete %d adv %d %d\n",
+            fprintf(tf, "%u seg %d x %.0f z %.0f cap %.3f carte %.3f cut %d sol %d droite %d gauche %d rider %d tete %d adv %d %d proches %d surruban %d cachees %d\n",
                     P->frames, seg, px, pz, hang, mang, T.s[seg].cut, ground_at(seg, px, pz), dr, dg, s16r(G_RIDER), v->phead,
-                    v->ndot > 0 ? v->dot[0].head : -9, v->ndot > 1 ? v->dot[1].head : -9);
+                    v->ndot > 0 ? v->dot[0].head : -9, v->ndot > 1 ? v->dot[1].head : -9, t_npr, t_onr, t_hid);
             fflush(tf);
         }
     }

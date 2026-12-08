@@ -275,13 +275,17 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   rond jaune avec une pointe dans le sens où il va, les adversaires du Boarder Cross = leurs têtes (portraits du menu,
   `visages.c` ; Jicchi, Nick, Kelly : disque du Remix, sinon leur couleur de la barre S ... F) ; en orange les
   raccourcis, avec un rond au départ (rampe : saut, anneau : rail / tuyau à prendre en slide). Tout est recalculé à
-  chaque course depuis la RAM et le disque (`src/gps.c`) : sol des segments gardé entre les bords (le sol déborde
-  derrière les barrières dans les virages), rails, trajectoires des riders de l'ordinateur (`/DATA/CHR/AI/*.NPC`, 144
-  octets par segment, 8 couloirs) ; cache refait quand le jeu retourne la piste (MIRROR). Un raccourci est une branche
+  chaque course depuis la RAM et le disque (`src/gps.c`) : sol des segments gardé entre les barrières (le sol
+  déborde derrière elles dans les virages et sous les ponts : chaque triangle est coupé au bord exact ; types de bords
+  9 et 17, les autres sont des lignes que l'on franchit), rails, trajectoires des riders de l'ordinateur (`/DATA/CHR/AI/*.NPC`, 144
+  octets par segment, 8 couloirs) ; cache refait quand le jeu retourne la piste (MIRROR). La route
+  dessinée s'arrête où elle sort du cadre (pas de morceau détaché) ; les adversaires hors de vue suivent le chemin des
+  couloirs de l'ordinateur, et une tête hors de la route dessinée (loin du joueur) n'est pas montrée. Un raccourci est une branche
   que l'ordinateur ne prend jamais et qui rejoint la piste plus près de l'arrivée. Dessiné par l'exe, rien n'est écrit
   dans le jeu (`--hash` inchangé). Essais : `--gps-pilote 1` (suit l'ordinateur) / `2` (prend les raccourcis) tient le
   stick tout seul ; `GPS_TRACE=fichier` écrit à chaque image segment, position, caps, présence sur le sol dessiné et
-  largeur de piste à droite / à gauche ; `GPS_DUMP=fichier` les triangles du sol et les bords ;
+  largeur de piste à droite / à gauche, adversaires du cadre, ceux sur le sol dessiné et les têtes cachées ; `GPS_DUMP=fichier` les
+  segments, les couloirs, les triangles du sol et les bords ;
 - **passer l'intro** (onglet JEU, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
   l'écran titre, sans l'écran d'avertissement (carte mémoire, copie), la présentation (« presents », logo UEP) ni le
   film d'ouverture. Les trois appels (INIT 0x8005AF54 et 0x8005BA0C, MODE_SEL 0x800687B0 film 0) sont reconnus quand le
