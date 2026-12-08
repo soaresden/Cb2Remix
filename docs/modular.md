@@ -1851,7 +1851,7 @@ v119 : **le mode HARD / MIRROR / HARD MIRROR en grand sur le hub de la Compétit
   interrupteurs de `options` repris de la reconstruction sous Windows (`sign`, `sign_r` identiques ; `crew`, `max`
   gardés). `remix/VERSION` pas monté. Non vérifié : Batocera (pcsx_rearmed), 2 joueurs, Remix US.
 
-vNN (retrysave) : **les Retry utilisés gardés dans la sauvegarde de la Compétition** (`retry`, `remix/retry.py` ;
+v120 : **les Retry utilisés gardés dans la sauvegarde de la Compétition** (`retry`, `remix/retry.py` ;
 `saves`, `remix/saves.py`)
 - Le propriétaire (v119) : « quand on load, on retrouve les 3 retry, ahah ça sert à rien du coup, faut conserver hein
   les retry utilisés ».

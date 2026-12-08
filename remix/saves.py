@@ -53,14 +53,14 @@
 #     (« No data! » pour le jeu d'origine, EMPTY ici).
 #   - code et données : fonctions mortes de SBC2 (DEAD, vérifiées : aucun appel, saut, pointeur ni mot du Remix), sauf les
 #     512 premiers octets des deux premières, les anneaux de radar.py (RAM écrite pendant la course) -> CAVES.
-# vNN (retrysave) : le compteur de Retry (mod retry, exe 0x80028CF8, essais utilisés 0..3) est gardé par case, un octet
+# v120 : le compteur de Retry (mod retry, exe 0x80028CF8, essais utilisés 0..3) est gardé par case, un octet
 # en fichier 0xED0 + case - 1 (après la case 4 : (0xA0 | compteur) xor l'octet bas de la somme du bloc de la case, voir
 # retry.py). Ici, les cases 2..4 : `sv_fill` l'écrit (sans le mod retry : un octet lu « 0 utilisé ») puis revient
 # après la somme du bloc de la case 1 (0x800860A4 : la case 1 n'a pas changé, sa somme reste celle de 0x218), et
 # `card(k)` le relit après le bloc (rien sans le mod retry). La case 1 : le jeu, donc retry (`rsv`, LOAD de l'exe).
 import struct
 from asm import asm
-from retry import CNT as RCNT, RETRIES, FILE_BYTE, MARK   # l'octet de Retry de chaque case (vNN, retrysave)
+from retry import CNT as RCNT, RETRIES, FILE_BYTE, MARK   # l'octet de Retry de chaque case (v120)
 
 OVL, EXE_BASE = 0x8005AEA8, 0x8000F800
 MS, SB, EXE = '/MODE_SEL.BIN', '/SBC2.BIN', '/SCES_009.92'

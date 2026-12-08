@@ -32,7 +32,7 @@
 # Compteur : essais utilisés, mot 0x80028CF8 de l'exe (fonction morte 0x80028CC4, après `hmv` de hardmirror ; mis
 # à 0 par le patch ; l'exe reste en mémoire : le compteur survit aux chargements des overlays et aux écrans du
 # championnat). `rres` l'augmente au moment où la course est vraiment relancée.
-# vNN (retrysave, demande du propriétaire : « quand on load, on retrouve les 3 retry [...] faut conserver hein les
+# v120 ( demande du propriétaire : « quand on load, on retrouve les 3 retry [...] faut conserver hein les
 # retry utilisés ») : le compteur est sauvegardé avec la Compétition et rechargé au LOAD.
 #   - NEW : remis à 0 à la sortie de l'écran des modes (MODE_SEL 0x8005B6E0..0x8005B708, le choix de l'écran suivant :
 #     Compétition (mode 0x80057420 = 0) à la manche 0 (0x80057458) = une NOUVELLE Compétition, l'état 3 ; réécrit sans
