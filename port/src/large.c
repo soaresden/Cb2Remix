@@ -79,7 +79,11 @@ static u64 fnv(const void *p, size_t n, u64 h) {    /* empreinte d'un bloc d'oct
 /* empreinte de ce qui fait l'image d'une primitive (pas les champs posés par le rendu : hd, rep, ciel, identités) */
 static u64 prim_hash(const Prim *p, u64 h) {
     if (p->kind == 2) { int f[] = { 2, p->v[0].x, p->v[0].y, p->w, p->h, p->col }; return fnv(f, sizeof f, h); }   /* remplissage : rien d'autre ne compte */
-    int a[] = { p->kind, p->gouraud, p->textured, p->raw, p->semi, p->dth, p->w, p->h, p->flipx, p->flipy, p->col };
+    /* w, h, flipx, flipy, col : seulement pour un rectangle. Un triangle ne les remplit pas (gpu.c : restes de la pile,
+     * qui changeaient d'une image du jeu à l'autre selon le tampon de dessin : le fond de base était refait à chaque
+     * image, marges comprises, dans les menus dessinés en triangles comme le hub) */
+    int r = p->kind == 1;
+    int a[] = { p->kind, p->gouraud, p->textured, p->raw, p->semi, p->dth, r ? p->w : 0, r ? p->h : 0, r ? p->flipx : 0, r ? p->flipy : 0, r ? p->col : 0 };
     h = fnv(a, sizeof a, h); h = fnv(&p->st, sizeof p->st, h);
     for (int i = 0; i < (p->kind == 0 ? 3 : 1); i++) { int b[] = { p->v[i].x, p->v[i].y, p->v[i].r, p->v[i].g, p->v[i].b, p->v[i].u, p->v[i].v, p->v[i].fx, p->v[i].fy }; h = fnv(b, sizeof b, h); }
     return h;                                        /* rectangle, remplissage : un seul sommet (les autres ne servent pas) */
@@ -746,8 +750,18 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
      *     pas déplacée. Le ciel et le grillage en haut à droite des écrans du hub, de la fiche COURSE et du RANKING
      *     (128 x 64, deux triangles) suivaient le nouveau bord droit (groupe collé au bord) et quittaient le reste de
      *     l'écran, centré : « la partie haute à droite est collée à droite en 16:9 » (le propriétaire, 7 décembre 2026). */
+    /* 2c. éléments posés sur ce coin : dessinés après lui, et dont la partie visible est presque entièrement (90 %) dans
+     *     sa boîte : l'étiquette HARD / MIRROR / HARD MIRROR du Remix (hmhub.py, au-dessus du grillage, collée au bord
+     *     droit, flammes animées) ; le panneau OPTIONS du hub de Free Style. Ils forment leurs propres groupes (jamais
+     *     reliés aux autres éléments) : sinon l'étiquette entrait dans le groupe pleine largeur du hub (son bas touche le
+     *     panneau BOARD), en devenait un membre collé au bord, donc du fond de base : ses flammes étaient recopiées dans
+     *     toute la marge droite (« traînée ») et, animées, changeaient l'empreinte du fond à chaque image (marges
+     *     refaites à chaque image : 32 i/s). Un groupe posé qui touche un bord le suit, comme un décor contre le mur. */
+    u8 *pose = calloc((size_t)n, 1);
+    if (!pose) { free(bx); return 0; }
     {
         int f = -1; for (int i = 0; i < n; i++) if (cls[i] == C_FG) { f = i; break; }
+        int nc = 0, ci[4];
         if (f > 0 && cls[f - 1] == C_BG && grp[f - 1] >= 0)
             for (int i = f; i < n && cls[i] == C_FG && rp[i].textured && rp[i].kind <= 1 && rp[i].st.pg_x == rp[f].st.pg_x && rp[i].st.pg_y == rp[f].st.pg_y
                             && rp[i].st.clut_x == rp[f].st.clut_x && rp[i].st.clut_y == rp[f].st.clut_y; i++) {
@@ -757,8 +771,19 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
                 if (rp[i].kind == 1) { u0 = 0; u1 = rp[i].w - 1; }
                 else for (int k = 0; k < 3; k++) { int u = rp[i].v[k].u; if (u < u0) u0 = u; if (u > u1) u1 = u; }
                 int uw = u1 - u0 + 1;
-                if (uw > 0 && bw * 10 <= uw * 11 && bw * 11 >= uw * 10) cls[i] = C_BG;
+                if (uw > 0 && bw * 10 <= uw * 11 && bw * 11 >= uw * 10) { cls[i] = C_BG; if (nc < 4) ci[nc++] = i; }
             }
+        for (int c = 0; c < nc; c++) {
+            Box k = bx[ci[c]];
+            for (int i = ci[c] + 1; i < n; i++) {
+                if (cls[i] != C_FG || shard(&rp[i])) continue;
+                int x0 = bx[i].x0 < 0 ? 0 : bx[i].x0, x1 = bx[i].x1 > w ? w : bx[i].x1, y0 = bx[i].y0 < 0 ? 0 : bx[i].y0, y1 = bx[i].y1 > h ? h : bx[i].y1;
+                if (x1 <= x0 || y1 <= y0) continue;
+                int a0 = x0 > k.x0 ? x0 : k.x0, a1 = x1 < k.x1 ? x1 : k.x1, b0 = y0 > k.y0 ? y0 : k.y0, b1 = y1 < k.y1 ? y1 : k.y1;
+                long in = a1 > a0 && b1 > b0 ? (long)(a1 - a0) * (b1 - b0) : 0;
+                if (in * 10 >= (long)(x1 - x0) * (y1 - y0) * 9) pose[i] = 1;
+            }
+        }
     }
     /* lignes horizontales (le GPU les trace en points 1 x 1, à la suite) d'au moins la moitié de la largeur : le point
      * au bord est prolongé dans la marge (ligne rouge du classement des résultats) */
@@ -803,6 +828,7 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
         for (int i = 0; i < n; i++) gbig[i] = big[i] = (u8)((bx[i].x1 - bx[i].x0) * (bx[i].y1 - bx[i].y0) >= 32 * 32);
         for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < n; i++) if (cls[i] == C_FG) for (int j = i + 1; j < n; j++) if (cls[j] == C_FG && (pass ? !big[i] || !big[j] : big[i] && big[j])) {
+            if (pose[i] != pose[j]) continue;           /* posé sur le coin du décor : groupe à part (2c) */
             int ri = uf_find(i), rj = uf_find(j); if (ri == rj) continue;
             if (!(bx[i].x0 <= bx[j].x1 + 1 && bx[j].x0 <= bx[i].x1 + 1 && bx[i].y0 <= bx[j].y1 + 1 && bx[j].y0 <= bx[i].y1 + 1)) continue;
             /* deux grands éléments seulement posés l'un sur l'autre (bord à bord en hauteur) : reliés s'ils sont deux
@@ -814,6 +840,7 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
             u8 bb = gbig[ri] | gbig[rj]; uf_join(i, j); gbig[uf_find(i)] = bb;
         }
     }
+    free(pose);
     Box *cb = malloc(sizeof *cb * n); int *cd = malloc(sizeof *cd * n);
     if (!cb || !cd || !big) { free(bx); free(cb); free(cd); free(big); return 0; }
     /* le groupe suit un bord si l'un de ses grands éléments le touche : une petite flèche qui glisse depuis le bord (▶
