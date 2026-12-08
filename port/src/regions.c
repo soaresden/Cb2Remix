@@ -375,11 +375,16 @@ static const char *label(int on) {
 }
 int regions_menu_lines(MenuLine *out) {
     if (cb2_version != CB2_EUROPE && cb2_version != CB2_USA) return 0;
-    snprintf(out[0].label, sizeof out[0].label, "Écran titre"); snprintf(out[0].value, sizeof out[0].value, "%s", label(reg_title));
-    snprintf(out[1].label, sizeof out[1].label, "Panneaux publicitaires"); snprintf(out[1].value, sizeof out[1].value, "%s", label(reg_panels));
-    snprintf(out[2].label, sizeof out[2].label, "Musique de chargement"); snprintf(out[2].value, sizeof out[2].value, "%s", label(reg_loadmus));
-    snprintf(out[3].label, sizeof out[3].label, "Musique pendant les chargements");
-    snprintf(out[3].value, sizeof out[3].value, "%s", reg_usmus ? "oui, sans trou" : "non (jeu d'origine)");
+    /* menu F1 : les deux valeurs côte à côte, celle du jeu d'origine (la 1re) en blanc */
+    /* (l'autre disque n'est cherché qu'une fois une option allumée : « introuvable » seulement pour une option allumée) */
+    const char *autre = cb2_version == CB2_EUROPE ? "de la version US" : "de la version PAL";
+    const char *v[2] = { label(0), autre }, *w[2] = { label(0), label(1) };
+    static const char *const US[2] = { "non (jeu d'origine)", "oui, sans trou" };
+    snprintf(out[0].label, sizeof out[0].label, "Écran titre"); menu_valeurs(&out[0], 2, reg_title, 0, reg_title ? w : v);
+    snprintf(out[1].label, sizeof out[1].label, "Panneaux publicitaires"); menu_valeurs(&out[1], 2, reg_panels, 0, reg_panels ? w : v);
+    snprintf(out[2].label, sizeof out[2].label, "Musique de chargement"); menu_valeurs(&out[2], 2, reg_loadmus, 0, reg_loadmus ? w : v);
+    snprintf(out[3].label, sizeof out[3].label, "Musique pendant les chargements"); menu_valeurs(&out[3], 2, reg_usmus, 0, US);
+    out[3].nouveau = 1;                           /* ligne absente du jeu d'origine (libellé dans le style du Remix) */
     return 4;
 }
 void regions_menu_toggle(int line) {

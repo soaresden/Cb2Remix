@@ -664,6 +664,92 @@ static void draw_jauge(HDC dc, int dx, int dy, int dw, int dh) {
     fill_rgb(dc, cx - h, cy - h, cx + h + 1, cy + h + 1, jg_live ? on : edge);
 }
 
+/* ------------------------------------------------------------------ menu F1 : valeurs côte à côte
+ * Blanc, police du menu : valeur du jeu d'origine (ou réglage du PC). Orange, police du Remix : valeur ajoutée par le
+ * Remix ou le portage. Turquoise, police du Remix : libellé d'une ligne absente du jeu d'origine. Couleurs des
+ * étiquettes HARD (orange) et MIRROR (turquoise) du Remix (remix/hmhub.py, v119). */
+#define MC_ORIG RGB(255, 255, 255)
+#define MC_ORIG_DIM RGB(140, 146, 168)
+#define MC_RMX RGB(255, 150, 30)
+#define MC_RMX_DIM RGB(184, 112, 46)
+#define MC_RMX_LAB RGB(76, 234, 230)
+#define MC_RMX_LAB_SEL RGB(170, 255, 250)
+#define MC_INFO RGB(240, 200, 40)
+/* police du Remix intégrée (port/polices/NotoSans-BlackItalic.ttf, SIL Open Font License, voir NotoSans-OFL.txt ; la
+ * même que les étiquettes HARD / MIRROR du Remix) */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const unsigned char POLICE_REMIX[] = {
+#embed "../polices/NotoSans-BlackItalic.ttf"
+};
+#pragma clang diagnostic pop
+static HFONT font_rmx, font_rmx_small;
+static int mt_dy;                                 /* décalage vertical de la police du Remix (mêmes lignes de base) */
+static void mtxt(HDC dc, int x, int y, const char *s, int rmx) {
+    SelectObject(dc, rmx ? font_rmx : font_txt); txt(dc, x, y + (rmx ? mt_dy : 0), s); SelectObject(dc, font_txt);
+}
+static int mtxt_w(HDC dc, const char *s, int rmx) {
+    SelectObject(dc, rmx ? font_rmx : font_txt); int w = txt_w(dc, s); SelectObject(dc, font_txt);
+    return rmx ? w + w / 40 + 2 : w;              /* italique : la dernière lettre dépasse un peu */
+}
+static int val_rmx(const MenuLine *l, int i) { return l->orig >= 0 && i != l->orig; }
+static const char *val_txt(const MenuLine *l, int i) { return i == l->cur && (i >= MENU_NV || !l->v[i][0]) ? l->value : i < MENU_NV ? l->v[i] : ""; }
+#define MC_DOTS 12                                /* au-delà : « 3 / 20 » au lieu d'un carré par valeur */
+typedef struct { int lw, full, comp; } MenuGeo;   /* largeurs : libellé, valeurs en entier (-1 : impossible), en abrégé */
+static void menu_geo(HDC dc, const MenuLine *l, MenuGeo *g, int th, int pad, int cgap) {
+    g->lw = mtxt_w(dc, l->label, l->nouveau);
+    if (l->jauge) { g->full = (l->nv - 1) * (th * 2 / 5 + th / 10) + cgap + mtxt_w(dc, l->value, 0); g->comp = g->full; return; }
+    if (l->nv <= 0) { g->full = g->comp = mtxt_w(dc, l->value, 0); return; }
+    int c = l->cur >= 0 && l->cur < l->nv ? l->cur : 0;
+    g->comp = mtxt_w(dc, val_txt(l, c), val_rmx(l, c)) + 2 * pad + cgap;
+    if (l->nv > MC_DOTS) { char t[24]; snprintf(t, sizeof t, "%d / %d", c + 1, l->nv); g->comp += mtxt_w(dc, t, 0); }
+    else g->comp += l->nv * (th / 2);
+    g->full = -1;
+    if (l->nv > MENU_NV) return;
+    int w = 0;
+    for (int i = 0; i < l->nv; i++) w += mtxt_w(dc, val_txt(l, i), val_rmx(l, i)) + 2 * pad + (i ? cgap : 0);
+    g->full = w;
+}
+/* une valeur : la choisie dans un cadre de sa couleur sur fond sombre, les autres en couleur atténuée */
+static void menu_case(HDC dc, int x, int y, int th, int pad, const char *s, int rmx, int chosen, int rowsel) {
+    int w = mtxt_w(dc, s, rmx) + 2 * pad, y0 = y - th / 8, y1 = y + th + th / 8, b = th / 14 < 2 ? 2 : th / 14;
+    COLORREF c = rmx ? (chosen ? MC_RMX : MC_RMX_DIM) : chosen ? MC_ORIG : MC_ORIG_DIM;
+    if (chosen) {
+        fill_rgb(dc, x, y0, x + w, y1, rowsel ? RGB(84, 94, 150) : RGB(36, 42, 72));
+        fill_rgb(dc, x, y0, x + w, y0 + b, c); fill_rgb(dc, x, y1 - b, x + w, y1, c);
+        fill_rgb(dc, x, y0, x + b, y1, c); fill_rgb(dc, x + w - b, y0, x + w, y1, c);
+    }
+    SetTextColor(dc, c); mtxt(dc, x + pad, y, s, rmx);
+}
+static void menu_valeurs_dessine(HDC dc, const MenuLine *l, int x, int y, int th, int pad, int cgap, int full, int rowsel) {
+    if (l->jauge) {                               /* crans en barre (blanc : réglage du PC), puis la valeur */
+        int sw = th * 2 / 5, sg = th / 10, sh = th * 3 / 5, sy = y + (th - sh) / 2 + th / 16;
+        for (int k = 1; k < l->nv; k++, x += sw + sg) fill_rgb(dc, x, sy, x + sw, sy + sh, k <= l->cur ? MC_ORIG : RGB(56, 62, 92));
+        SetTextColor(dc, MC_ORIG); mtxt(dc, x + cgap - sg, y, l->value, 0);
+        return;
+    }
+    if (l->nv <= 0) { SetTextColor(dc, MC_INFO); mtxt(dc, x, y, l->value, 0); return; }   /* information, touche, action */
+    if (full) {
+        for (int i = 0; i < l->nv; i++) {
+            const char *s = val_txt(l, i); int r = val_rmx(l, i);
+            menu_case(dc, x, y, th, pad, s, r, i == l->cur, rowsel);
+            x += mtxt_w(dc, s, r) + 2 * pad + cgap;
+        }
+        return;
+    }
+    int c = l->cur >= 0 && l->cur < l->nv ? l->cur : 0;   /* en abrégé : la choisie, puis un carré par valeur */
+    const char *s = val_txt(l, c); int r = val_rmx(l, c);
+    menu_case(dc, x, y, th, pad, s, r, 1, rowsel);
+    x += mtxt_w(dc, s, r) + 2 * pad + cgap;
+    if (l->nv > MC_DOTS) { char t[24]; snprintf(t, sizeof t, "%d / %d", c + 1, l->nv); SetTextColor(dc, MC_ORIG_DIM); mtxt(dc, x, y, t, 0); return; }
+    int d = th / 3, dy = y + (th - d) / 2 + th / 16;
+    for (int i = 0; i < l->nv; i++, x += th / 2) {
+        COLORREF k = val_rmx(l, i) ? (i == c ? MC_RMX : MC_RMX_DIM) : i == c ? MC_ORIG : MC_ORIG_DIM;
+        if (i == c) fill_rgb(dc, x, dy, x + d, dy + d, k);
+        else { fill_rgb(dc, x, dy, x + d, dy + 1, k); fill_rgb(dc, x, dy + d - 1, x + d, dy + d, k); fill_rgb(dc, x, dy, x + 1, dy + d, k); fill_rgb(dc, x + d - 1, dy, x + d, dy + d, k); }
+    }
+}
+
 static int main_tid;                          /* fil principal (GetCurrentThreadId) : seul à calculer l'aperçu du menu */
 static void draw_menu(HDC dc, int cw, int ch) {
     int pw = cw * 86 / 100, ph = ch * 82 / 100, px = (cw - pw) / 2, py = (ch - ph) / 2;
@@ -673,6 +759,16 @@ static void draw_menu(HDC dc, int cw, int ch) {
     int lh = ph / 18;
     SelectObject(dc, font_big); SetTextColor(dc, RGB(240, 200, 40));
     txt(dc, px + lh, py + lh / 2, remix_present ? "COOL BOARDERS 2 REMIX" : "COOL BOARDERS 2");
+    {   /* légende, à droite du titre : blanc = jeu d'origine, orange (police du Remix) = ajouté */
+        static const char *A = "jeu d'origine", *B = "ajouté (Remix, portage)";
+        TEXTMETRICW tt; GetTextMetricsW(dc, &tt);       /* font_big : même ligne de base que le titre */
+        SelectObject(dc, font_small); int wa = txt_w(dc, A), sp = lh;
+        SelectObject(dc, font_rmx_small); int wb = txt_w(dc, B) + 2;
+        TEXTMETRICW tb; GetTextMetricsW(dc, &tb);
+        int yl = py + lh / 2 + tt.tmAscent - tb.tmAscent, xb = px + pw - lh - wb, xa = xb - sp - wa;
+        SetTextColor(dc, MC_RMX); txt(dc, xb, yl, B);
+        SelectObject(dc, font_small); GetTextMetricsW(dc, &tt); SetTextColor(dc, MC_ORIG); txt(dc, xa, yl + tb.tmAscent - tt.tmAscent, A);
+    }
     /* onglets */
     SelectObject(dc, font_txt);
     int x = px + lh, y = py + lh * 2 + lh / 4;
@@ -704,13 +800,27 @@ static void draw_menu(HDC dc, int cw, int ch) {
     }
     MenuLine L[MENU_NL]; int n = menu_lines(L);
     int fh = lh * 3 / 5;                                /* police du pied */
+    /* Lignes (8 décembre 2026, demande du propriétaire) : toutes les valeurs d'une ligne côte à côte, la choisie
+     * encadrée (pas de flèche) ; celle du jeu d'origine en blanc dans la police du menu, celles ajoutées par le Remix ou
+     * le portage en orange dans la police du Remix ; libellé turquoise dans la police du Remix pour une ligne absente du
+     * jeu d'origine. Colonne des valeurs après le plus long libellé ; une ligne qui n'y tient pas (fenêtre étroite,
+     * aperçu) est montrée en abrégé : la valeur choisie et un carré par valeur, de la couleur de chacune. */
+    SelectObject(dc, font_txt);
+    TEXTMETRICW tm; GetTextMetricsW(dc, &tm);
+    int th = tm.tmHeight, pad = th / 4, cgap = th / 3;
+    MenuGeo g[MENU_NL]; int labw = 0, need = 0;
+    for (int i = 0; i < n; i++) {
+        menu_geo(dc, &L[i], &g[i], th, pad, cgap);
+        if (g[i].lw > labw) labw = g[i].lw;
+        int w = g[i].full >= 0 ? g[i].full : g[i].comp; if (w > need) need = w;
+    }
     /* onglets ÉCRAN et GRAPHISMES : aperçu « sans / avec » de la ligne choisie (apercu.c), dans la place laissée à droite des lignes */
     int perso = menu_tab == menu_tab_perso();      /* onglet PERSO : aperçu de la tenue (custom.c) */
     int vx = px + pw - lh, apercu = menu_tab_apercu() || perso, ax0 = 0, ax1 = 0;
-    if (apercu) {
-        int maxw = 0; for (int i = 0; i < n; i++) { int w = txt_w(dc, L[i].label) + txt_w(dc, L[i].value); if (w > maxw) maxw = w; }
-        int colw = pw - 2 * lh - maxw - lh; if (colw > pw / 2) colw = pw / 2;
-        if (colw < pw / 5) apercu = 0; else { ax1 = px + pw - lh; ax0 = ax1 - colw; vx = ax0 - lh / 2; }
+    int col = px + lh + labw + lh * 2 / 3;             /* début de la colonne des valeurs */
+    if (apercu) {                                       /* au moins le cinquième du cadre : les lignes trop longues s'abrègent */
+        int colw = px + pw - lh - (col + need) - lh; if (colw > pw / 2) colw = pw / 2; if (colw < pw / 5) colw = pw / 5;
+        ax1 = px + pw - lh; ax0 = ax1 - colw; vx = ax0 - lh / 2;
     }
     y = py + lh * 3 + lh / 3;
     int ytop = y;
@@ -718,8 +828,7 @@ static void draw_menu(HDC dc, int cw, int ch) {
     /* interligne : lh si tout tient au-dessus du pied ; sinon resserré, mais jamais moins que la hauteur du texte (les
      * lignes se recouvraient en plein écran 1920 x 1080 avec la ligne de la qualité automatique : 19 lignes dans
      * 560 pixels) ; au-delà, la liste défile autour de la ligne choisie, flèches en marge */
-    TEXTMETRICW tm; GetTextMetricsW(dc, &tm);
-    int ls_min = tm.tmHeight + tm.tmHeight / 8 + 4, haut = ybas - ytop;
+    int ls_min = th + th / 8 + 4 + th / 6, haut = ybas - ytop;
     int ls = n > 0 && haut / n < lh ? haut / n : lh; if (ls < ls_min) ls = ls_min;
     int rows = ls > 0 ? haut / ls : n; if (rows < 1) rows = 1; if (rows > n) rows = n;
     int first = 0;
@@ -731,14 +840,14 @@ static void draw_menu(HDC dc, int cw, int ch) {
     }
     for (int i = first; i < first + rows; i++, y += ls) {
         int sel = i == menu_cursor;
-        if (sel) { RECT r = { px + lh / 2, y - 2, vx + lh / 2, y + ls - 4 }; HBRUSH b = CreateSolidBrush(RGB(50, 56, 90)); FillRect(dc, &r, b); DeleteObject(b); }
-        SetTextColor(dc, sel ? RGB(255, 255, 255) : RGB(200, 205, 220));
-        txt(dc, px + lh, y, L[i].label);
-        int on = !strcmp(L[i].value, "ON");
-        SetTextColor(dc, on ? RGB(90, 230, 120) : !strcmp(L[i].value, "OFF") ? RGB(240, 90, 80) : RGB(240, 200, 40));
-        txt(dc, vx - txt_w(dc, L[i].value), y, L[i].value);
+        if (sel) fill_rgb(dc, px + lh / 2, y - th / 8 - 2, vx + lh / 2, y + th + th / 8 + 2, RGB(50, 56, 90));
+        SetTextColor(dc, L[i].nouveau ? (sel ? MC_RMX_LAB_SEL : MC_RMX_LAB) : sel ? RGB(255, 255, 255) : RGB(200, 205, 220));
+        mtxt(dc, px + lh, y, L[i].label, L[i].nouveau);
+        int x0 = col, w = g[i].full >= 0 ? g[i].full : g[i].comp, mode = g[i].full >= 0;
+        if (x0 + w > vx) { mode = 0; w = g[i].comp; if (x0 + w > vx) x0 = vx - w; }   /* en abrégé */
+        menu_valeurs_dessine(dc, &L[i], x0, y, th, pad, cgap, mode, sel);
     }
-    if (apercu && perso) custom_dessine(dc, ax0, ytop, ax1, ybas, menu_cursor);
+    if (apercu && perso) custom_dessine(dc, ax0, ytop, ax1, ybas, menu_cursor < n ? menu_cursor : -1);   /* (ligne de --menu-ligne au-delà : plantait) */
     else if (apercu) {
         /* calcul de l'aperçu (deux rendus sur tous les cœurs) : sur le fil principal seulement (present). Fait ici par
          * le présentateur, il croisait les rendus du fil principal (grab) sur la même équipe de cœurs (gpu.c, run_job)
@@ -754,7 +863,7 @@ static void draw_menu(HDC dc, int cw, int ch) {
                    : menu_tab == menu_tab_jeu() ? "F5 (R3 + LB) : sauvegarde rapide    Maj+F5, F9 (R3 + RB) : la recharger    (carte mémoire non comprise)"
                                   : menu_tab == 7 ? "Visibles en résolution interne x2 à x4 (onglet ÉCRAN)    F2 (stick droit) : graphismes d'origine / nouveaux"
                                   : "F2 (stick droit) : graphismes d'origine / nouveaux    Alt+Entrée, F11 : plein écran    Tab : accéléré";
-    const char *h2 = "Haut/Bas : choisir    Gauche/Droite, Entrée (A) : changer    Q/E (LB/RB) : onglet    Échap, F1 (L3+R3) : fermer";
+    const char *h2 = "Haut/Bas : ligne    Gauche/Droite : valeur    Entrée (A) : suivante, action    Q/E (LB/RB) : onglet    Échap, F1 (L3+R3) : fermer";
     txt(dc, px + lh, py + ph - lh / 3 - fh * 2 - fh / 2, h1);
     txt(dc, px + lh, py + ph - lh / 3 - fh, h2);
 }
@@ -782,6 +891,15 @@ static void render(HDC dc, int cw, int ch, const u32 *img, int iw, int ih) {
         font_big = CreateFontA(fh * 2, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
         font_txt = CreateFontA(fh, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
         font_small = CreateFontA(fh * 3 / 4, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
+        /* police du Remix (menu F1) : un peu plus petite dans les grandes fenêtres, elle est plus large et plus grasse que
+         * Segoe UI ; à la même taille dans les petites (en 640 x 480, plus petite, elle paraissait d'un autre corps) */
+        int rh = fh >= 28 ? fh * 9 / 10 : fh, rhs = fh * 3 / 4 >= 28 ? fh * 3 / 4 * 9 / 10 : fh * 3 / 4;
+        static HANDLE rmx_mem; if (!rmx_mem) { DWORD nf = 0; rmx_mem = AddFontMemResourceEx((void *)POLICE_REMIX, sizeof POLICE_REMIX, 0, &nf); }
+        if (font_rmx) { DeleteObject(font_rmx); DeleteObject(font_rmx_small); }
+        font_rmx = CreateFontW(rh, 0, 0, 0, FW_BLACK, TRUE, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, 0, CLEARTYPE_QUALITY, 0, L"Noto Sans Black");
+        font_rmx_small = CreateFontW(rhs, 0, 0, 0, FW_BLACK, TRUE, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, 0, CLEARTYPE_QUALITY, 0, L"Noto Sans Black");
+        TEXTMETRICW a, b; SelectObject(bdc, font_txt); GetTextMetricsW(bdc, &a); SelectObject(bdc, font_rmx); GetTextMetricsW(bdc, &b);
+        mt_dy = a.tmAscent - b.tmAscent;
     }
     PatBlt(bdc, 0, 0, cw, ch, BLACKNESS);
     /* format : 4:3, ou 16:9 (le Remix rend alors une image 16:9 compressée en largeur) */

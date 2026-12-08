@@ -150,7 +150,13 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
 - **graphismes d'origine / nouveaux à la volée** (F2, ou clic du stick droit seul à la manette, comme les remasters) :
   d'origine = rendu x1, sommets et placage de la console, textes du jeu ; la cadence et le format ne changent pas ;
   un bandeau indique le mode pendant 2 secondes ;
-- **menu intégré** (F1 ou Échap ; L3+R3 à la manette) : les interrupteurs de l'écran REMIX (onglets COMP FREE AIR PIPE
+- **menu intégré** (F1 ou Échap ; L3+R3 à la manette). Depuis le 8 décembre 2026, chaque ligne montre toutes ses
+  valeurs côte à côte, la choisie encadrée (Haut / Bas : ligne, Gauche / Droite : valeur) : celle du jeu d'origine en
+  blanc dans la police du menu, celles ajoutées par le Remix ou le portage en orange dans la police du Remix (Noto Sans
+  Black Italic, `polices/`, OFL, intégrée à l'exe) ; libellé turquoise dans cette police pour une ligne absente du jeu
+  d'origine (GPS, compteur...) ; réglages du PC (fenêtre, volume, manettes) tout en blanc ; volume en jauge ; une ligne
+  trop longue pour la place est abrégée (valeur choisie et un carré par valeur). Une option du portage = une entrée de
+  la table `OPTS` de `src/menu.c` (libellé, réglage, valeurs, indice de celle du jeu d'origine). Onglets : les interrupteurs de l'écran REMIX (onglets COMP FREE AIR PIPE
   PARK GAME, lus et écrits en direct dans la mémoire du jeu : 16:9 et chocs tout de suite, les autres à la scène
   suivante), puis les onglets du portage, rangés par thème (6 décembre 2026) : ÉCRAN (plein écran, taille de la
   fenêtre, format auto/4:3/16:9 — auto suit l'option 16:9 du Remix —, écrans 2D en 16:9, résolution interne, lissage,
