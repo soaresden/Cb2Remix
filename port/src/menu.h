@@ -20,7 +20,7 @@ typedef struct {
     char label[64]; char value[40];
     signed char nv, cur, orig;
     unsigned char nouveau, jauge;
-    char v[MENU_NV][32];
+    char v[MENU_NV][40];        /* 40 : « Tree in Blue then in green validated » (sapins du secret) */
 } MenuLine;
 #define MENU_NL 24           /* lignes au plus dans un onglet (ÉCRAN en a 11) */
 void menu_valeurs(MenuLine *l, int nv, int cur, int orig, const char *const *v);   /* liste des valeurs ; value = v[cur] */
