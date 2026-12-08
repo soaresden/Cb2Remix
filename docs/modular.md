@@ -1821,7 +1821,7 @@ v118 : **les vraies touches dans l'aide du choix des sauvegardes** (`saves`, `re
   case 2 puis de la case 3 : bonnes valeurs) et SAVE (choix, case 1 pleine -> « Overwrite Ok? » -> écrasée, cases 2
   et 3 gardées) ; touches en couleur avec `touches`, signes gris du jeu sans.
 
-vNN (hmhub) : **le mode HARD / MIRROR / HARD MIRROR en grand sur le hub de la Compétition** (`hardmirror`,
+v119 : **le mode HARD / MIRROR / HARD MIRROR en grand sur le hub de la Compétition** (`hardmirror`,
 `remix/hmhub.py`)
 - Le propriétaire : « une fois avoir fait la combinaison de touches, on arrive sur l'écran, c'est là qu'il faut écrire
   le mode ! […] miroir en Turquoise stylé ; Hard en mode Orange stylé, et Mirror Hard en Turquoise et Orange en feu »,
