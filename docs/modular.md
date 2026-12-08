@@ -1850,3 +1850,44 @@ v119 : **le mode HARD / MIRROR / HARD MIRROR en grand sur le hub de la Compétit
   image à celui de v118 (compteurs du panneau compris, écran des options). Paquet : seules `hardmirror` et le bloc des
   interrupteurs de `options` repris de la reconstruction sous Windows (`sign`, `sign_r` identiques ; `crew`, `max`
   gardés). `remix/VERSION` pas monté. Non vérifié : Batocera (pcsx_rearmed), 2 joueurs, Remix US.
+
+vNN (sapins) : **les sapins du secret de l'ours bleus puis vert fluo, trois modes, et le secret expliqué avant la
+descente** (`bear`, `remix/bearsecret.py` ; ligne de l'écran REMIX : `options`)
+- Le propriétaire : « je voudrais que les sapins soient bleus pour débloquer, mais quand on a débloqué le secret, tu
+  les mets en vert constant au cas où on voudrait refaire […] Faudrait expliquer ça quelque part aussi, juste avant la
+  course 3 par exemple ; un petit overlay à valider qui explique (en anglais donc) », puis pour le réglage : « Tree in
+  Blue then in green validated (tu sais le vert fluo qui casse les yeux) ; Tree always Blue ; Tree Normal (normal
+  game) ».
+- Trois modes dans le champ de 2 bits 0x80057442 >> 13 (bits 13..14 ; 0 dans une nouvelle partie, l'INIT du Remix
+  écrit 0xFF ; le bit 15 est celui de `saves`) : 0 BLUE+GREEN (défaut) : bleus tant que le secret n'est pas débloqué,
+  un sapin coupé pendant la descente passe aussitôt au vert fluo (0x14FF30 : r 0x30, g 0xFF, b 0x14), les 5 en vert
+  fluo une fois le secret débloqué (bit 11 de 0x80057440) ; 1 ALWAYS BLUE ; 2 NORMAL : couleurs, messages « SECRET
+  TREE n/5 » et explication du jeu d'origine (rien). Un polygone n'est réécrit que si son code est FT4 / FT3 et sa
+  couleur l'une des trois (NORMAL, BLUE, GREEN). Même cave qu'en v110 (0x80074F70..), table des couleurs après la
+  table des sapins.
+- Écran REMIX, onglet FREE : ligne 49 SECRET TREES (après AIR CONTROL), valeur à droite (BLUE+GREEN vert, ALWAYS BLUE
+  turquoise, NORMAL gris) ; X passe à la valeur suivante (Gauche / Droite restent pour les onglets). Page Progression
+  du site : la même ligne. Le portage natif écrit les mêmes bits depuis son menu F1 (branche `sapins-port`).
+- L'explication : en Free Style sur Bear in the Forest, dès que la course accepte la pause (le GO), un appui START est
+  ajouté à la manette (crochet `padh` à 0x8005C50C, l'appel de free_pads_read de la boucle de course) : la pause du
+  jeu s'ouvre, le curseur gardé sur Continue (`ovm` à 0x8005CDB8, l'appel du menu de pause), et un panneau dans le
+  style des courses (police 8 × 12 du HUD, Rond et Croix des effets de course, fond bleu nuit, liseré doré, entrée 1
+  de la table d'ordre, devant le HUD et le menu) l'explique, en anglais, selon l'état : verrouillé « BEAR SECRET / Cut
+  through the 5 blue fir trees / in one run to unlock the secret. / Then in Free Style, hold / (Rond)+L2 : trick
+  marks / (Rond)+R2 : trick names / Unlocked, the trees turn green. (ou stay blue.) / (Croix) OK » ; débloqué « BEAR
+  SECRET UNLOCKED! / The 5 secret trees are green: (ou stay blue:) / cut them again, just for fun. / In Free Style,
+  hold / … / (Croix) OK ». La ligne R2 n'est écrite que si la touche Rond + R2 du jeu est là (pas avec
+  `tricknames`, qui prend R2). Pendant le panneau, seules START et les 4 touches passent (ni Haut / Bas, ni
+  SELECT) ; la Croix (Continue) ou START le ferme et la course repart. Code dans la fonction morte 0x8008BF5C..,
+  données dans 0x8005F530.. (FREE.BIN).
+- Fréquence (décidée) : une fois par allumage pour chaque état du secret (verrouillé, puis débloqué) : bits 0 / 1 de
+  l'octet 0x80057457 (libre, à zéro au démarrage, pas sauvegardé) ; jamais en mode NORMAL, ni dans la démo ou un
+  replay, ni au Restart de la pause (FREE.BIN pas rechargé : l'état reste « fini »).
+- Vérifié dans Beetle PSX (tous les mods) : panneau verrouillé (avec et sans la ligne R2), débloqué, variantes bleues ;
+  validation par la Croix, Haut et SELECT sans effet pendant le panneau, la course repart ; pas de second affichage
+  quand le bit est posé ; rien en mode NORMAL ni sur Sunset Downhill ; les 3 modes à l'écran (bleu, vert fluo, normal,
+  sapin coupé vert) ; la ligne SECRET TREES et ses 3 valeurs (0x80057442 = 0x00FF, 0x20FF, 0x40FF, 0x00FF).
+  JS = Python identiques. Paquet : seules `bear` et `options` reprises de la reconstruction sous Windows (`sign`,
+  `sign_r` identiques ; `crew`, `max` gardés). `remix/VERSION` pas monté. Non vérifié : le secret réussi en pilotant
+  (poke du bit 11 et de la liste des lignes du rider), le rechargement d'une carte (le bit 11 est dans le bloc
+  sauvegardé depuis v109), Batocera (pcsx_rearmed), 2 joueurs, Remix US.

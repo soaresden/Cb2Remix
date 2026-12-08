@@ -46,6 +46,16 @@
 #   secret is unlocked or its line is in the rider's list, then written into its 12 polygons (each checked: code
 #   0x2D / 0x25 and colour word NORMAL or BLUE, else the tree is left alone); then j draw_scenery (a0..a3 and the
 #   stack argument kept).
+#
+# vNN (sapins), the owner: « je voudrais que les sapins soient bleus pour débloquer, mais quand on a débloqué le secret,
+# tu les mets en vert constant […] Faudrait expliquer ça quelque part aussi » and, for the setting: « Tree in Blue then
+# in green validated (tu sais le vert fluo qui casse les yeux) ; Tree always Blue ; Tree Normal (normal game) ».
+#   - three modes, the 2-bit field 0x80057442 >> 13 (line 49 SECRET TREES of the REMIX screen, tab FREE, X cycles;
+#     the native port's F1 menu writes the same bits): 0 BLUE+GREEN (a new game): blue while locked, a tree whose line
+#     is crossed in this run turns fluorescent GREEN at once, and all 5 are GREEN once the secret is unlocked;
+#     1 ALWAYS BLUE: blue, cut or not, locked or not; 2 NORMAL: the game's colours, no message, no explanation.
+#   - a polygon is only rewritten when its code is FT4 / FT3 and its colour one of NORMAL, BLUE, GREEN (COLS).
+#   - the explanation before the run: see ovl_code (padh, ovm, ovd) below.
 import struct
 
 OVL = 0x8005AEA8
@@ -89,7 +99,7 @@ def ops(disc):
     return out + tree_ops(b)
 
 
-# ---- v110: the 5 trees in blue
+# ---- v110: the 5 trees in blue; vNN (sapins): three modes, green once unlocked, the secret explained before the run
 DRAW_SITE, DRAW_SCENERY = 0x8005DB9C, 0x8005DF58      # free_draw_player_view: jal free_draw_scenery
 CAVE, CAVE_END = 0x80074F70, 0x800752D0               # dead function of FREE.BIN (864 bytes)
 COURSE, OBJS, RIDERS = 0x800A3FEC, 0x800A3D78, 0x800A3DA0   # course description (+20 s16 track), course objects, riders
@@ -98,9 +108,16 @@ TRACK = 2                                             # Bear in the Forest
 LIST, COUNT = 2114, 2124                              # rider: lines of attribute 55 crossed in this run, their count
 NORMAL = 0x808080                                     # the trees' colour word (r, g, b: neutral)
 BLUE = 0xFF5030                                       # r 0x30, g 0x50, b 0xFF: needles deep blue, snow light blue
+GREEN = 0x14FF30                                      # vNN: r 0x30, g 0xFF, b 0x14: fluorescent green (#39FF14-like)
 # (trigger line, scenery segment, offset of the tree's 1st polygon from the primitives of the segment's layer +36)
 TREES = [(255, 14, 192), (256, 64, 1184), (257, 82, 128), (258, 117, 896), (351, 133, 184)]
 NPRIM = 12
+# vNN (sapins): the trees' mode, a 2-bit field of 0x80057442 (bits 13..14; the game only uses bits 0..2 there, the
+# Remix's INIT writes 0xFF, `saves` uses bit 15): 0 = blue, then fluorescent green once the secret is unlocked (and a
+# cut tree turns green at once in the run); 1 = always blue; 2 = normal (the game: no colour, no message, no
+# explanation). REMIX screen: line 49 (remix/options.py), the port's F1 menu writes the same bits.
+MODEW, MODE_SHIFT = 0x80057442, 13
+MODE_GREEN, MODE_BLUE, MODE_NORMAL = 0, 1, 2
 
 
 def tree_code():
@@ -121,28 +138,52 @@ def tree_code():
         'beqz t2, out',
         f'lhu t3, {L(WORD)}(t3)',
         'beqz t4, out',
-        f'andi t3, t3, {BIT}',                  # the secret already unlocked: every tree back to normal
-        f'lui v1, {BLUE >> 16}', f'ori v1, v1, {BLUE & 0xFFFF}',
-        f'lui at, {NORMAL >> 16}', f'ori at, at, {NORMAL & 0xFFFF}',
-        'lui t5, %hi(TABLE)', 'addiu t5, t5, %lo(TABLE)',
+        f'andi t3, t3, {BIT}',                  # the secret unlocked
+        f'lui t9, {H(MODEW)}',
+        f'lhu t9, {L(MODEW)}(t9)',
+        'lui t8, %hi(COLS)',
+        'addiu t8, t8, %lo(COLS)',              # NORMAL, BLUE, GREEN, then uncut / cut colours and the mode
+        f'srl t9, t9, {MODE_SHIFT}',
+        'andi t9, t9, 3',                       # the mode
+        'lw v1, 4(t8)',                         # uncut: BLUE
+        'lw at, 8(t8)',                         # cut: GREEN
+        'beqz t9, m0',
+        'addiu t7, zero, 1',
+        'beq t9, t7, cset',                     # always blue: cut ones too
+        'move at, v1',
+        'lw v1, 0(t8)',                         # normal: the game's colours
+        'b cset',
+        'move at, v1',
+        'm0:',
+        'beqz t3, cset',
+        'nop',
+        'move v1, at',                          # unlocked: every tree green
+        'cset:',
+        'sw v1, 12(t8)',
+        'sw at, 16(t8)',
+        'sw t9, 20(t8)',
+        'lui t5, %hi(TABLE)',
+        'addiu t5, t5, %lo(TABLE)',
         f'addiu t6, zero, {len(TREES)}',
         'tree:',
-        'move v0, at',
-        'bnez t3, paint',
+        'lui t8, %hi(COLS)',
+        'lw v0, %lo(COLS)+12(t8)',              # uncut colour
+        'lw at, %lo(COLS)+16(t8)',              # cut colour
         'lhu t7, 0(t5)',                        # its trigger line
+        'beq v0, at, paint',                    # the same: no need to look
         f'lh t8, {COUNT}(t4)',
         f'addiu t9, t4, {LIST}',
         'scan:',
-        'blez t8, blue',
+        'blez t8, paint',
         'nop',
         'lh t1, 0(t9)',
         'addiu t8, t8, -1',
-        'beq t1, t7, paint',                    # crossed in this run: normal
+        'beq t1, t7, cut',                      # crossed in this run
         'addiu t9, t9, 2',
         'b scan',
         'nop',
-        'blue:',
-        'move v0, v1',
+        'cut:',
+        'move v0, at',
         'paint:',
         'lhu t8, 2(t5)',                        # segment
         'lhu t9, 4(t5)',                        # offset of the first polygon
@@ -164,32 +205,28 @@ def tree_code():
         'prim:',
         'lbu t8, 3(t1)',                        # code of the polygon
         'addiu t0, zero, 0x2D',
-        'bne t8, t0, ft3',
-        'nop',
-        'lw t9, 20(t1)',                        # FT4: colour at +20
-        'nop',
-        'beq t9, at, w4',
-        'nop',
-        'bne t9, v1, next',                     # neither NORMAL nor BLUE: not the tree, leave it
-        'nop',
-        'w4:',
-        'sw v0, 20(t1)',
-        'b step',
-        'addiu t1, t1, 32',
-        'ft3:',
+        'beq t8, t0, pcol',
+        'addiu t9, zero, 20',                   # FT4: colour at +20, 32 bytes
         'addiu t0, zero, 0x25',
-        'bne t8, t0, next',
+        'bne t8, t0, next',                     # neither FT4 nor FT3: not the tree, leave it
+        'addiu t9, zero, 16',                   # FT3: colour at +16, 28 bytes
+        'pcol:',
+        'addu t9, t9, t1',
+        'lw t8, 0(t9)',
+        'lui t0, %hi(COLS)',
+        'lw at, %lo(COLS)(t0)',
         'nop',
-        'lw t9, 16(t1)',                        # FT3: colour at +16
+        'beq t8, at, pw',                       # NORMAL, BLUE or GREEN: a colour of ours, else leave the tree
+        'lw at, %lo(COLS)+4(t0)',
         'nop',
-        'beq t9, at, w3',
+        'beq t8, at, pw',
+        'lw at, %lo(COLS)+8(t0)',
         'nop',
-        'bne t9, v1, next',
+        'bne t8, at, next',
         'nop',
-        'w3:',
-        'sw v0, 16(t1)',
-        'addiu t1, t1, 28',
-        'step:',
+        'pw:',
+        'sw v0, 0(t9)',
+        'addiu t1, t9, 12',                     # the next polygon (colour offset + 12 = its size)
         'addiu t7, t7, -1',
         'bgtz t7, prim',
         'nop',
@@ -197,7 +234,13 @@ def tree_code():
         'addiu t6, t6, -1',
         'bgtz t6, tree',
         'addiu t5, t5, 8',
-        f'j {MSG}',                             # v112: the messages (t3, t4 kept)
+        'lui t8, %hi(COLS)',
+        'lw t8, %lo(COLS)+20(t8)',
+        'nop',
+        f'sltiu t8, t8, {MODE_NORMAL}',
+        'beqz t8, out',                         # normal: no message, no explanation (the game)
+        'nop',
+        'j %abs(ovd)',                          # the explanation, then v112's messages (t3, t4 kept)
         'nop',
         'out:',
         f'j {DRAW_SCENERY}',
@@ -213,28 +256,37 @@ def tree_ops(b):
     assert w(CAVE - 8) == 0x03E00008 and w(CAVE) == 0x27BDFFA0, FILE                  # jr ra / addiu sp, sp, -0x60
     assert w(CAVE_END - 8) == 0x03E00008 and w(CAVE_END - 4) == 0, FILE                 # jr ra / nop
     msg_checks(w)
+    ovl_checks(w)
+    # the explanation (OV_CODE, OV_DATA) first: its labels are used by the trees
+    odata, osyms = ovl_data(OV_DATA[0])
+    assert OV_DATA[0] + len(odata) <= OV_DATA[1], hex(OV_DATA[0] + len(odata))
     src = tree_code()
     n = sum(1 for x in src if not x.endswith(':'))
     table = CAVE + 4 * n
-    data, syms = msg_data(table + 8 * len(TREES))
-    syms.update(TABLE=table)
+    cols = table + 8 * len(TREES)
+    data, syms = msg_data(cols + 24)
+    syms.update(TABLE=table, COLS=cols)
+    osyms.update(COLS=cols)
+    ocode, olab = asm([subst(x, osyms) for x in ovl_code()], OV_CODE[0], {'msg': MSG})
+    assert OV_CODE[0] + 4 * len(ocode) <= OV_CODE[1], hex(OV_CODE[0] + 4 * len(ocode))
+    syms.update({'ovd': olab['ovd']})
     src = [subst(x, syms) for x in src]
     code, labels = asm(src, CAVE)
-    data = b''.join(struct.pack('<4H', ln, seg, off, 0) for ln, seg, off in TREES) + data
+    data = b''.join(struct.pack('<4H', ln, seg, off, 0) for ln, seg, off in TREES) + \
+        struct.pack('<6I', NORMAL, BLUE, GREEN, BLUE, GREEN, 0) + data
     words = [x for _, x in code] + list(struct.unpack('<%dI' % (len(data) // 4), data))
     assert CAVE + 4 * len(words) <= CAVE_END, hex(CAVE + 4 * len(words))
     out = [['w', FILE, CAVE + 4 * i - OVL, w(CAVE + 4 * i), x] for i, x in enumerate(words)]
     mcode, _ = asm([subst(x, syms) for x in msg_code()], MSG, {'tree_out': labels['out']})
     assert MSG + 4 * len(mcode) <= MSG_END, hex(MSG + 4 * len(mcode))
     out += [['w', FILE, a - OVL, w(a), x] for a, x in mcode]
-    return out + [['w', FILE, DRAW_SITE - OVL, J(DRAW_SCENERY), J(CAVE)]]
+    out += [['w', FILE, a - OVL, w(a), x] for a, x in ocode]
+    out += [['w', FILE, OV_DATA[0] + i - OVL, w(OV_DATA[0] + i), struct.unpack_from('<I', odata, i)[0]] for i in range(0, len(odata), 4)]
+    hazards(code + mcode + ocode)
+    return out + [['w', FILE, DRAW_SITE - OVL, J(DRAW_SCENERY), J(CAVE)],
+                  ['w', FILE, PAD_SITE - OVL, J(PADS_READ), J(olab['padh'])],
+                  ['w', FILE, MENU_SITE - OVL, J(RACE_MENU), J(olab['ovm'])]]
 
-
-if __name__ == '__main__':
-    import sys, os
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools'))
-    import cb2disc
-    for op in ops(cb2disc.Disc(sys.argv[1])): print(op[0], op[1], hex(op[2] + OVL), '%08X -> %08X' % (op[3], op[4]))
 
 
 # ---- v112: the secret explained in the race (the owner: « le jeu ne dit pas que tu l'as débloqué, et on ne nous dit
@@ -278,8 +330,15 @@ CIRCLE = (444, 384, 992, 469)             # VRAM x, y of the 16 x 16 sign, palet
 
 
 def subst(x, syms):
+    """%hi(X) / %lo(X) / %lo(X)+N (same %hi as X, checked) / %abs(X) -> numbers"""
     import re
-    return re.sub(r'%(hi|lo)\(([A-Za-z_0-9]+)\)', lambda m: str((H if m.group(1) == 'hi' else L)(syms[m.group(2)])), x)
+    def lo(m):
+        a, n = syms[m.group(1)], int(m.group(2) or 0)
+        assert H(a) == H(a + n), (x, hex(a), n)
+        return str(L(a) + n)
+    x = re.sub(r'%abs\(([A-Za-z_0-9]+)\)', lambda m: str(syms[m.group(1)]), x)
+    x = re.sub(r'%lo\(([A-Za-z_0-9]+)\)(?:\+(\d+))?', lo, x)
+    return re.sub(r'%hi\(([A-Za-z_0-9]+)\)', lambda m: str(H(syms[m.group(1)])), x)
 
 
 DRAW_ARGS = [0x02E02021, 0x02C02821, 0x26860004, 0x8EC201A4, 0x24070001]   # FREE 0x8005DB88: a0 = s7, a1 = s6, a2 = s4 + 4, (lw v0), a3 = 1
@@ -437,3 +496,356 @@ def msg_code():
         f'j {DRAW_SCENERY}',
         'addiu sp, sp, 56',
     ]
+
+
+# ---- vNN (sapins): the secret explained before the run (the owner: « un petit overlay à valider qui explique (en
+# anglais donc) », juste avant la course). In Free Style on Bear in the Forest, at the first frame of the run (the START
+# banner, before READY / GO), the game's own pause is opened by a START press added to the pad (padh) and, while the
+# pause lasts, a panel in the race menus' style (the HUD's 8 x 12 font, the race effects' Circle and Cross buttons, a
+# dark panel with a gold rim, OT entry 1: over the HUD and the pause menu) explains the secret; the Cross (Continue,
+# the cursor kept on it) closes it and the run goes on. Shown once per power-on for each state of the secret
+# (locked, unlocked: the shown bits 0 / 1 of 0x80057457, the free byte after REAR_RT 0x80057456, zero at boot, not
+# saved), never in the trees' mode NORMAL, nor in the demo or a replay (race state 2 only).
+#   padh (FREE 0x8005C50C, the race loop's `jal free_pads_read`): the pad as read; state 0 + conditions -> START added
+#     (only when the last frame had no START, else wait), state 1. While state 1: only START, Triangle, Circle, Cross,
+#     Square reach the game (no Up / Down / SELECT: the menu cursor cannot move, the menu cannot be hidden); if the
+#     pause menu was not run in the last frame (after 2 frames of grace), state 2 (the pause did not open: nothing shown).
+#   ovm (FREE 0x8005CDB8, the pause's `jal free_menu`, no stack frame: its stack arguments are the caller's): state 1:
+#     MENU_CURSOR = 2 (Continue), the menu, `seen`; a result other than -1 (Continue, or START / Triangle / Circle /
+#     Square: the game resumes) -> state 2.
+#   ovd (after the trees, before the messages): state 1 and the menu seen this frame -> the panel.
+PADS_READ, PAD_SITE = 0x800765F4, 0x8005C50C          # free_pads_read, called once a frame by the race loop
+RACE_MENU, MENU_SITE = 0x800752D0, 0x8005CDB8         # free_menu (pause), its one call
+MENU_CURSOR, CONTINUE = 0x800A2F38, 2                 # the pause menu's line (2 = Continue, 0x800A4170 + 8)
+SHOWN = 0x80057457                                    # bit 0: explained while locked, bit 1: while unlocked
+OV_CODE = (0x8008BF5C, 0x8008C320)                    # dead functions of FREE.BIN (no call, jump, branch or pointer to
+OV_DATA = (0x8005F530, 0x8005F88C)                    # them or into them in FREE.BIN with every mod, nor in the exe)
+START_K, KEEP = 0x800, 0x08F0                         # pad bits: START; START + Triangle, Circle, Cross, Square
+CROSS = (444, 400, 976, 469)                          # the race effects' Cross (VRAM x, y, palette x, y), as CIRCLE
+PANEL = (-150, -78, 300, 140)                         # x, y, w, h (screen centred), rows 5..14 inside
+RIM_RGB, PANEL_RGB = (200, 150, 30), (14, 20, 44)
+GOLD, WHITE, GREEN_TXT, BLUE_T = (255, 170, 40), (128, 128, 128), (70, 255, 50), (72, 120, 255)
+R2ONLY = 1                                            # entry flag: only when the game's Circle + R2 key is there
+# entries: (key, text, colour, row, sprite: None / 'circ' / 'cross', flags); the Circle / Cross on the two blanks
+ENTRIES = [
+    ('tl', 'BEAR SECRET', GOLD, 5, None, 0),
+    ('tu', 'BEAR SECRET UNLOCKED!', GOLD, 5, None, 0),
+    ('l1', 'Cut through the 5 blue fir trees', WHITE, 7, None, 0),
+    ('l2', 'in one run to unlock the secret.', WHITE, 8, None, 0),
+    ('l3', 'Then in Free Style, hold', WHITE, 9, None, 0),
+    ('k1', '  +L2 : trick marks', WHITE, 10, 'circ', 0),
+    ('k2', '  +R2 : trick names', WHITE, 11, 'circ', R2ONLY),
+    ('lg', 'Unlocked, the trees turn green.', GREEN_TXT, 12, None, 0),
+    ('lb', 'Unlocked, the trees stay blue.', BLUE_T, 12, None, 0),
+    ('ug', 'The 5 secret trees are green:', GREEN_TXT, 7, None, 0),
+    ('ub', 'The 5 secret trees stay blue:', BLUE_T, 7, None, 0),
+    ('u2', 'cut them again, just for fun.', WHITE, 8, None, 0),
+    ('u3', 'In Free Style, hold', WHITE, 10, None, 0),
+    ('j1', '  +L2 : trick marks', WHITE, 11, 'circ', 0),
+    ('j2', '  +R2 : trick names', WHITE, 12, 'circ', R2ONLY),
+    ('ok', '  OK', WHITE, 14, 'cross', 0)]
+# texts: locked (green mode, blue mode), unlocked (green, blue)
+PAGES = [['tl', 'l1', 'l2', 'l3', 'k1', 'k2', 'lg', 'ok'], ['tl', 'l1', 'l2', 'l3', 'k1', 'k2', 'lb', 'ok'],
+         ['tu', 'ug', 'u2', 'u3', 'j1', 'j2', 'ok'], ['tu', 'ub', 'u2', 'u3', 'j1', 'j2', 'ok']]
+assert all(len(t) <= 34 for _, t, *_ in ENTRIES)
+
+
+def ovl_checks(w):
+    J = lambda t: 3 << 26 | (t >> 2) & 0x3FFFFFF
+    assert w(PAD_SITE) == J(PADS_READ) and w(PAD_SITE + 4) == 0, FILE                 # jal free_pads_read / nop
+    assert w(PAD_SITE + 8) == 0x8FB30030 and w(PAD_SITE + 12) == 0xAFA20030, FILE      # lw s3, 0x30(sp) / sw v0, 0x30(sp)
+    assert w(MENU_SITE) == J(RACE_MENU) and w(MENU_SITE + 4) == 0xAFA20010, FILE      # jal free_menu / sw v0, 16(sp)
+    assert w(PADS_READ) == 0x27BDFFE0 and w(RACE_MENU) == 0x3C03800A, FILE         # addiu sp / lui v1, 0x800A
+    for lo, hi in (OV_CODE, OV_DATA):
+        assert w(lo - 8) == 0x03E00008 and w(lo) >> 16 == 0x27BD and w(hi - 8) == 0x03E00008, (FILE, hex(lo))
+
+
+def ovl_data(org):
+    d = bytearray(); syms = {}
+    def put(name, b, align=4):
+        while (org + len(d)) % align: d.append(0)
+        syms[name] = org + len(d); d.extend(b)
+    put('OSTATE', bytes(4)); put('OSEEN', bytes(4)); put('OGRACE', bytes(4)); put('OPREV', bytes(4)); put('ORA', bytes(4))
+    tpg = lambda cx, cy, px, py: (py << 6 | px >> 4) << 16 | (cy - 256) << 8 | (cx - 384) * 4
+    put('OCIRC', struct.pack('<5I', 0x04000000, 0x64808080, 0, tpg(*CIRCLE), 16 << 16 | 16))
+    put('OCROSS', struct.pack('<5I', 0x04000000, 0x64808080, 0, tpg(*CROSS), 16 << 16 | 16))
+    put('OMODE', struct.pack('<3I', 0x02000000, 0xE1000000 | 0x10 | 384 >> 6, 0))
+    x, y, wd, ht = PANEL
+    tile = lambda rgb, x, y, wd, ht: struct.pack('<5I', 0x03000000, 0x60000000 | rgb[2] << 16 | rgb[1] << 8 | rgb[0],
+                                                 (y & 0xFFFF) << 16 | (x & 0xFFFF), ht << 16 | wd, 0)
+    put('ORIM', tile(RIM_RGB, x, y, wd, ht)); put('OIN', tile(PANEL_RGB, x + 2, y + 2, wd - 4, ht - 4))
+    texts = {}
+    for k, t, *_ in ENTRIES:
+        if t not in texts: put('s_' + k, t.encode() + b'\0', 1); texts[t] = syms['s_' + k]
+    ent = b''
+    for k, t, rgb, row, spr, fl in ENTRIES:
+        xy = 0
+        if spr: xy = (12 * row - 128 - 2 & 0xFFFF) << 16 | (-(len(t) >> 1) * 8 & 0xFFFF)     # the two blanks at the start
+        tpl = {None: 0, 'circ': syms['OCIRC'], 'cross': syms['OCROSS']}[spr]
+        ent += struct.pack('<I4BII', texts[t], *rgb, row, xy, tpl | fl)
+    put('OENT', ent)
+    keys = [k for k, *_ in ENTRIES]
+    for i, p in enumerate(PAGES): put('opg%d' % i, bytes(keys.index(k) for k in p) + b'\xff', 1)
+    put('OTBL', b''.join(struct.pack('<I', syms['opg%d' % i]) for i in range(len(PAGES))))
+    assert H(syms['OSTATE']) == H(syms['ORA'] + 4)
+    return bytes(d) + bytes((-len(d)) % 4), syms
+
+
+def ovl_code():
+    J = lambda t: 3 << 26 | (t >> 2) & 0x3FFFFFF
+    return [
+        # padh: free_pads_read, then the explanation's pause
+        'padh:',
+        'addiu sp, sp, -24',
+        'sw ra, 16(sp)',
+        f'jal {PADS_READ}',
+        'nop',
+        'lw ra, 16(sp)',
+        'addiu sp, sp, 24',
+        'lui t0, %hi(OSTATE)',
+        'lw t1, %lo(OSTATE)(t0)',
+        'addiu t2, zero, 1',
+        'beq t1, t2, pshow',
+        'nop',
+        'bnez t1, pret',                        # 2: done for this run
+        f'lui t3, {H(PHASE)}',
+        f'lw t3, {L(PHASE)}(t3)',
+        'addiu t2, zero, 2',
+        'bne t3, t2, pret',                     # the race only (not the demo, not a replay)
+        f'lui t3, {H(COURSE)}',
+        f'lw t3, {L(COURSE)}(t3)',
+        'nop',
+        'beqz t3, pret',
+        'nop',
+        'lh t3, 20(t3)',
+        f'addiu t2, zero, {TRACK}',
+        'bne t3, t2, pdone',
+        'lui t3, 0x8005',
+        f'lhu t4, {MODEW & 0xFFFF:#x}(t3)',
+        f'lhu t5, {WORD & 0xFFFF:#x}(t3)',
+        f'srl t4, t4, {MODE_SHIFT}',
+        'andi t4, t4, 3',
+        f'sltiu t4, t4, {MODE_NORMAL}',
+        'beqz t4, pdone',                       # normal: never
+        f'andi t5, t5, {BIT}',
+        'sltu t5, zero, t5',                    # 0 locked, 1 unlocked
+        'addiu t6, zero, 1',
+        'sllv t6, t6, t5',                      # its shown bit
+        f'lbu t7, {SHOWN & 0xFFFF:#x}(t3)',
+        'nop',
+        'and t8, t7, t6',
+        'bnez t8, pdone',                       # already explained since power-on
+        'lw t8, %lo(OPREV)(t0)',
+        'nop',
+        f'andi t8, t8, {START_K}',
+        'bnez t8, pret',                        # START held: wait for a frame without it
+        'or t7, t7, t6',
+        f'sb t7, {SHOWN & 0xFFFF:#x}(t3)',
+        f'ori v0, v0, {START_K}',               # the game's pause
+        'addiu t2, zero, 1',
+        'sw t2, %lo(OSTATE)(t0)',
+        'addiu t2, zero, 2',
+        'sw t2, %lo(OGRACE)(t0)',
+        'b pret',
+        'sw zero, %lo(OSEEN)(t0)',
+        'pshow:',
+        'lw t2, %lo(OSEEN)(t0)',
+        'lw t3, %lo(OGRACE)(t0)',
+        'sw zero, %lo(OSEEN)(t0)',
+        'bnez t2, pkeep',                       # the pause menu ran in the last frame
+        'nop',
+        'blez t3, pdone',                       # no pause: give up
+        'addiu t3, t3, -1',
+        'sw t3, %lo(OGRACE)(t0)',
+        'pkeep:',
+        f'andi v0, v0, {KEEP}',
+        'pret:',
+        'jr ra',
+        'sw v0, %lo(OPREV)(t0)',
+        'pdone:',
+        'addiu t2, zero, 2',
+        'b pret',
+        'sw t2, %lo(OSTATE)(t0)',
+        # ovm: the pause menu (no stack frame: the stack arguments are the caller's)
+        'ovm:',
+        'lui t0, %hi(OSTATE)',
+        'lw t1, %lo(OSTATE)(t0)',
+        'addiu t2, zero, 1',
+        'bne t1, t2, ovm0',
+        f'addiu t2, zero, {CONTINUE}',
+        f'lui at, {H(MENU_CURSOR)}',
+        f'sw t2, {L(MENU_CURSOR)}(at)',
+        'sw ra, %lo(ORA)(t0)',
+        f'jal {RACE_MENU}',
+        'nop',
+        'lui t0, %hi(OSTATE)',
+        'lw ra, %lo(ORA)(t0)',
+        'addiu t1, zero, 1',
+        'sw t1, %lo(OSEEN)(t0)',
+        'addiu t2, zero, -1',
+        'beq v0, t2, ovm1',
+        'addiu t1, zero, 2',
+        'sw t1, %lo(OSTATE)(t0)',               # the menu acts: the run goes on
+        'ovm1:',
+        'jr ra',
+        'nop',
+        'ovm0:',
+        f'j {RACE_MENU}',
+        'nop',
+        # ovd: the panel (from the trees' code: a0..a3, the caller's stack argument, t3 and t4 kept), then the messages
+        'ovd:',
+        'lui t0, %hi(OSTATE)',
+        'lw t1, %lo(OSTATE)(t0)',
+        'lw t2, %lo(OSEEN)(t0)',
+        'addiu t5, zero, 1',
+        'bne t1, t5, ovx',
+        'nop',
+        'beqz t2, ovx',
+        'nop',
+        'addiu sp, sp, -72',
+        'sw ra, 68(sp)',
+        'sw s0, 52(sp)',
+        'sw s1, 56(sp)',
+        'sw s2, 60(sp)',
+        'sw s3, 64(sp)',
+        'sw a0, 24(sp)',
+        'sw a1, 28(sp)',
+        'sw a2, 32(sp)',
+        'sw a3, 36(sp)',
+        'sw t3, 40(sp)',
+        'sw t4, 44(sp)',
+        'lw s0, 4(a0)',                         # the order table
+        'lui t0, %hi(COLS)',
+        'lw t1, %lo(COLS)+20(t0)',              # the trees' mode (0 green, 1 blue)
+        'addiu s0, s0, 4',                      # its entry 1: over the HUD and the pause menu (entry 3)
+        'sltu t2, zero, t3',
+        'sll t2, t2, 1',
+        'addu t2, t2, t1',
+        'sll t2, t2, 2',
+        'lui t0, %hi(OTBL)',
+        'addu t0, t0, t2',
+        'lw s1, %lo(OTBL)(t0)',                 # the page: its entries
+        f'lui t0, {H(KEYW)}',
+        f'lhu t0, {L(KEYW) + 2}(t0)',           # the game's Circle + R2 key still there? (not with tricknames)
+        'nop',
+        'xori s2, t0, 0x1040',                  # 0: yes
+        'oline:',
+        'lbu t0, 0(s1)',
+        'addiu t1, zero, 0xFF',
+        'beq t0, t1, opan',
+        'sll t0, t0, 4',
+        'lui s3, %hi(OENT)',
+        'addiu s3, s3, %lo(OENT)',
+        'addu s3, s3, t0',
+        'lw t0, 12(s3)',                        # sprite | flags
+        'nop',
+        f'andi t0, t0, {R2ONLY}',
+        'beqz t0, o1',
+        'nop',
+        'bnez s2, onx',                         # R2 taken by the mod tricknames: no R2 line
+        'nop',
+        'o1:',
+        f'lui a0, {H(FONTSLOT)}',
+        f'lw a0, {L(FONTSLOT)}(a0)',
+        'lw t1, 4(s3)',                         # r, g, b, row
+        'nop',
+        'srl t2, t1, 16',
+        'andi t2, t2, 0xff',
+        'sw t2, 16(sp)',                        # b
+        'andi a2, t1, 0xff',                    # r
+        'srl a3, t1, 8',
+        'andi a3, a3, 0xff',                    # g
+        f'jal {SPRITE_COLOR}',
+        'move a1, zero',
+        'lbu t1, 7(s3)',                        # row
+        f'lui a1, {H(FONTSLOT)}',
+        f'lw a1, {L(FONTSLOT)}(a1)',
+        'sw t1, 16(sp)',
+        'sw zero, 20(sp)',
+        'lw a2, 0(s3)',
+        'move a0, s0',
+        f'jal {PRINT}',
+        'addiu a3, zero, -1',                   # centred
+        'lw a1, 12(s3)',
+        'lw t0, 8(s3)',                         # the button's place
+        'srl a1, a1, 1',
+        'sll a1, a1, 1',                        # its sprite
+        'beqz a1, onx',
+        'nop',
+        'sw t0, 8(a1)',
+        f'jal {ADD_SPRT}',
+        'move a0, s0',
+        'lui a1, %hi(OMODE)',
+        'addiu a1, a1, %lo(OMODE)',
+        f'jal {ADD_MODE}',                      # (added last: drawn first, before the sprite)
+        'move a0, s0',
+        'onx:',
+        'b oline',
+        'addiu s1, s1, 1',
+        'opan:',
+        'addiu t0, zero, 128',                  # the font's colour back (free_hud_init)
+        'sw t0, 16(sp)',
+        f'lui a0, {H(FONTSLOT)}',
+        f'lw a0, {L(FONTSLOT)}(a0)',
+        'addiu a2, zero, 128',
+        'addiu a3, zero, 128',
+        f'jal {SPRITE_COLOR}',
+        'move a1, zero',
+        'lui a1, %hi(OIN)',                     # the panel (added after the texts: drawn before them)
+        'addiu a1, a1, %lo(OIN)',
+        f'jal {ADD_SPRT}',
+        'move a0, s0',
+        'lui a1, %hi(ORIM)',
+        'addiu a1, a1, %lo(ORIM)',
+        f'jal {ADD_SPRT}',                      # (5 words copied, a TILE's 4 used: its tag says 3)
+        'move a0, s0',
+        'lw ra, 68(sp)',
+        'lw s0, 52(sp)',
+        'lw s1, 56(sp)',
+        'lw s2, 60(sp)',
+        'lw s3, 64(sp)',
+        'lw a0, 24(sp)',
+        'lw a1, 28(sp)',
+        'lw a2, 32(sp)',
+        'lw a3, 36(sp)',
+        'lw t3, 40(sp)',
+        'lw t4, 44(sp)',
+        'addiu sp, sp, 72',
+        'ovx:',
+        'j msg',
+        'nop',
+    ]
+
+
+def hazards(words):
+    """R3000: a loaded register is not there yet for the next instruction (nor at a branch's or jump's target)"""
+    def reads(w):
+        op = w >> 26; rs = (w >> 21) & 31; rt = (w >> 16) & 31
+        if op == 0:
+            fn = w & 63
+            if fn in (0, 2, 3): return {rt}
+            if fn in (8, 9): return {rs}
+            if fn in (0x10, 0x12): return set()
+            return {rs, rt}
+        if op in (2, 3, 15): return set()
+        if op in (4, 5): return {rs, rt}
+        if op in (1, 6, 7): return {rs}
+        if op >= 0x28: return {rs, rt}
+        return {rs}
+    code = dict(words)
+    for a, w in words:
+        if 0x20 <= w >> 26 <= 0x26 and w >> 26 not in (0x22, 0x26):
+            rt = (w >> 16) & 31
+            nxt = [a + 4]
+            p = code.get(a - 4, 0)
+            if (p >> 26) in (2, 3): nxt = [(a & 0xF0000000) | ((p & 0x3FFFFFF) << 2)]
+            elif (p >> 26) in (1, 4, 5, 6, 7): nxt = [a + 4, a + ((p & 0xFFFF) - ((p & 0x8000) << 1)) * 4]
+            for n in nxt:
+                if n in code and rt and rt in reads(code[n]):
+                    raise ValueError('read in the load delay: 0x%08x -> 0x%08x' % (a, n))
+
+if __name__ == '__main__':
+    import sys, os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools'))
+    import cb2disc
+    for op in ops(cb2disc.Disc(sys.argv[1])): print(op[0], op[1], hex(op[2] + OVL), '%08X -> %08X' % (op[3], op[4]))
