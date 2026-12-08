@@ -172,6 +172,12 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   est prolongée de cette couleur, et sur un fond lisse aucun morceau d'objet — ™, lettre, flèche — n'est recopié) ; les
   éléments posés dessus restent où ils sont (un groupe collé à un bord par un de ses grands éléments suit le nouveau
   bord, et le garde d'une image à l'autre tant qu'il reste en place, même si un élément de passage le relie au reste).
+  Un élément posé sur le coin du décor (ciel et grillage en haut à droite du hub) forme son propre groupe : l'étiquette
+  HARD / MIRROR / HARD MIRROR du Remix, collée au bord droit, suit le nouveau bord, au lieu d'entrer dans le fond
+  (ses flammes animées étaient recopiées dans toute la marge et la faisaient refaire à chaque image).
+  Le fond prolongé est gardé d'une image à l'autre tant que son empreinte tient ; les champs propres aux rectangles,
+  laissés au hasard dans un triangle, n'y entrent plus (8 décembre 2026 : le hub, dessiné en triangles, refaisait ses
+  marges à chaque image ; x4, 16:9 : 20 à 34 images affichées/s avant, 80 à 120 après).
   Les vidéos et les images 24 bits posées telles quelles (écrans « Now Loading ») restent en 4:3 avec
   des bandes noires. Le jeu ne voit rien de tout cela et rien du jeu n'est stocké : le contenu vient de la mémoire
   vidéo du joueur au moment de l'image ;
