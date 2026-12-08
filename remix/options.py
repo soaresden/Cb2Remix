@@ -70,8 +70,15 @@ LINES = ['BIG AIR MASTER JUMP AT MAX', 'LIVE HALF PIPE MARKS',   # v98: no '-' (
          '-',                                   # line 36 = bit 11: the Bear in the Forest secret (remix/bearsecret.py), no line
          'PAUSE RETRY (3 PER CUP)',             # line 37 = bit 10 (remix/retry.py: Retry in the Competition's pause; set = off)
          *['-'] * 10,                           # lines 38..47 = bits 9..0 of 0x80057440: the riders' unlocks, no line
-         'MULTIPLE SAVES (4 SLOTS)']            # line 48 = bit 15 of 0x80057442 (remix/saves.py; set = off); line L >= 48 = bit 63 - L
+         'MULTIPLE SAVES (4 SLOTS)',            # line 48 = bit 15 of 0x80057442 (remix/saves.py; set = off); line L >= 48 = bit 63 - L
+         'SECRET TREES']                        # v121: line 49 = bits 13..14 of 0x80057442, 3 values (TREE_*)
 UNLOCK_LINE = 18                                # an action, not a switch: R2 shows the warning, R2 again unlocks (its bit = done)
+# v121: the Bear in the Forest secret's 5 trees (remix/bearsecret.py), a line of three values: the 2-bit field
+# 0x80057442 >> 13 (bits 13..14; 0 at a new game: the Remix's INIT writes 0xFF there), X goes to the next value
+# (0 -> 1 -> 2 -> 0), the value is written at the right of the line in its colour
+TREE_LINE, TREE_WORD, TREE_SHIFT = 49, 0x80057442, 13
+TREE_VALS = [('BLUE+GREEN', 'rgbon'), ('ALWAYS BLUE', 'rgbs'), ('NORMAL', 'rgboff')]   # bearsecret.MODE_GREEN, _BLUE, _NORMAL
+TREE_RIGHT = 136                       # the values end where OFF ends
 INV = 32 | 1 << UNLOCK_LINE            # lines whose bit set means ON (off by default)
 VIS = 10                               # lines shown at a time: the list scrolls with the cursor
 WARN = ['X AGAIN UNLOCKS ALL RIDERS,', 'COURSES, BOARDS, MIRROR, HARD,', 'TROPHIES. SAVED. NO UNDO!']     # <= 30 letters (box)
@@ -108,7 +115,7 @@ def L(a): return a - (H(a) << 16)
 
 # the REMIX screen: three tabs of switches (line numbers = bits), in the game's style (black, title at the top left)
 TABS = [('COMP', [22, 19, 3, 7, 6, 17, 4, 20, 37, 48, 15, 9, 10]),   # (48: MULTIPLE SAVES, after PAUSE RETRY)   # (37: PAUSE RETRY, after RETRY ROUND)        # v67: the race first, then the cup        # v63: one tab per game mode, then the game-wide ones
-        ('FREE', [23, 21, 17, 27]),                                        # (v64: REAR VIEW / AIR CONTROL with their own bit
+        ('FREE', [23, 21, 17, 27, 49]),                                    # (49: SECRET TREES, v121)                                        # (v64: REAR VIEW / AIR CONTROL with their own bit
         ('AIR', [13, 0, 24, 28]),                                  # v81: + JUMP AT MAX (Big Air Master)                                     # in each mode)
         ('PIPE', [1, 25, 29]),
         ('PARK', [16, 26, 30]),
@@ -206,6 +213,7 @@ def data():
     put('crx', struct.pack('<16I', B, xy(x0, Y), xy(x0 + 2, Y), xy(x0 + 9, Y + 9), B, xy(x0, Y), xy(x0 + 9, Y + 9), xy(x0 + 7, Y + 9),
                                    B, xy(x0 + 7, Y), xy(x0 + 9, Y), xy(x0 + 2, Y + 9), B, xy(x0 + 7, Y), xy(x0 + 2, Y + 9), xy(x0, Y + 9)))
     put('on', b'ON\0'); put('off', b'OFF\0'); put('help', HELP.encode() + b'\0')
+    for i, (t, _) in enumerate(TREE_VALS): put('tv%d' % i, t.encode() + b'\0')
     for i, (name, _) in enumerate(TABS): put('t%d' % i, name.encode() + b'\0')
     put('cnts', bytes(len(l) for _, l in TABS))
     put('tabl', b''.join(bytes(l) + bytes(16 - len(l)) for _, l in TABS))
@@ -215,6 +223,7 @@ def data():
     assert all(lab['l%d' % i] >> 16 == 0x8008 for i in range(len(LINES)))
     put('ltab', b''.join(struct.pack('<H', lab['l%d' % i] & 0xffff) for i in range(len(LINES))))   # v63: halfwords (0x8008....)
     put('ttab', b''.join(struct.pack('<I', lab['t%d' % i]) for i in range(len(TABS))))
+    put('trv', b''.join(struct.pack('<IIi', lab['tv%d' % i], lab[c], TREE_RIGHT - 8 * len(t)) for i, (t, c) in enumerate(TREE_VALS)))
     put('pg', bytes(4)); put('tabx', struct.pack('<%dh' % len(TABS), *tab_xs()))
     PW, PH, ppix, pcl = logo('PROGRESS', PG_SIZE, colors=PG_COLORS, outline=PG_OUTLINE)
     put('prect', struct.pack('<4h', PG_VRAM[0], PG_VRAM[1], PW // 4, PH)); put('pcrect', struct.pack('<4h', PG_CLUT[0], PG_CLUT[1], 16, 1))
@@ -271,13 +280,18 @@ def routines(D):
          'sll t5, t6, 4', 'addu t5, t5, t7', *la('t8', D['tabl']), 'addu t8, t8, t5', 'lbu t5, 0(t8)',
          f'lui t0, {H(FLAGS)}', f'lw t9, {L(FLAGS)}(t0)', f'addiu t8, zero, {UNLOCK_LINE}', 'bne t5, t8, po6', 'nop', 'j ounl', 'nop',
          # lines 32..47: bit 47 - L of 0x80057440; lines 48..: bit 63 - L of 0x80057442 (remix/saves.py)
-         'po6:', 'slti t8, t5, 32', 'bnez t8, po7', 'addiu t7, zero, 47', 'slti t8, t5, 48', 'bnez t8, po6b', 'nop',
+         'po6:', f'addiu t8, zero, {TREE_LINE}', 'beq t5, t8, otree', 'slti t8, t5, 32', 'bnez t8, po7', 'addiu t7, zero, 47', 'slti t8, t5, 48', 'bnez t8, po6b', 'nop',
          'addiu t0, t0, 2', 'addiu t7, zero, 63',
          'po6b:', 'subu t7, t7, t5', 'addiu t8, zero, 1', 'sllv t7, t8, t7',
          f'lhu t8, {SIGN_WORD & 0xffff:#x}(t0)', 'nop', 'xor t8, t8, t7', f'sh t8, {SIGN_WORD & 0xffff:#x}(t0)', 'j pwz', 'nop',
          'po7:', 'addiu t8, zero, 1', 'sllv t8, t8, t5', 'xor t9, t9, t8', f'sw t9, {L(FLAGS)}(t0)',
          # v81: 16:9 switched on -> its note under the list (conf 2), off -> none
          f'addiu t8, zero, {WIDE_LINE}', 'bne t5, t8, pwz', f'andi t8, t9, {1 << WIDE_LINE}', f'srl t8, t8, {WIDE_LINE - 1}', *sw('t8', 'conf'),
+         'b pwz', 'nop',
+         # v121: SECRET TREES, the next of its three values (t0 = 0x8005)
+         'otree:', f'lhu t8, {TREE_WORD & 0xffff:#x}(t0)', 'nop', f'srl t7, t8, {TREE_SHIFT}', 'andi t7, t7, 3', 'addiu t7, t7, 1',
+         f'sltiu t6, t7, {len(TREE_VALS)}', 'bnez t6, otr1', 'nop', 'move t7, zero',
+         'otr1:', f'andi t8, t8, {0xffff ^ 3 << TREE_SHIFT:#x}', f'sll t7, t7, {TREE_SHIFT}', 'or t8, t8, t7', f'sh t8, {TREE_WORD & 0xffff:#x}(t0)',
          'pwz:', f'lui t1, {H(PADV)}'] + [f'sh zero, {L(PADV) + k}(t1)' for k in range(0, 12, 2)] + \
         [*lw('t0', 'pg'), 'beqz t0, pw9', 'addiu t0, zero, 0x100', f'lui t1, {H(PADV)}', f'sh t0, {L(PADV)}(t1)',
          'pw9:', 'lw ra, 0x18(sp)', 'nop', 'jr ra', 'addiu sp, sp, 0x20']
@@ -361,13 +375,19 @@ def routines(D):
           *la('t7', D['rgbn']), *lw('t0', 'item'), 'bne t0, s7, di2', 'nop', *la('t7', D['rgbs']),
           'di2:', 'jal drw', 'nop',
           'j di4', 'nop', 'di4:',            # v61: two blocks (room in the caves)
-          'lw t3, 0x24(sp)', f'lui t1, {H(FLAGS)}', f'lw t0, {L(FLAGS)}(t1)', f'lui t1, {INV >> 16:#x}', f'ori t1, t1, {INV & 0xffff:#x}',
+          'lw t3, 0x24(sp)', f'addiu t1, zero, {TREE_LINE}', 'beq t3, t1, dtv', 'nop', f'lui t1, {H(FLAGS)}', f'lw t0, {L(FLAGS)}(t1)', f'lui t1, {INV >> 16:#x}', f'ori t1, t1, {INV & 0xffff:#x}',
           'xor t0, t0, t1', 'slti t1, t3, 32', 'bnez t1, di5', 'lui t1, 0x8005', 'slti t2, t3, 48', 'bnez t2, di6', 'addiu t2, zero, 47',
           'addiu t1, t1, 2', 'addiu t2, zero, 63',
           'di6:', f'lhu t0, {SIGN_WORD & 0xffff:#x}(t1)', 'nop', 'subu t3, t2, t3', f'xori t0, t0, {MPH_SHOWN:#x}',
           'di5:', 'srlv t0, t0, t3', 'andi t0, t0, 1', *la('t6', D['on']), *la('t7', D['rgbon']), 'beqz t0, di3', 'nop',
           *la('t6', D['off']), *la('t7', D['rgboff']),
           'di3:', 'addiu t4, zero, 112', 'lw t5, 0x28(sp)', 'jal drw', 'nop',
+          'lw s7, 0x30(sp)', 'nop', 'addiu s7, s7, 1', 'j di1', 'nop',
+          # v121: SECRET TREES: its value (trv: string, colour, x)
+          'dtv:', 'lui t1, 0x8005', f'lhu t0, {TREE_WORD & 0xffff:#x}(t1)', 'nop', f'srl t0, t0, {TREE_SHIFT}', 'andi t0, t0, 3',
+          f'sltiu t1, t0, {len(TREE_VALS)}', 'bnez t1, dtv1', 'nop', f'addiu t0, zero, {len(TREE_VALS) - 1}',
+          'dtv1:', 'sll t1, t0, 3', 'sll t0, t0, 2', 'addu t0, t0, t1', *la('t1', D['trv']), 'addu t1, t1, t0',
+          'lw t6, 0(t1)', 'lw t7, 4(t1)', 'lw t4, 8(t1)', 'lw t5, 0x28(sp)', 'jal drw', 'nop',
           'lw s7, 0x30(sp)', 'nop', 'addiu s7, s7, 1', 'j di1', 'nop']
     wl = lambda i: ['addiu t4, zero, -132', f'addiu t5, zero, {NOTE_Y0 + NOTE_DY * i}', *la('t6', D['w%d' % i]), *la('t7', D['rgbt']), 'jal drw', 'nop']
     vl = lambda i: ['addiu t4, zero, -132', f'addiu t5, zero, {NOTE_Y0 + NOTE_DY * i}', *la('t6', D['v%d' % i]), *la('t7', D['rgbt']), 'jal drw', 'nop']
