@@ -218,11 +218,9 @@ def ops(disc, sound=HM_SOUND):
     assert wm(0x8007A06C) == 0x03E00008 and wm(0x8007A074) == 0x3C038006                  # l'autre ; la suivante commence
     assert wo(HM_SITE) == 0x08016E16 and wo(HM_SITE - 8) == 0x3C018005 and wo(HM_SITE - 4) == 0xA4227432
     assert wo(0x8005B878) == 0x0C0057A9 and wo(0x8005B87C) == 0x2445000F and wo(0x8005B880) == 0x08016E4A
-    words, hmtx, hmtw = assemble()
-    out = [['w', MS, a - OVL, wm(a), w] for a, w in words]
-    out.append(['w', MS, SITE - OVL, SITE_OLD, J(3, hmtx)])
-    out.append(['w', MS, SITE2 - OVL, SITE2_OLD, J(3, hmtw)])
-    out += [['w', EXE, a - EXE_BASE, we(a), w] for a, w in hm_words(sound)]
+    # (hmhub) : les étiquettes des écrans BOARDER et WEAR sont dessinées par remix/hmhub.py (mêmes sites, sprites) ;
+    # CODE, DATA et TAIL ne reçoivent plus hmtx / hmtw / les textes (assemble() reste pour mémoire)
+    out = [['w', EXE, a - EXE_BASE, we(a), w] for a, w in hm_words(sound)]
     if isinstance(sound, tuple): out += voice_ops(disc, sound)
     return out
 

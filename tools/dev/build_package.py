@@ -52,6 +52,7 @@ import boardlist; pkg['ops']['boardlist'] = boardlist.ops(O); print('boardlist',
 import touches; pkg['ops']['touches'] = touches.ops(O); print('touches', len(pkg['ops']['touches']))
 pkg['ops']['hardmirror'] = [op for op in pkg['ops']['hardmirror'] if op[0] != 'px4'] + touches.tv_hint_ops(O); print('hardmirror (bulles de la télé, v98)', len(pkg['ops']['hardmirror']))
 import hmlabel; pkg['ops']['hardmirror'] = hmlabel.merge(O, pkg['ops']['hardmirror']); print('hardmirror (étiquette BOARDER, son de la manip, v112)', len(pkg['ops']['hardmirror']), 'son', hmlabel.HM_SOUND)
+import hmhub; pkg['ops']['hardmirror'] = hmhub.merge(O, pkg['ops']['hardmirror']); print('hardmirror (étiquette du hub de la Compétition)', len(pkg['ops']['hardmirror']))
 import tricknames; pkg['ops']['tricknames'] = tricknames.ops(O); print('tricknames', len(pkg['ops']['tricknames']))
 import nosect; pkg['ops']['nosect'] = nosect.ops(O); print('nosect', len(pkg['ops']['nosect']))
 import retry; pkg['ops']['retry'] = retry.ops(O); print('retry', len(pkg['ops']['retry']))

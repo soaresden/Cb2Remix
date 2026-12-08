@@ -1820,3 +1820,33 @@ v118 : **les vraies touches dans l'aide du choix des sauvegardes** (`saves`, `re
 - Vérifié dans Beetle PSX (copies de cartes), tous les mods puis tous sans `touches` : LOAD (choix, chargement de la
   case 2 puis de la case 3 : bonnes valeurs) et SAVE (choix, case 1 pleine -> « Overwrite Ok? » -> écrasée, cases 2
   et 3 gardées) ; touches en couleur avec `touches`, signes gris du jeu sans.
+
+vNN (hmhub) : **le mode HARD / MIRROR / HARD MIRROR en grand sur le hub de la Compétition** (`hardmirror`,
+`remix/hmhub.py`)
+- Le propriétaire : « une fois avoir fait la combinaison de touches, on arrive sur l'écran, c'est là qu'il faut écrire
+  le mode ! […] miroir en Turquoise stylé ; Hard en mode Orange stylé, et Mirror Hard en Turquoise et Orange en feu »,
+  puis « tu le mets à la place de options tout en haut à droite ».
+- L'écran : après la manip (Competition NEW) et la vidéo de présentation, le hub (BOARDER, COURSE, BOARD, START,
+  musique). Le panneau OPTIONS en haut à droite (case 1) n'existe que sur le hub de Free Style / Big Air / Half Pipe ;
+  en Compétition le coin est vide (le grillage). L'étiquette prend la place de ce panneau (centre x 261, haut de
+  l'écran) ; en mode normal rien ne change (le coin reste vide, comme le jeu). Même hub entre les manches (GEAR
+  SELECT) et après un LOAD.
+- Graphismes dessinés au patch (police libre Noto Sans Black Italic, aucun pixel du jeu) : HARD orange, MIRROR
+  turquoise avec reflet renversé, dégradé chromé, contour, ombre, liseré ; HARD MIRROR : les deux mots, flammes
+  orange derrière HARD et turquoise derrière MIRROR, animées (2 images toutes les 8 images, 4 palettes toutes les 4).
+  Mêmes mots en petit (128 × 16) sur les écrans BOARDER et de la tenue, à la place des lignes de texte de
+  v112 / v115 (mêmes sites 0x800627B8 / 0x80062A60, mêmes places).
+- Code : options_sign (0x800726A0, 270 mots) réécrite à l'identique en 107 mots ; le reste reçoit la routine des
+  sprites (hmhub depuis le hub, hmtx / hmtw depuis les deux écrans : POLY_FT4 texture brute à l'entrée +0x7FE8 de la
+  table d'ordre). Site de l'interrupteur du hub : 0x80072AD0 (`jr ra` -> `j hmhub`). Listes de sprites dans les zones
+  libérées de hmlabel (0x80079020.., 0x80077F30..) ; hmlabel ne garde que le son de la manip.
+- Mémoire vidéo (MAIN_SEL.FBD, coins vides jamais réécrits par MAIN_SEL : hub, tous les riders, tenues cachées
+  comprises, toutes les planches) : grands mots x 656..687 y 448..511, flammes x 688..703 y 368..447, petits mots
+  x 928..959 y 352..383, palettes x 928..991 y 344..346. Les octets visés sont vérifiés nuls au patch.
+- Interrupteur `hardmirror` coupé : les trois sites reprennent leurs mots d'origine ; hub, BOARDER et tenue
+  identiques au mode normal (capture comparée pixel à pixel).
+- Vérifié dans Beetle PSX (copies de cartes) : les 4 modes sur le hub juste après la manip, BOARDER et tenue ; hub
+  après une vraie manche (GEAR SELECT) ; hub après LOAD des 4 modes (case 1) ; hub de Free Style identique image par
+  image à celui de v118 (compteurs du panneau compris, écran des options). Paquet : seules `hardmirror` et le bloc des
+  interrupteurs de `options` repris de la reconstruction sous Windows (`sign`, `sign_r` identiques ; `crew`, `max`
+  gardés). `remix/VERSION` pas monté. Non vérifié : Batocera (pcsx_rearmed), 2 joueurs, Remix US.
