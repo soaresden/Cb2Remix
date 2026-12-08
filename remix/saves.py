@@ -53,9 +53,14 @@
 #     (« No data! » pour le jeu d'origine, EMPTY ici).
 #   - code et données : fonctions mortes de SBC2 (DEAD, vérifiées : aucun appel, saut, pointeur ni mot du Remix), sauf les
 #     512 premiers octets des deux premières, les anneaux de radar.py (RAM écrite pendant la course) -> CAVES.
-# Le compteur de Retry (mod retry) n'est pas dans les cases (comme dans la case 1 : un LOAD redonne 3 Retry).
+# vNN (retrysave) : le compteur de Retry (mod retry, exe 0x80028CF8, essais utilisés 0..3) est gardé par case, un octet
+# en fichier 0xED0 + case - 1 (après la case 4 : (0xA0 | compteur) xor l'octet bas de la somme du bloc de la case, voir
+# retry.py). Ici, les cases 2..4 : `sv_fill` l'écrit (sans le mod retry : un octet lu « 0 utilisé ») puis revient
+# après la somme du bloc de la case 1 (0x800860A4 : la case 1 n'a pas changé, sa somme reste celle de 0x218), et
+# `card(k)` le relit après le bloc (rien sans le mod retry). La case 1 : le jeu, donc retry (`rsv`, LOAD de l'exe).
 import struct
 from asm import asm
+from retry import CNT as RCNT, RETRIES, FILE_BYTE, MARK   # l'octet de Retry de chaque case (vNN, retrysave)
 
 OVL, EXE_BASE = 0x8005AEA8, 0x8000F800
 MS, SB, EXE = '/MODE_SEL.BIN', '/SBC2.BIN', '/SCES_009.92'
@@ -167,7 +172,13 @@ def source(f, V):
     if load:   # comme exe 0x8001961C : en-tête, puis 0x800197EC(case - 0x18 (sa somme en + 0x18), bloc)
         c += ['cdl:', f'addiu a0, sp, {BUF}', f'jal {HDR_CHECK:#x}', 'nop', 'bltz v0, cd8', 'addiu s1, zero, -4',
               'addiu t0, s2, -1', *mul200('t1', 't0'), f'addiu t1, t1, {BUF + EXTRA - READ_AT}', 'addu t1, t1, sp',
-              'addiu a0, t1, -0x18', f'jal {COMP_LOAD:#x}', 'addiu a1, t1, 4', 'sltiu s1, v0, 1']
+              'addiu a0, t1, -0x18', f'jal {COMP_LOAD:#x}', 'addiu a1, t1, 4', 'sltiu s1, v0, 1',
+              # Retry (mod retry, compteur RCNT 0..3, sinon absent) : l'octet de la case xor l'octet bas de sa somme
+              'addiu t0, s2, -1', *mul200('t1', 't0'), 'addu t1, t1, sp', f'lw t2, {BUF + EXTRA - READ_AT}(t1)',
+              'addu t3, sp, s2', f'lbu t4, {BUF + FILE_BYTE - READ_AT}(t3)', f'lui t5, {H(RCNT)}', f'lw t6, {L(RCNT)}(t5)',
+              'xor t4, t4, t2', 'andi t4, t4, 0xff', f'addiu t4, t4, -{MARK:#x}', f'sltiu t7, t4, {RETRIES + 1}', 'bnez t7, cd7',
+              f'sltiu t7, t6, {RETRIES + 1}', 'move t4, zero',
+              'cd7:', 'beqz t7, cd8', 'nop', f'sw t4, {L(RCNT)}(t5)']
     c += ['cd8:', f'jal {CLOSE:#x}', 'move a0, s0',
           'cd9:', f'addiu a0, sp, {CTX}', f'jal {CARD_END:#x}', 'nop', *sv('s1', 'st'), 'move v0, s1',
           f'lw ra, {FR - 4}(sp)', f'lw s0, {FR - 8}(sp)', f'lw s1, {FR - 12}(sp)', f'lw s2, {FR - 16}(sp)', 'jr ra', f'addiu sp, sp, {FR}']
@@ -337,7 +348,15 @@ def source(f, V):
                   'sf2:', 'lw t0, 0x10(sp)', 'nop', 'addiu t0, t0, -2', *mul200('t1', 't0'), 'addu s0, s1, t1', f'addiu s0, s0, {EXTRA - 0xBB4 + 4:#x}',
                   'move a0, s0', f'jal {SB_FILL_FN:#x}', 'lw a1, 0x14(sp)',
                   'move a0, s0', f'jal {CSUM:#x}', f'addiu a1, zero, {BLK:#x}', 'sw v0, -4(s0)',
-                  'lw ra, 0x20(sp)', 'lw s0, 0x18(sp)', 'lw s1, 0x1c(sp)', 'jr ra', 'addiu sp, sp, 0x28'])
+                  # l'octet de Retry de la case (fichier FILE_BYTE + case - 1) : (MARK | compteur) xor l'octet bas de la somme ;
+                  # sans le mod retry (le mot RCNT n'est pas 0..3), un octet qui se lit « 0 utilisé »
+                  f'lui t0, {H(RCNT)}', f'lw t1, {L(RCNT)}(t0)', 'lw t2, 0x10(sp)', f'sltiu t3, t1, {RETRIES + 1}', 'bnez t3, sf3',
+                  f'ori t1, t1, {MARK:#x}', 'move t1, zero',
+                  'sf3:', 'xor t1, t1, v0', 'addu t2, t2, s1', f'sb t1, {FILE_BYTE - 0xBB4 - 1:#x}(t2)',
+                  # la case 1 n'a pas changé : retour après la somme de son bloc (0x800860A4, ra + 12 ; l'octet de Retry de la
+                  # case 1 n'y est pas réécrit), v0 = sa somme déjà sur la carte (0x218), que le jeu remet dans l'en-tête
+                  f'lw v0, {0x218 - 0xBB4}(s1)',
+                  'lw ra, 0x20(sp)', 'lw s0, 0x18(sp)', 'lw s1, 0x1c(sp)', 'addiu ra, ra, 12', 'jr ra', 'addiu sp, sp, 0x28'])
     return B
 
 
@@ -432,6 +451,8 @@ def ops(disc):
     assert wb(SB_SITE) == SB_SITE_OLD and wb(SB_SITE + 4) == 0 and wb(SB_FILL) == J(3, SB_FILL_FN) and wb(SB_DRAW) == SB_DRAW_OLD
     assert wb(SB_SAVE) == 0x8E640004 and wb(SB_SAVE + 4) == J(3, 0x8008601C) and wb(SB_PROMPT) == 0xAFB90158
     assert wb(SB_CANCEL) == 0x24190008 and wb(SB_FILL + 4) == 0xAFA20220                      # 0x210 = 0x9B4 (délai)
+    assert [wb(a) for a in range(SB_FILL + 8, SB_FILL + 0x24, 4)] == [0x02002021, J(3, CSUM), 0x240500C4, 0x27A4021C,
+                                                                     0x24050010, J(3, CSUM), 0xAFA20228]   # retour de sv_fill (k > 1) : + 0x14
     assert wb(SB_DRAW_OLD) == 0x24180030 and wb(SB_DRAWN) == 0x8FB901B0
     assert we(TEXT) == 0x27BDFFD8 and we(CSUM) == 0x27BDFFF8 and we(0x8001961C) == 0x27BDF540
     assert ex[NAME - EXE_BASE:NAME - EXE_BASE + 23] == b'bu00:BESCES-00992SAVE0\0' and ex[SIG - EXE_BASE:SIG - EXE_BASE + 8] == b'CB2ASAVE'

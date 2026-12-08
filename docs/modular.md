@@ -1850,3 +1850,51 @@ v119 : **le mode HARD / MIRROR / HARD MIRROR en grand sur le hub de la Compétit
   image à celui de v118 (compteurs du panneau compris, écran des options). Paquet : seules `hardmirror` et le bloc des
   interrupteurs de `options` repris de la reconstruction sous Windows (`sign`, `sign_r` identiques ; `crew`, `max`
   gardés). `remix/VERSION` pas monté. Non vérifié : Batocera (pcsx_rearmed), 2 joueurs, Remix US.
+
+vNN (retrysave) : **les Retry utilisés gardés dans la sauvegarde de la Compétition** (`retry`, `remix/retry.py` ;
+`saves`, `remix/saves.py`)
+- Le propriétaire (v119) : « quand on load, on retrouve les 3 retry, ahah ça sert à rien du coup, faut conserver hein
+  les retry utilisés ».
+- Pourquoi un LOAD redonnait 3 : le LOAD (action de l'état 5 du dialogue de carte de MODE_SEL) passe AVANT la sortie
+  de l'écran des modes (0x8005B70C), où `rnew` remettait le compteur (exe 0x80028CF8) à 0 à chaque sortie.
+- NEW : le compteur revient à 0 seulement pour une nouvelle Compétition. MODE_SEL 0x8005B6E0..0x8005B708 (le choix de
+  l'écran suivant : mode 0x80057420 = 0 et manche 0x80057458 = 0 -> état 3, la 1re épreuve) réécrit à l'identique
+  avec `sw zero` au compteur sur ce seul chemin (7 mots changés). Un LOAD (manche >= 1 -> état 6, le hub) le garde ;
+  les autres modes ne le touchent plus (il ne sert qu'en Compétition, qu'on n'atteint que par NEW ou LOAD). `rnew`
+  (exe 0x80028CEC..0x80028CF7) retiré : mots d'origine (fonction morte).
+- Fichier de la carte (8 Ko, voir docs/progression.md) : un octet par case en 0xED0 + case - 1, juste après la case 4
+  de `saves`, dans la place libre gardée par les écritures du jeu (lecture-réécriture du fichier entier) :
+  (0xA0 | utilisés) xor l'octet bas de la somme du bloc de la case (case 1 : 0x218 ; cases 2..4 : le mot devant le
+  bloc). Lecture : (octet xor somme) - 0xA0 = 0..3, sinon 0 utilisé (3 Retry) : un fichier v119 (octets à 0) ou un
+  bloc réécrit sans le mod (autre somme) se lit 0. Le bloc de 0xC4 octets du jeu n'est pas touché.
+- SAVE (SBC2, sauvegarde 0x8008601C) :
+  - case 1 (jeu d'origine, `saves` absent, MULTIPLE SAVES coupé, ou case 1 choisie) : `retry` met `rsv` sur
+    l'appel de la somme du bloc (0x8008609C, `jal 0x80018320` ; s0 = le bloc en 0xBB4) : la somme, puis l'octet de la
+    case 1 (s0 + 0x31C). Grotte SBC2 de `retry` : 0x80077CE4..0x80077DBB.
+  - cases 2..4 : `sv_fill` de `saves` écrit l'octet de sa case (compteur lu au mot de `retry` ; sans `retry`, ce mot
+    est l'instruction d'origine, pas 0..3 : octet « 0 utilisé ») puis revient en ra + 12 (0x800860A4) : la somme du
+    bloc de la case 1 n'est pas recalculée (bloc inchangé ; v0 = sa somme déjà en 0x218, que le jeu remet dans
+    l'en-tête), donc `rsv` ne voit que les SAVE de la case 1. `ops()` vérifie les 7 mots de ce retour.
+- LOAD :
+  - case 1 : le LOAD du jeu (exe 0x8001961C, appelé seulement par MODE_SEL 0x800684BC, donc aussi par `saves` pour la
+    case 1 et quand il est coupé) réécrit par `retry` en 66 mots (les mêmes) : mêmes appels et mêmes codes de retour,
+    lecture de 0xD00 octets (fichier 0x200..0xEFF, cadre 0xD40 au lieu de 0xAC0) au lieu de 0xA80, puis après le bloc
+    (0x800197EC) le compteur posé d'après l'octet de la case 1 (0 sans donnée valable). Octets d'origine vérifiés (md5).
+  - cases 2..4 : `card(k)` de `saves` (qui lit déjà 0x200..0xEFF) pose le compteur après le bloc, seulement si le mot
+    du compteur vaut 0..3 (`retry` présent).
+- Indépendance : `retry` seul = case 1 (SAVE et LOAD du jeu) ; `saves` seul = l'octet écrit « 0 utilisé », rien de
+  lu ; les deux coupés = le jeu d'origine. `saves` importe les constantes de `retry` (adresse du compteur, octet) à la
+  construction seulement. `retry.check` / `saves.check` : aucun mot écrit par les deux.
+- Textes FR/EN de `retry` (modular.FEATURES, i18n.js) : « les essais utilisés sont gardés dans la sauvegarde ».
+- Paquet : seules les ops de `retry` et `saves` (et les textes) reprises de la reconstruction sous Windows (`options`,
+  `sign`, `sign_r` identiques au paquet de v119 ; `crew`, `max` et les autres gardés). JS = Python (les 3 ensembles de
+  jsmods.js / pymd5.py). `remix/VERSION` pas monté.
+- Vérifié dans Beetle PSX (copies de cartes), tous les mods : Boarder Cross de la manche 1 avec 2 vrais Retry (pause :
+  Retry (1)), gagné, SAVE en case 2 (octet = 2 utilisés, case 1 et sa somme inchangées) ; LOAD de la case 2 (compteur
+  mis à 3 avant) -> 2, et à la 1re épreuve de la manche 2 la pause montre Retry (1) ; case 1 sauvée avec 0 utilisé ->
+  LOAD -> Retry (3) ; case 1 sauvée avec 1 -> 1 ; case 4 avec 1 -> 1 ; cases d'une carte v119 (sans octet, cases 1 et
+  3) -> 0, Retry (3) ; MULTIPLE SAVES coupé : SAVE du jeu (« Overwrite Ok? ») en case 1 avec 2 puis LOAD du jeu -> 2,
+  Retry (1) ; NEW (compteur à 2 avant) -> 0, la Compétition part normalement à la manche 1 ; un LOAD ne le remet pas à
+  0 (sortie vers le hub). Sans `saves` (retry seul) : SAVE / LOAD du jeu, case 1 -> 2 gardés ; NEW -> 0. Sans `retry`
+  (saves seul) : SAVE en case 2 (octet « 0 utilisé »), LOAD des cases 1 et 2 justes, mot 0x80028CF8 d'origine.
+  Non vérifié : Batocera (pcsx_rearmed), Remix US.

@@ -31,13 +31,28 @@
 #     mêmes couleurs que Continue / Exit (c'est le menu du jeu qui l'écrit).
 # Compteur : essais utilisés, mot 0x80028CF8 de l'exe (fonction morte 0x80028CC4, après `hmv` de hardmirror ; mis
 # à 0 par le patch ; l'exe reste en mémoire : le compteur survit aux chargements des overlays et aux écrans du
-# championnat). `rres` l'augmente au moment où la course est vraiment relancée. Il revient à 0 à chaque sortie de
-# l'écran des modes (`rnew`, MODE_SEL 0x8005B70C, le `jal func_800298B8` commun à toutes les sorties) : chaque
-# Compétition (NEW comme LOAD) commence avec 3 Retry. Pas dans la sauvegarde de la coupe (la sauvegarde est faite
-# champ par champ par SBC2 func_80086140 : y ajouter un champ toucherait au code de sauvegarde) : un LOAD redonne 3.
+# championnat). `rres` l'augmente au moment où la course est vraiment relancée.
+# vNN (retrysave, demande du propriétaire : « quand on load, on retrouve les 3 retry [...] faut conserver hein les
+# retry utilisés ») : le compteur est sauvegardé avec la Compétition et rechargé au LOAD.
+#   - NEW : remis à 0 à la sortie de l'écran des modes (MODE_SEL 0x8005B6E0..0x8005B708, le choix de l'écran suivant :
+#     Compétition (mode 0x80057420 = 0) à la manche 0 (0x80057458) = une NOUVELLE Compétition, l'état 3 ; réécrit sans
+#     changer ce choix, avec `sw zero` au compteur sur ce seul chemin). Avant (v115..v119), `rnew` le remettait à 0 à
+#     TOUTE sortie de l'écran (0x8005B70C), donc aussi après un LOAD, qui passe avant cette sortie : 3 Retry rendus.
+#   - fichier de la carte : un octet par case de sauvegarde après les cases de saves (fichier 0xED0 + case - 1, place
+#     libre du fichier, gardée par les écritures du jeu qui relisent et réécrivent tout le fichier) : (0xA0 | essais
+#     utilisés) xor l'octet bas de la somme du bloc de la case (case 1 : 0x218 ; cases 2..4 : le mot devant le bloc).
+#     Un fichier sans cet octet (0) ou dont le bloc a changé sans lui (autre somme) se lit « 0 utilisé » (3 Retry).
+#   - SAVE de la case 1 (SBC2, la sauvegarde 0x8008601C) : la somme du bloc (0x8008609C, `jal 0x80018320`) passe par
+#     `rsv`, qui écrit l'octet de la case 1 avec cette somme (s0 = le bloc, en 0xBB4 du fichier). Le mod saves, pour
+#     une case 2..4, écrit lui-même l'octet de sa case et revient après cet appel (la case 1 n'a pas changé) : `rsv`
+#     ne voit que les SAVE de la case 1 (jeu d'origine, saves absent ou coupé, ou case 1 choisie).
+#   - LOAD de la case 1 (exe 0x8001961C, le LOAD du jeu, appelé seulement par MODE_SEL 0x800684BC) : réécrit (même
+#     logique, mêmes codes de retour) pour lire 0xD00 octets du fichier (0x200..0xEFF, cadre 0xD40 au lieu de 0xAC0)
+#     au lieu de 0xA80, puis, après le chargement du bloc (0x800197EC), poser le compteur d'après l'octet de la case 1.
+#     Le mod saves pose celui d'une case 2..4 dans son propre LOAD.
 # Le RETRY ROUND du GAME OVER (mod radar, boost.py) garde son propre compteur (0x801F3FEC) et ne touche pas celui-ci.
 # Grottes : fonctions mortes vérifiées (aucun appel, saut, pointeur ni mot du Remix) : SBC1 0x80073D70 (ancienne
-# variante du menu), SBC2 0x80077CE4 ; exe 0x80028CEC..0x80028CFF (rnew + le compteur).
+# variante du menu), SBC2 0x80077CE4 ; exe 0x80028CF8 (le compteur ; 0x80028CEC..0x80028CF7, `rnew` jusqu'à v119, rendus).
 import struct
 from asm import asm
 
@@ -45,13 +60,23 @@ OVL, EXE_BASE = 0x8005AEA8, 0x8000F800
 EXE = '/SCES_009.92'
 RETRIES = 3
 CNT = 0x80028CF8                       # exe : essais utilisés dans cette compétition (0..3)
-RNEW = 0x80028CEC                      # exe : rnew (3 mots), avant le compteur
-EXE_CAVE = (0x80028CEC, 0x80028D00)    # libre après hmv (hardmirror, 0x80028CCC..0x80028CEB)
+EXE_CAVE = (0x80028CF8, 0x80028CFC)    # le compteur, dans la fonction morte 0x80028CC4 (après hmv de hardmirror)
 SWITCH, OFF_BIT = 0x80057440, 0x0400   # bit 10 : 1 = coupé (ligne 37 de l'écran REMIX)
 MODE = 0x80057420
 TEXT = b'Retry (3)\0'
 DIGIT = TEXT.index(b'3')
-NEW_SITE, NEW_FN = 0x8005B70C, 0x800298B8      # MODE_SEL : sortie de l'écran des modes
+NEW_SITE, NEW_END = 0x8005B6E0, 0x8005B70C     # MODE_SEL : le choix de l'écran suivant, avant la sortie (0x8005B70C)
+NEW_OLD = [0x3C028005, 0x8C427420, 0x00000000, 0x14400007, 0x00000000, 0x3C028005, 0x8C427458, 0x00000000,
+           0x14400002, 0x24110006, 0x24110003]
+# sauvegarde : un octet par case (fichier 0xED0 + case - 1) = (MARK | essais utilisés) xor l'octet bas de la somme du bloc
+FILE_BYTE, MARK, SLOT1 = 0xED0, 0xA0, 0xBB4
+CSUM = 0x80018320                              # exe : somme de contrôle (a0, a1 = longueur)
+SAVE_CSUM = 0x8008609C                         # SBC2, dans la sauvegarde 0x8008601C : jal CSUM (le bloc de la case 1, s0)
+LOAD_FN, LOAD_END = 0x8001961C, 0x80019724     # exe : le LOAD du jeu (appelé seulement par MODE_SEL 0x800684BC)
+LOAD_MD5 = 'ee6c364962e01d742a703efaf6bd9c71'   # ses octets d'origine
+CARD_A, CARD_B, CARD_C, CARD_END = 0x80017A04, 0x80017C9C, 0x80017E34, 0x80017B38
+OPEN, SEEK, READ, CLOSE = 0x8003CC1C, 0x8003CC2C, 0x8003CC3C, 0x8003CC5C
+NAME, HDR_CHECK, COMP_LOAD = 0x80010514, 0x80019724, 0x800197EC
 # fichier, mode, grotte, menu (6 mots), appel du menu, fonction du menu, appel remplacé par rres et sa fonction,
 # code de sortie de la course
 SITES = {
@@ -59,7 +84,8 @@ SITES = {
                       rsite=0x8005D494, rfn=0x8005FBB4, code=0x8008EA54),
     '/SBC2.BIN': dict(mode=1, cave=(0x80077CE4, 0x80077ED0), menu=0x8009BD80, msite=0x8005D0D0, mfn=0x800752A8,
                       rsite=0x8005DA3C, rfn=0x80061914, code=0x80091450,
-                      table=0x8008D414, retire=0x8005B95C, back=0x8005D198, retire_fn=0x8005D10C, code2_fn=0x8005D160),
+                      table=0x8008D414, retire=0x8005B95C, back=0x8005D198, retire_fn=0x8005D10C, code2_fn=0x8005D160,
+                      csite=SAVE_CSUM),
 }
 CAVE_HEAD = {'/SBC1.BIN': 0x27BDFFB8, '/SBC2.BIN': 0x3C03800A}   # 1er mot des fonctions mortes
 
@@ -85,6 +111,10 @@ def code(s):
     if 'table' in s:   # SBC2 : la ligne 3 (Retry) pose le code de sortie 1, comme les autres lignes posent le leur
         S += ['rsel:', 'addiu v0, zero, 1', f'lui at, {H(s["code"]):#x}', f'sw v0, {L(s["code"])}(at)', f'j {s["back"]:#x}',
               'addiu a1, zero, -1']
+    if 'csite' in s:   # rsv : la somme du bloc de la case 1 (a0 = s0 = le bloc), puis l'octet de la case 1 (essais utilisés)
+        S += ['rsv:', 'addiu sp, sp, -0x18', 'sw ra, 0x10(sp)', f'jal {CSUM:#x}', 'nop',
+              f'lui t0, {H(CNT):#x}', f'lw t0, {L(CNT)}(t0)', 'lw ra, 0x10(sp)', f'ori t0, t0, {MARK:#x}', 'xor t0, t0, v0',
+              f'sb t0, {FILE_BYTE - SLOT1:#x}(s0)', 'jr ra', 'addiu sp, sp, 0x18']
     org = s['cave'][0]
     c, lab = asm(S, org)
     text = org + 4 * len(c)
@@ -96,10 +126,42 @@ def code(s):
     return blob, lab
 
 
-def rnew():
-    c, _ = asm(['rnew:', f'lui t0, {H(CNT):#x}', f'j {NEW_FN:#x}', f'sw zero, {L(CNT)}(t0)'], RNEW)
-    assert RNEW + 4 * len(c) <= CNT
+def new_code():
+    """MODE_SEL 0x8005B6E0..0x8005B708 : le même choix de l'écran suivant (s1), et le compteur à 0 pour une NOUVELLE
+    Compétition (mode 0, manche 0 -> s1 = 3) ; 0x8005B70C (la sortie) inchangé"""
+    c, _ = asm(['lui v0, 0x8005', 'lw v0, 0x7420(v0)', 'lui v1, 0x8005', f'bnez v0, {NEW_END:#x}', 'lw v0, 0x7458(v1)', 'nop',
+                f'bnez v0, {NEW_END:#x}', 'addiu s1, zero, 6', f'lui v1, {H(CNT):#x}', f'sw zero, {L(CNT)}(v1)', 'addiu s1, zero, 3'],
+               NEW_SITE)
+    assert NEW_SITE + 4 * len(c) == NEW_END
     return [w for _, w in c]
+
+
+def load_code():
+    """exe 0x8001961C : le LOAD du jeu, réécrit (mêmes appels, mêmes codes de retour : 1 chargée, 0 bloc refusé ou
+    fichier absent, -1 pas de carte, -2 / -6 carte, -4 en-tête) ; lit 0xD00 octets (fichier 0x200..0xEFF) au lieu de
+    0xA80 et pose le compteur d'après l'octet de la case 1 (FILE_BYTE) et la somme du bloc (0x218)"""
+    F, CTX = 0xD40, 0xD10
+    S = [f'addiu sp, sp, -{F:#x}', f'sw s1, {F - 12:#x}(sp)', f'sw s0, {F - 16:#x}(sp)', f'sw ra, {F - 8:#x}(sp)',
+         f'jal {CARD_A:#x}', f'addiu a0, sp, {CTX:#x}', f'jal {CARD_B:#x}', f'addiu a0, sp, {CTX:#x}', 'bltz v0, end', 'addiu s1, zero, -1',
+         f'jal {CARD_C:#x}', f'addiu a0, sp, {CTX:#x}', 'bnez v0, e2', 'addiu v1, zero, 1', 'move s1, zero',
+         f'lui a0, {H(NAME):#x}', f'addiu a0, a0, {L(NAME)}', f'jal {OPEN:#x}', 'addiu a1, zero, 1', 'move s0, v0', 'bltz s0, end',
+         'move a0, s0', 'addiu a1, zero, 0x200', f'jal {SEEK:#x}', 'move a2, zero',
+         'move a0, s0', 'addiu a1, sp, 0x10', f'jal {READ:#x}', 'addiu a2, zero, 0xD00', 'addiu v1, zero, 0xD00', 'bne v0, v1, e6',
+         'addiu a0, sp, 0x10', f'jal {HDR_CHECK:#x}', 'addiu s1, zero, -4', 'bltz v0, cl', 'andi v0, v0, 2', 'beqz v0, cl',
+         'addiu a0, sp, 0x10', f'jal {COMP_LOAD:#x}', f'addiu a1, sp, {0x10 + SLOT1 - 0x200:#x}',
+         # l'octet de la case 1 xor l'octet bas de la somme du bloc (fichier 0x218) : MARK | n, n = 0..3, sinon 0
+         f'lbu t0, {0x10 + FILE_BYTE - 0x200:#x}(sp)', f'lbu t1, {0x10 + 0x218 - 0x200:#x}(sp)', 'sltiu s1, v0, 1', 'xor t0, t0, t1',
+         f'addiu t0, t0, -{MARK:#x}', f'sltiu t1, t0, {RETRIES + 1}', 'bnez t1, ok', f'lui t1, {H(CNT):#x}', 'move t0, zero',
+         'ok:', 'b cl', f'sw t0, {L(CNT)}(t1)',
+         'e2:', 'bne v0, v1, end', 'addiu s1, zero, -6', 'b end', 'addiu s1, zero, -2',
+         'e6:', 'addiu s1, zero, -6',
+         'cl:', f'jal {CLOSE:#x}', 'move a0, s0',
+         'end:', f'jal {CARD_END:#x}', f'addiu a0, sp, {CTX:#x}', 'move v0, s1', f'lw ra, {F - 8:#x}(sp)', f'lw s1, {F - 12:#x}(sp)',
+         f'lw s0, {F - 16:#x}(sp)', 'jr ra', f'addiu sp, sp, {F:#x}']
+    c, _ = asm(S, LOAD_FN)
+    assert LOAD_FN + 4 * len(c) <= LOAD_END, hex(LOAD_FN + 4 * len(c))
+    w = [x for _, x in c]
+    return w + [0] * ((LOAD_END - LOAD_FN) // 4 - len(w))
 
 
 def ops(disc):
@@ -123,19 +185,28 @@ def ops(disc):
             old = w(s['retire'])                                              # sw v0, 12(menu) -> 16(menu) : Retire en ligne 4
             assert old == 0xAC220000 | (L(s['menu']) + 12) & 0xFFFF, (f, hex(old))
             out.append(['w', f, s['retire'] - OVL, old, 0xAC220000 | (L(s['menu']) + 16) & 0xFFFF])
-    # MODE_SEL : à la sortie de l'écran des modes, le compteur revient à 0
+    # SBC2 : la somme du bloc de la case 1 dans la sauvegarde -> rsv
+    sb = disc.read_file('/SBC2.BIN')
+    s, site = SITES['/SBC2.BIN'], SITES['/SBC2.BIN']['csite']
+    assert struct.unpack_from('<I', sb, site - OVL)[0] == J(3, CSUM)
+    out.append(['w', '/SBC2.BIN', site - OVL, J(3, CSUM), J(3, code(s)[1]['rsv'])])
+    # MODE_SEL : NEW remet le compteur à 0
     m = disc.read_file('/MODE_SEL.BIN')
-    old = struct.unpack_from('<I', m, NEW_SITE - OVL)[0]
-    assert old == J(3, NEW_FN), hex(old)
-    out.append(['w', '/MODE_SEL.BIN', NEW_SITE - OVL, old, J(3, RNEW)])
-    # exe : rnew, puis le compteur (0)
+    for i, x in enumerate(new_code()):
+        a = NEW_SITE + 4 * i
+        old = struct.unpack_from('<I', m, a - OVL)[0]
+        assert old == NEW_OLD[i], hex(a)
+        if old != x: out.append(['w', '/MODE_SEL.BIN', a - OVL, old, x])
+    # exe : le compteur (0) ; le LOAD du jeu
     e = disc.read_file(EXE)
     we = lambda a: struct.unpack_from('<I', e, a - EXE_BASE)[0]
     assert we(0x80028CC4) == 0x27BDFFE8 and we(0x80028CFC) == 0x03E00008      # la fonction morte 0x80028CC4 (fin : jr ra)
-    for i, x in enumerate(rnew() + [0]):
-        a = RNEW + 4 * i
-        out.append(['w', EXE, a - EXE_BASE, we(a), x])
-    assert RNEW + 4 * len(rnew()) == CNT
+    out.append(['w', EXE, CNT - EXE_BASE, we(CNT), 0])
+    import hashlib
+    assert hashlib.md5(e[LOAD_FN - EXE_BASE:LOAD_END - EXE_BASE]).hexdigest() == LOAD_MD5
+    for i, x in enumerate(load_code()):
+        a = LOAD_FN + 4 * i
+        if we(a) != x: out.append(['w', EXE, a - EXE_BASE, we(a), x])
     return out
 
 

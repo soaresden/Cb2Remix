@@ -37,7 +37,8 @@ nom est écrit trois fois : exe 0x800102E8 (écriture de la progression), exe 0x
 | 0x21C..0xBB3 | progression : taille 0x998, copie de 0x80057434..0x8005744D, records |
 | 0xBB4..0xC77 | Compétition en cours (bloc de 0xC4 octets, ci-dessous ; case 1 du mod `saves`) |
 | 0xC78..0xED0 | Remix, mod `saves` : cases 2..4 de Compétition, 0xC78 + 0xC8·(k - 2) = [u32 somme][bloc de 0xC4 octets] (taille ≠ 0xC4 : vide) |
-| 0xED0..0x1FFF | inutilisé (relu et réécrit tel quel) |
+| 0xED0..0xED3 | Remix, mod `retry` (vNN) : Retry utilisés de la case k en 0xED0 + k - 1 = (0xA0 \| n) xor l'octet bas de la somme du bloc de la case (autre valeur : 0 utilisé) |
+| 0xED4..0x1FFF | inutilisé (relu et réécrit tel quel) |
 
 Somme de contrôle : exe 0x80018320(ptr, len), rotation + ou exclusif, graine 0x6B383658. Toute écriture est une
 lecture-modification-écriture du fichier entier (exe 0x80018B5C), donc la progression et la Compétition se gardent

@@ -95,8 +95,8 @@ FEATURES = [   # id, French name, English name, description FR, description EN
      'En course, le tableau de bord ne montre plus que le chrono (TIME) : plus de lignes SECT1, SECT2, SECT3 à gauche ni de temps record du secteur à droite (RECORD garde TOTAL et TRICK). Free Style, 1re épreuve de la Compétition et courses à deux.',
      'In a race, the HUD only shows the timer (TIME): no more SECT1, SECT2, SECT3 lines on the left nor the section record on the right (RECORD keeps TOTAL and TRICK). Free Style, the Competition’s first stage and two-player races.'),
     ('retry', 'Retry dans la pause de la Compétition', 'Retry in the Competition’s pause',
-     'En Compétition, le menu de pause (1re épreuve et Boarder Cross) gagne une ligne Retry (3), (2), (1) : la course repart de son départ, même manche, mêmes adversaires et mêmes écarts, la descente interrompue ne compte pas. 3 par compétition (NEW ou LOAD), puis la ligne disparaît. Réglable dans l’écran REMIX (onglet COMP : PAUSE RETRY).',
-     'In the Competition, the pause menu (first stage and Boarder Cross) gets a Retry (3), (2), (1) line: the race starts again from the start, same round, same opponents and same gaps, the interrupted run does not count. 3 per competition (NEW or LOAD), then the line goes. Switched on the REMIX screen (COMP tab: PAUSE RETRY).'),
+     'En Compétition, le menu de pause (1re épreuve et Boarder Cross) gagne une ligne Retry (3), (2), (1) : la course repart de son départ, même manche, mêmes adversaires et mêmes écarts, la descente interrompue ne compte pas. 3 par compétition, puis la ligne disparaît ; les essais utilisés sont gardés dans la sauvegarde (un LOAD les retrouve, NEW redonne 3). Réglable dans l’écran REMIX (onglet COMP : PAUSE RETRY).',
+     'In the Competition, the pause menu (first stage and Boarder Cross) gets a Retry (3), (2), (1) line: the race starts again from the start, same round, same opponents and same gaps, the interrupted run does not count. 3 per competition, then the line goes; the tries used are kept in the save (a LOAD finds them again, NEW gives 3 back). Switched on the REMIX screen (COMP tab: PAUSE RETRY).'),
     ('saves', 'Plusieurs sauvegardes de Compétition', 'Several Competition saves',
      'Quatre sauvegardes de Compétition sur la carte mémoire au lieu d’une (dans le même fichier : toujours de vraies sauvegardes PS1). Au SAVE du menu de manche comme au LOAD, un choix de case montre pour chacune le rider, le type (NORMAL, HARD, MIRROR, HARD MIRROR), la manche et les points, ou EMPTY. Les sauvegardes déjà faites sont la case 1. Réglable dans l’écran REMIX (onglet COMP : MULTIPLE SAVES).',
      'Four Competition saves on the memory card instead of one (in the same file: still real PS1 saves). At SAVE in the round menu and at LOAD, a slot chooser shows each one’s rider, type (NORMAL, HARD, MIRROR, HARD MIRROR), round and points, or EMPTY. Saves made before are slot 1. Switched on the REMIX screen (COMP tab: MULTIPLE SAVES).'),
@@ -115,7 +115,8 @@ EXE_MAP = [   # (lo, hi, feature) in the executable
     (0x8001B594, 0x8001B594, INPUT), (0x8004F980, 0x8004F99F, INPUT), (0x8004FA10, 0x8004FBFF, INPUT), (0x8004F9A0, 0x8004F9DF, INPUT),
     (0x8004F8CC, 0x8004F8FF, INPUT), (0x8002957C, 0x8002979F, INPUT), (0x8002A030, 0x8002A180, INPUT),
     (0x8002815C, 0x80028413, 'max'), (0x8001228C, 0x8001228C, 'max'), (0x8001B774, 0x8001B77B, INPUT), (0x8001B77C, 0x8001BA6F, 'max'),
-    (0x80028CEC, 0x80028CFB, 'retry'),          # rnew + compteur de Retry (remix/retry.py), avant le reste de ramming
+    (0x80028CF8, 0x80028CFB, 'retry'),          # compteur de Retry (remix/retry.py), avant le reste de ramming
+    (0x8001961C, 0x80019723, 'retry'),          # vNN : le LOAD du jeu réécrit (lit l'octet de Retry de la case 1)
     (0x80028BF4, 0x80028D3C, 'ramming'),
     (0x8004F878, 0x8004F89F, 'hardmirror'),
     (0x8004F800, 0x8004F877, 'riders'), (0x8004F8A0, 0x8004F8CB, 'riders'), (0x8004F900, 0x8004F91F, 'riders'), (0x8004F940, 0x8004F96B, 'riders'),
@@ -125,7 +126,7 @@ EXE_MAP = [   # (lo, hi, feature) in the executable
     (0x800100B4, 0x800100B4, 'progress'),
     (0x800291CC, 0x8002934B, 'skipq'), (0x80013940, 0x80013A33, 'skipq'), (0x800149D8, 0x800149D8, 'skipq'), (0x8002934C, 0x8002936F, 'bam'), (0x80029370, 0x800293F7, 'air'),
 ]
-MODE_MAP = [(0x8005B70C, 0x8005B70C, 'retry'), (0x80070598, 0x80070598, 'saves'), (0x800705E8, 0x800705E8, 'saves'), (0x80085EA8, 0x80086EA7, 'saves'), (0x800643B4, 0x800643B4, 'progress'), (0x800832C8, 0x800836A8, 'progress')]
+MODE_MAP = [(0x8005B6E0, 0x8005B708, 'retry'), (0x80070598, 0x80070598, 'saves'), (0x800705E8, 0x800705E8, 'saves'), (0x80085EA8, 0x80086EA7, 'saves'), (0x800643B4, 0x800643B4, 'progress'), (0x800832C8, 0x800836A8, 'progress')]
 MS_MAP = [*[(a, a, 'max') for a in (0x8006E0A8, 0x8006E0AC, 0x8006E120, 0x8006E124, 0x8006E1CC, 0x8006D478, 0x8006DC98, 0x8006E4B8, 0x8006D614, 0x8006D618,
                                     0x8006DEA0, 0x8006DEA4, 0x8006E654, 0x8006E658, 0x8006B544, 0x8006BCF4, 0x8006C964, 0x8006D38C, 0x8006DBB8, 0x8006E3CC, 0x8006BA80, 0x8006C0C0, 0x8006D42C, 0x8006D430, 0x8006DC58, 0x8006DC5C, 0x8006E46C, 0x8006E470)],
           (0x8006B68C, 0x8006B68C, 'max'), (0x8006BE3C, 0x8006BE3C, 'max'), (0x8006CAAC, 0x8006CAAC, 'max'), (0x80063EA8, 0x80063EA8, 'unlock'), (0x8005B0C4, 0x8005B0C4, 'special'), (0x80069D00, 0x8006C910, 'special'),
@@ -138,7 +139,7 @@ SBC_MAP = {'/FREE.BIN': [(0x8005D5A4, 0x8005D5A4, 'lift')],
                          (0x8006C688, 0x8006C87F, 'saves'), (0x80075148, 0x800752A7, 'saves'), (0x80086218, 0x8008655B, 'saves'), (0x8007F020, 0x8007F367, 'saves'),
                          (0x80081B68, 0x80081D13, 'saves'), (0x8008AC24, 0x8008ADBB, 'saves'),
                          (0x8005B95C, 0x8005B95C, 'retry'), (0x8005D0D0, 0x8005D0D0, 'retry'), (0x8005DA3C, 0x8005DA3C, 'retry'), (0x8008D428, 0x8008D42F, 'retry'),
-                         (0x80077CE4, 0x80077D8B, 'retry'), (0x8005FF70, 0x8005FF70, 'ramming'), (0x80064D70, 0x80064D70, 'riders'), (0x800666EC, 0x800666F0, 'riders'),
+                         (0x80077CE4, 0x80077DBB, 'retry'), (0x8008609C, 0x8008609C, 'retry'), (0x8005FF70, 0x8005FF70, 'ramming'), (0x80064D70, 0x80064D70, 'riders'), (0x800666EC, 0x800666F0, 'riders'),
                          (0x80066CB4, 0x80066CB8, 'riders'), (0x80090300, 0x80090420, 'riders'), (0x800847AC, 0x800847AC, 'riders'), (0x800902A8, 0x800902F0, 'riders'),
                          (0x80065B74, 0x80065B74, 'riders'), (0x80065BB8, 0x80065BB8, 'riders'), (0x80065BDC, 0x80065BDC, 'riders'), (0x8005B0B8, 0x8005B0B8, 'riders'),
                          (0x80072FBC, 0x8007311F, 'riders')],   # v116
