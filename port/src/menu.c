@@ -106,13 +106,13 @@ void menu_init(int has_remix) { remix = has_remix; menu_tab = remix ? 0 : NREMIX
 enum { O_FULL, O_ASPECT, O_SMOOTH, O_RES, O_SUBPIX, O_PERSP, O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_SNOW, O_LIGHT, O_INTERP,
        O_SCALE, O_SPEED, O_LARGE, O_TISSUS, O_SOUSTITRES, O_FPS, O_APERCU,
        O_UNUSED1, O_VOLUME, O_MUSIC, O_UNUSED2, O_SKIP, O_JAUGE, O_SAVE, O_LOAD, O_REMIXMENU,
-       O_REG_TITLE, O_REG_PANELS, O_REG_LOADMUS, O_REG_USMUS, O_GPS };
+       O_REG_TITLE, O_REG_PANELS, O_REG_LOADMUS, O_REG_USMUS, O_GPS, O_SAPINS };
 enum { T_ECRAN = NREMIX, T_GRAPH, T_SON, T_JEU, T_PERSO, T_MANETTES, T_N };
 static const signed char ONGLET[4][12] = {
     { O_FULL, O_SCALE, O_ASPECT, O_LARGE, O_RES, O_SMOOTH, O_INTERP, O_FPS, O_SUBPIX, O_PERSP, -1 },
     { O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_TISSUS, O_SNOW, O_LIGHT, O_SPEED, -1 },
     { O_VOLUME, O_MUSIC, O_REG_LOADMUS, O_REG_USMUS, O_SOUSTITRES, -1 },
-    { O_SKIP, O_JAUGE, O_GPS, O_APERCU, O_REG_TITLE, O_REG_PANELS, O_REMIXMENU, O_SAVE, O_LOAD, -1 } };
+    { O_SKIP, O_JAUGE, O_GPS, O_APERCU, O_SAPINS, O_REG_TITLE, O_REG_PANELS, O_REMIXMENU, O_SAVE, O_LOAD, -1 } };
 
 int menu_ntabs(void) { return T_N; }
 int menu_tab_manettes(void) { return T_MANETTES; }   /* manettes branchées, touches (manettes.c) */
@@ -146,6 +146,30 @@ typedef struct {
     signed char n;                   /* JAUGE : nombre de crans */
 } Opt;
 static void music_apply(void) { version_music_apply(); }
+/* Sapins du secret de Bear in the Forest (Remix, remix/bearsecret.py, branche sapins) : le mode est le champ de 2 bits
+ * 0x80057442 >> 13 de la sauvegarde du jeu (ligne SECRET TREES de l'écran REMIX, onglet FREE) : 0 bleus puis vert fluo
+ * une fois le secret débloqué, 1 toujours bleus, 2 normaux (le jeu). La ligne n'existe que si le FREE.BIN du disque
+ * porte le mod (crochet de la lecture de la manette, FREE 0x8005C50C, devenu un autre jal). La valeur est relue dans
+ * la RAM à chaque affichage et n'y est écrite qu'à un changement (rien dans le .ini : elle suit la sauvegarde). */
+u8 *custom_disc_file(const char *path, u32 *size);    /* custom.c : fichier du disque (sans les secteurs préparés) */
+#define SAPINS_W 0x57442
+static int sapins_mode;
+static int sapins_present(void) {
+    static int ok = -1;
+    if (ok < 0) {
+        u32 n = 0; u8 *f = remix ? custom_disc_file("/FREE.BIN", &n) : 0;
+        u32 w = 0, at = 0x8005C50C - 0x8005AEA8;
+        if (f && n >= at + 4) memcpy(&w, f + at, 4);
+        ok = w >> 26 == 3 && w != 0x0C01D97D;      /* jal, plus jal free_pads_read */
+        free(f);
+    }
+    return ok;
+}
+static void sapins_sync(void) { int v = *(u16 *)(P->ram + SAPINS_W) >> 13 & 3; sapins_mode = v > 2 ? 2 : v; }
+static void sapins_apply(void) {
+    u16 *w = (u16 *)(P->ram + SAPINS_W);
+    *w = (u16)((*w & ~0x6000) | (sapins_mode & 3) << 13);
+}
 static const Opt OPTS[] = {
     /* ÉCRAN */
     { O_FULL, "Plein écran", &cfg.fullscreen, NEUTRE, 0, { "non", "oui" } },
@@ -179,6 +203,8 @@ static const Opt OPTS[] = {
      * abandonné le 6 décembre 2026 à la demande du propriétaire, est relu comme 0) */
     { O_APERCU, "Aperçu des parcours (COURSE, ROUND)", &cfg.apercu, 0, 0, { "photo d'origine", "image du parcours" }, { 2, 0 } },
     { O_REMIXMENU, "Entrée REMIX du menu du jeu", &cfg.remix_menu, 0, NOUV | FIXE, { "visible", "cachée (ce menu)" }, { 1, 0 } },
+    { O_SAPINS, "Sapins du secret (Bear in the Forest)", &sapins_mode, 2, NOUV | FIXE,
+      { "Tree in Blue then in green validated", "Tree always Blue", "Tree Normal (normal game)" }, { 0 }, sapins_apply },
 };
 #define NOPTS ((int)(sizeof OPTS / sizeof *OPTS))
 static const Opt *opt_find(int o) { for (int i = 0; i < NOPTS; i++) if (OPTS[i].id == o) return &OPTS[i]; return 0; }
@@ -196,6 +222,7 @@ static int opt_ok(int o) {
     switch (o) {
     case O_MUSIC: return cb2_version != CB2_AUTRE;
     case O_REMIXMENU: return remix;
+    case O_SAPINS: return remix && sapins_present();
     case O_REG_TITLE: case O_REG_PANELS: case O_REG_LOADMUS: case O_REG_USMUS: return o - O_REG_TITLE < nr;
     default: return 1;
     }
@@ -204,6 +231,7 @@ static int opt_ok(int o) {
 static int tab_opts(int *o) {
     int n = 0;
     if (menu_tab < T_ECRAN || menu_tab > T_JEU) return 0;
+    sapins_sync();
     for (const signed char *p = ONGLET[menu_tab - T_ECRAN]; *p >= 0; p++) if (opt_ok(*p)) o[n++] = *p;
     return n;
 }
