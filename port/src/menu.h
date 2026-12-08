@@ -9,8 +9,21 @@ extern char cfg_music_path[700];      /* disque des musiques de l'autre version 
 extern int menu_open, menu_tab, menu_cursor;
 extern int menu_action;           /* demandé depuis le menu (onglet JEU) : 1 sauvegarde rapide, 2 la recharger */
 
-typedef struct { char label[64]; char value[40]; } MenuLine;
+/* Une ligne du menu F1. Sans liste (nv = 0) : value seule (information, touche, action). Avec liste (nv > 0) : toutes les
+ * valeurs côte à côte (v[0..nv-1], textes gardés pour les MENU_NV premières), la choisie (cur) encadrée ; celle du jeu
+ * d'origine (orig) en blanc dans la police du menu, les autres (ajoutées par le Remix ou le portage) dans la police et la
+ * couleur du Remix ; orig = -1 : réglage du PC (fenêtre, volume, manettes), toutes en blanc. nouveau : ligne absente du
+ * jeu d'origine (GPS, compteur...), libellé dans le style du Remix. jauge : les nv crans en barre (volume), value à côté.
+ * value reste la valeur choisie en texte (journal). */
+#define MENU_NV 8
+typedef struct {
+    char label[64]; char value[40];
+    signed char nv, cur, orig;
+    unsigned char nouveau, jauge;
+    char v[MENU_NV][32];
+} MenuLine;
 #define MENU_NL 24           /* lignes au plus dans un onglet (ÉCRAN en a 11) */
+void menu_valeurs(MenuLine *l, int nv, int cur, int orig, const char *const *v);   /* liste des valeurs ; value = v[cur] */
 enum { MK_UP, MK_DOWN, MK_LEFT, MK_RIGHT, MK_OK, MK_BACK, MK_TAB_PREV, MK_TAB_NEXT };
 
 void menu_init(int has_remix);
@@ -39,6 +52,7 @@ const char *const *version_bios(void);
 int  version_music_apply(void);
 void version_set_exe_dir(const char *dir);
 const char *version_music_label(void);
+const char *version_music_autre(void);   /* la valeur « musiques de l'autre version » du menu, que l'option soit allumée ou non */
 int  version_other_open(void);
 
 /* contenus de l'autre version : écran titre, panneaux, musique de chargement (regions.c, onglets SON et JEU) */
