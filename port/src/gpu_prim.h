@@ -25,12 +25,13 @@ typedef struct {
     int minx, miny, maxx, maxy;
     int w, h, flipx, flipy, col;      /* rectangle : v[0] = coin, couleur, UV ; remplissage : col */
     int hd, htu0, htv0, hntu, hntv;   /* textures HD : hd_ptr[hd - 1 ...] = tuiles agrandies (0 : aucune) */
+    int nhd;                          /* 1 : ces tuiles sont des blocs de neige redessinée (neige.c, mipmaps) */
     const u16 *rep[REP_MAX], *rbg[REP_MAX]; short ru0[REP_MAX], rv0[REP_MAX], rw[REP_MAX], rh[REP_MAX]; signed char nrep, rpart; int rf;   /* éléments redessinés (textes, arbres) : images rf fois plus fines des rectangles de texture (ru0, rv0, rw x rh) ; rbg : fond de la zone, texte d'origine effacé (recette partielle) ; rpart : au moins une partielle (le reste de l'image vient des tuiles HD) */
     int tissu;                        /* rep : tissu HD d'un costume (costumes.c), pour l'aperçu du menu */
     int ciel;                         /* panorama du ciel redessiné (ciel.c) */
     int mat;                          /* matière pour les effets (fx.c) : 1 neige */
-    int neige;                        /* texture de neige reconnue (fx_classify) : 0x8000 | sa table de teinte (fx_snow_moy) ;
-                                       * pas de lissage HD dessus, et ses carrés gris sont atténués quand la neige est active */
+    int neige;                        /* texture de neige reconnue (fx_classify) : pas de lissage HD dessus ; redessinée
+                                       * (neige.c) quand la neige est active (mat) */
     int spray;                        /* poudre soulevée par la planche (sprite du jeu) : bords adoucis en x2..x4, ou
                                        * cachée quand la sensation de vitesse la remplace (vitesse.c) */
 } Prim;

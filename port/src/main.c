@@ -37,7 +37,7 @@
  *   --no-subpixel        sommets entiers comme la console (sinon positions exactes du GTE)
  *   --poke F:ADR:VAL     écrit le mot de 16 bits VAL (hexadécimal) à l'adresse ADR de la RAM à l'image F (essais :
  *                        parcours débloqués…)
- *   --neige / --eclairage   effets en x2..x4 : neige poudreuse, éclairage réaliste (sinon cb2native.ini ; coupés en test)
+ *   --neige / --eclairage   effets en x2..x4 : neige du sol redessinée, éclairage réaliste (sinon cb2native.ini ; coupés en test)
  *   --vitesse            effet en x2..x4 : sensation de vitesse (neige au visage, vitesse.c ; sinon cb2native.ini)
  *   --scale N            résolution interne x1..x4 (sinon cb2native.ini ; x1 en test)
  *   --shot F:fichier     capture PNG à l'image F (répétable, mode headless)
@@ -263,7 +263,7 @@ static void grab_from_ex(const u16 *buf, int S, int x, int y, int w, int h, int 
     cv.buf = buf; cv.st = st; cv.S = S; cv.X = X; cv.Y = Y; cv.W = W; cv.H = H;
     gpu_parallel(conv_part);
     if (perf_on) { double t1 = now_ms(); pf[2] += t1 - t0; t0 = t1; }
-    fx_post(fb, buf, S, X, Y, W, H);                   /* neige poudreuse, éclairage (fx.c) */
+    fx_post(fb, buf, S, X, Y, W, H);                   /* éclairage (fx.c) */
     if (fx_speed && S > 1) {                           /* sensation de vitesse (vitesse.c) */
         if (fige) { vit_course = race_now(); vit_fige(vit_alpha, W, H, S); }
         vit_post(fb, buf, S, X, Y, W, H);
