@@ -271,7 +271,8 @@ for _nom, _pg, _zn, _zs, _fam, _fn, _fs in PILULES_RANKING:
 # logo WEAR (graffiti bleu et rose, contour violet)
 CATALOGUE += [('WEAR', ['knewave', 'marker', 'bangers'], (576, 256, 0, 1008, 463, 80, 24, 80, 24), ATLAS, 'wearlogo')]
 
-# ---- Big Air : mots du juge (COOL / UNCOOL / STOOLIE), REPLAY ; half-pipe : panneau des juges (lettres étroites, Anton)
+# ---- Big Air : mots du juge (COOL / UNCOOL / STOOLIE), REPLAY ; half-pipe : panneau des juges (lettres étroites, Anton) ;
+# la planche du jeu écrit « MANEOUVRES » (faute d'origine) : redessiné « MANOEUVRES »
 CATALOGUE += [
     ('COOL', 'changa', (320, 0, 0, 768, 466, 0, 0, 40, 12), None, 'cool'),
     ('UNCOOL', 'changa', (320, 0, 0, 784, 466, 40, 0, 64, 12), None, 'cool'),
@@ -282,7 +283,9 @@ CATALOGUE += [
 JUGES = (320, 0, 0, 768, 466)
 CATALOGUE += [(t, 'anton', JUGES + (u, v, w, h), None, 'juges') for t, u, v, w, h in
               [('AMPLITUDE', 128, 0, 64, 12), ('LANDING', 192, 0, 56, 12), ('ROTATION', 0, 12, 64, 12), ('TECHNICAL MERIT', 64, 12, 104, 12),
-               ('TOTAL', 208, 24, 40, 12), ('PTS', 176, 24, 32, 16), ('PTS', 176, 40, 24, 8), ('STANDARD MANEOUVRES', 88, 48, 136, 12)]]
+               ('TOTAL', 208, 24, 40, 12), ('PTS', 176, 24, 32, 16), ('PTS', 176, 40, 24, 8), ('STANDARD MANOEUVRES', 88, 48, 136, 12),
+               # panneau compact du Remix (v123) : les deux longs intitulés coupés à leur premier mot
+               ('STANDARD', 88, 48, 58, 12), ('TECHNICAL', 64, 12, 68, 12)]]
 CATALOGUE += [(str(k), 'anton', JUGES + (168 + 8 * k, 12, 8, 12), ATLAS, 'juges') for k in range(10)] + [('.', 'anton', JUGES + (248, 12, 8, 12), ATLAS, 'juges')]
 CATALOGUE += [(str(k), 'anton', JUGES + (16 * k, 24, 16, 24), ATLAS, 'juges/gros') for k in range(10)] + [('.', 'anton', JUGES + (160, 24, 16, 24), ATLAS, 'juges/gros')]
 # touches de la manette (R1 R2 L1 L2, flèches) : une planche, une palette par couleur d'affichage
