@@ -21,7 +21,7 @@ def model(player0, name):
             for k in uvs: W[k] = (W[k] & ~0xff) | (((W[k] & 0xff) - du) & 0xff)
         n += 1
     assert n > 400, (name, n)
-    # v122 (crewboard): the board. The CPU model paints it in the rider's texture (two 4-bit faces of 128 x 32:
+    # v122: the board. The CPU model paints it in the rider's texture (two 4-bit faces of 128 x 32:
     # v 192..223 top, palette 22 = 864,494; v 224..255 bottom, palette 23 = 880,494), so the board the player chose
     # (shown on the hub) never appeared in races. Every race uploads the chosen board as an 8-bit image at 512,0
     # (rows 0-31 top, 32-63 bottom, nose on the left), palette 768,495, where the player models' board polygons
