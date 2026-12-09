@@ -21,6 +21,25 @@ def model(player0, name):
             for k in uvs: W[k] = (W[k] & ~0xff) | (((W[k] & 0xff) - du) & 0xff)
         n += 1
     assert n > 400, (name, n)
+    # v122 (crewboard): the board. The CPU model paints it in the rider's texture (two 4-bit faces of 128 x 32:
+    # v 192..223 top, palette 22 = 864,494; v 224..255 bottom, palette 23 = 880,494), so the board the player chose
+    # (shown on the hub) never appeared in races. Every race uploads the chosen board as an 8-bit image at 512,0
+    # (rows 0-31 top, 32-63 bottom, nose on the left), palette 768,495, where the player models' board polygons
+    # (FR/1P FRM1.PMD..., object 3) point: those polygons are turned to it (texpage page 8 in 8 bits, semi-
+    # transparency kept, palette 768,495, v - 192, u unchanged: the same coordinates as Yaggi's model, polygon by
+    # polygon). Player 2's copy follows (vs2p.to_p2: page 8 with v < 64 -> v + 64, palettes 7 rows lower: 512,64 and
+    # 768,502, where the race puts player 2's board). Jicchi 15 polygons (+ the 3 small triangles of the bindings'
+    # sides, on the bottom face), Nick and Kelly 12, each in both copies of its packet.
+    nb = 0
+    for i, cmd, uvs, clut, tp in pr:
+        clut = W[uvs[0]] >> 16; tp = (W[uvs[1]] >> 16) & 0xffff
+        if (tp & 0x19f) != 9 or clut >> 6 != 494 or (clut & 63) * 16 not in (864, 880): continue
+        if min((W[k] >> 8) & 0xff for k in uvs) < 192: continue
+        W[uvs[0]] = (W[uvs[0]] & 0xffff) | ((495 << 6 | 768 >> 4) << 16)
+        W[uvs[1]] = (W[uvs[1]] & 0xffff) | (((tp & ~0x19f) | 0x88) << 16)
+        for k in uvs: W[k] = (W[k] & ~0xff00) | ((((W[k] >> 8) & 0xff) - 192) << 8)
+        nb += 1
+    assert nb >= 24, (name, nb)
     return struct.pack('<%dI' % len(W), *W)
 
 

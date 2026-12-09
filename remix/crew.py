@@ -78,6 +78,8 @@ def write_names(fbd, tags):
 #     pictures (fw / nw); stat bars (D_8007B328 rows): STATS.
 #   race: the player's model and texture files (func_8001D1B8 -> func_80013BD0) become the new files (ld); the
 #     player's parameters (initRacers, row of the overlay's table) become PARAMS (the CPU rider's own, from SBC2).
+#     v122 (crewboard): the model's board polygons show the board the player chose, like the player models
+#     (cpurider.model; player 2's copy through vs2p.to_p2), no longer the CPU rider's own board.
 # The new files are entries of a file table in the exe (ENT, MSF + size): their index is (ENT - g_fileTable) / 8.
 from asm import asm
 import bossout

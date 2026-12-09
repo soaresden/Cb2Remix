@@ -1939,3 +1939,30 @@ descente** (`bear`, `remix/bearsecret.py` ; ligne de l'écran REMIX : `options`)
   `sign_r` identiques ; `crew`, `max` gardés). `remix/VERSION` pas monté. Non vérifié : le secret réussi en pilotant
   (poke du bit 11 et de la liste des lignes du rider), le rechargement d'une carte (le bit 11 est dans le bloc
   sauvegardé depuis v109), Batocera (pcsx_rearmed), 2 joueurs, Remix US.
+
+v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix/cpurider.py` ; correctif `crewboard`)
+- Trouvé en tournant la bande-annonce v6 : la planche « CB 2 Remix » posée sur les 21 places était sous Yaggi, Jin,
+  Cindy, Irin et Boss en course, mais Jicchi gardait une planche beige, Nick une bleue et Kelly une rose ; le hub
+  montrait pourtant la planche choisie. Pareil avec n'importe quelle planche du jeu.
+- Cause : leur modèle de course est celui de l'ordinateur (`cpurider.model`, PLAYER0.DAT), dont la planche est peinte
+  dans la texture du rider : deux faces 4 bpp de 128 × 32 (v 192..223 dessus, palette 22 = 864,494 ; v 224..255
+  dessous, palette 23 = 880,494). Toute course envoie la planche choisie en mémoire vidéo (image 8 bpp 128 × 64 en
+  512,0, lignes 0-31 dessus, 32-63 dessous, palette 768,495 ; joueur 2 : 512,64 et 768,502), là où pointent les
+  polygones de planche des modèles du joueur (FR/1P FRM1.PMD…, objet 3) ; ceux du crew n'y pointaient jamais.
+- Correctif : dans `cpurider.model`, après le déplacement des pages et palettes, chaque polygone de page 9, palette
+  864,494 ou 880,494, dont tous les v sont ≥ 192, est tourné vers la planche choisie : texpage `(tp & ~0x19f) | 0x88`
+  (page 8 en 8 bpp, transparence gardée), palette `495 << 6 | 48`, `v -= 192`, u inchangé (mêmes coordonnées que le
+  modèle de Yaggi, polygone par polygone). Jicchi : 15 polygones (dont les 3 petits triangles des côtés des
+  fixations, sur la face du dessous), Nick et Kelly : 12, dans les deux copies de chaque paquet. La copie du joueur 2
+  suit seule (`vs2p.to_p2` : page 8 et v < 64 -> v + 64, palettes 7 lignes plus bas -> 502 ; vérifié : palette
+  768,502, v 64..127, u ≤ 127). Les palettes 22 et 23 de la texture (`crew.TEX_SKIP`) ne sont plus lues par la planche.
+- Paquet : seules les 12 ops `sec` des modèles de course du crew (3 modèles du joueur 1, 3 copies du joueur 2)
+  reprises de la reconstruction sous Windows ; les 51 ops `b` des étiquettes de noms du crew (police) et `max`
+  gardées de v121 ; `sign`, `sign_r` identiques. JS = Python identiques. `remix/VERSION` pas monté.
+- Vérifié dans Beetle PSX (tous les mods, planche FREE t-1 du jeu en 1 joueur, FREE t-3 en 2 joueurs) : avant, la
+  planche de l'ordinateur sous Jicchi, Nick, Kelly ; après, la planche choisie, comme sous Yaggi ; écran partagé
+  Jicchi (joueur 1) / Kelly (joueur 2) : les deux. Portage (qui faisait déjà ce correctif sur un Remix v121 quand des
+  planches perso sont posées) : sur le disque corrigé, il ne réécrit plus rien, et ses images de course sont
+  identiques au pixel près à celles du disque non corrigé (Jicchi, Nick, Kelly, planche perso sur les 21 places).
+  Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
+  portage).
