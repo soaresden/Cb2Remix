@@ -51,7 +51,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   lumière fixe venue de côté, creux un peu bleutés), un grain de poudreuse (amas et points isolés) et de rares cristaux
   (un point fin tiré vers le blanc, sur les faces éclairées) ; nuances libres entre les crans de 1/31 (arrondi tramé
   collé à la texture), teinte moyenne gardée (relief et grain de moyenne nulle : luminosité moyenne à moins de 1 % près
-  sur les cinq scènes de test). Trois forces, choisies par `NEIGE_TUNE="force=1|2|3"` (léger, moyen par défaut, fort ;
+  sur les cinq scènes de test). Trois forces, choisies par `NEIGE_TUNE="force=1|2|3"` (léger, moyen, fort par défaut ;
   écart-type de la luminosité du sol près du rider : 8,4 dans le jeu, ~15 en moyen). Seuls les texels de neige
   sont redessinés et le fond ne mêle jamais un texel trop différent (roche, terre : telles quelles) ni un texel
   d'une texture voisine de la page (zones : rectangles UV des polygones qui lisent la texture, réunis quand ils se

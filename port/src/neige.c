@@ -16,7 +16,7 @@
  *    (brun, très sombre) reste tel quel ; le fond ne mêle jamais un texel trop différent (pas de neige qui déborde sur
  *    la roche ni l'inverse), ni un texel hors de la texture du point (zone lim : rectangles UV des polygones qui la
  *    lisent, gpu.c ; entre deux textures d'une page, des bandes lues avec une autre palette).
- * Trois forces (NEIGE_TUNE="force=1|2|3", léger / moyen / fort ; moyen par défaut) règlent ensemble la déformation,
+ * Trois forces (NEIGE_TUNE="force=1|2|3", léger / moyen / fort ; fort par défaut, choisi par le propriétaire) règlent ensemble la déformation,
  * le relief, le grain et les cristaux. Le bruit est pris dans les coordonnées de la page (texels et points fins) :
  * continu d'un bloc à l'autre, sans dépendre de l'endroit où il est vu. Les niveaux 1 à 4 (8, 4, 2 et 1 point(s) par
  * texel) sont les moyennes 2 x 2 du niveau d'au-dessus (mipmap) : au loin, grain et relief se fondent en la couleur
@@ -35,7 +35,7 @@
 /* réglages (NEIGE_TUNE="nom=valeur,..." pour essayer) ; force 1, 2, 3 : léger, moyen, fort (les autres valeurs
  * négatives prennent celles de la force) */
 static struct { const char *n; float v; } T[] = {
-    { "force", 2 },     /* 1 léger, 2 moyen, 3 fort */
+    { "force", 3 },     /* 1 léger, 2 moyen, 3 fort (choisi par le propriétaire) */
     { "wa", -1 },       /* déformation des contours : amplitude (texels) */
     { "ks", -1 },       /* bosses et creux de neige soufflée (sastrugi) : ombrage cuit, part de luminosité */
     { "kg", -1 },       /* grain de poudreuse : part de luminosité (±) */
