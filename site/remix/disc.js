@@ -739,8 +739,9 @@
       on.delete('bear'); if (on.size && (pkg.ops.bear || []).length) on.add('bear');   // v109: the Bear in the Forest secret off the switches' word (remix/bearsecret.py), with any mod
       on.delete('cups'); if (on.size && (pkg.ops.cups || []).length) on.add('cups');   // v111: the record cups of the COURSE screen off the labels (remix/cups.py), with any mod
       on.delete('typo'); if (on.size && (pkg.ops.typo || []).length) on.add('typo');   // v123: STANDARD MANOEUVRES on the Half-pipe judges' panel (remix/typo.py), with any mod
+      on.delete('cris'); if (on.size && (pkg.ops.cris || []).length) on.add('cris');   // v124: Gray's and Snowman's cries in the Competition's 1st stage (remix/cris.py), with any mod
       on.delete('sign'); on.delete('sign_r'); if (on.size && pkg.ops.sign) on.add(on.has('riders') ? 'sign_r' : 'sign');   // v84: the title's signature, with any mod (switched in the game)
-      const order = ['unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'retry', 'options', 'saves', 'input', 'input_noair', 'brand', 'bear', 'cups', 'typo', 'sign', 'sign_r'].filter((f) => on.has(f));
+      const order = ['unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'retry', 'options', 'saves', 'input', 'input_noair', 'brand', 'bear', 'cups', 'typo', 'cris', 'sign', 'sign_r'].filter((f) => on.has(f));
       const files = {}, recs = {}, secs = {};
       const origs = {}, orig = async (p) => origs[p] || (origs[p] = await d.readFile(p));
       const buf = async (p) => { if (!files[p]) files[p] = (await orig(p)).slice(); return files[p]; };

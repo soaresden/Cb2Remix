@@ -1967,6 +1967,23 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
 
+v124 : **cris de Gray et Snowman en Compétition** (correctif `cris`, avec n'importe quel mod, comme `typo` ; pas de ligne
+  sur le site)
+- Le propriétaire : « gray fait aucun son en l'air quand je fais des figures en championnat (alors qu'en freestyle si) ».
+  Bug du jeu d'origine. Chaque overlay de course fait dire au rider ses cris par say(n, jeu de voix) sur la voix 16. Les
+  banques de Gray (jeu de voix 5) et Snowman (6) n'ont que deux cris là où les autres riders ont une douzaine de sons
+  (le reste : des silences de 48 octets) ; FREE, BP, HP, OMT, TM et COMB renvoient donc tout cri vers l'un des deux
+  (FREE 0x8006AE40 : 29..33 -> 26, sinon 27). La fonction de la 1re épreuve (SBC1, Big Air de la Compétition,
+  0x800692C8) n'a pas ce test : Gray et Snowman y jouaient les silences 35..45 de SBC1ST5 / SBC1ST6 (jeux de sons 33
+  et 34, cris en 33 et 34). SBC2 a la même fonction, mais le mod `riders` leur y donne une banque à eux (`voices.py`).
+- Code (SBC1.BIN, mots seulement) : play_voice (0x80069284, voix 17, renvoie -1) réécrite en 10 mots au lieu de 17 ;
+  ses 7 mots libérés servent à say, qui garde son adresse (tous ses appels passent le jeu de voix en a1) : jeu 5 ou 6
+  -> n 37..41 (cris des figures) devient 33, tout autre cri 34, comme FREE. 25 mots changés.
+- Vérifié dans le portage, qui exécute alors le code du disque (même saut, mêmes touches, Gray mis par --poke) : v123,
+  les trois sons de la voix 16 en l'air ont la clé du silence (45F19751, son 35 de SBC1ST5) ; v124, son 33 au départ
+  du saut (3A2D8DB9, 2 960 octets) puis son 34 pendant les figures (A00BA874, 4 496 octets). Yaggi et le commentateur
+  (voix 17) : mêmes sons qu'avant.
+
 v123 : **panneau des notes du Half-pipe plus petit** (`hplive`) et **« STANDARD MANOEUVRES »** (correctif `typo`)
 - Le propriétaire : « le panneau dans half pipe, je trouve qu'il prends trop de place ». Choix : compact, 5 notes.
   Avant (v26-v122) : les lignes du panneau de fin du jeu (func_80086E50 / func_800871B8), 210 × 92 pixels avec les

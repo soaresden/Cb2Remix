@@ -109,6 +109,7 @@ PAD_USERS = ('max', 'air', 'rear', 'skipq', 'radar')   # v111: the mods that rea
 BRAND = 'brand'   # "REMIX" on the title screen: with any mod (already inside the moved title files when 'riders' is on)
 BEAR = 'bear'     # v109: the Bear in the Forest secret moved off the switches' word (remix/bearsecret.py): with any mod
 TYPO = 'typo'     # v123: STANDARD MANOEUVRES on the Half-pipe judges' panel (remix/typo.py): with any mod
+CRIS = 'cris'     # v124: Gray's and Snowman's cries in the Competition's 1st stage (remix/cris.py): with any mod
 CUPS = 'cups'     # v111: the record cups of the COURSE screen moved off TIME / TRICK / TOTAL (remix/cups.py): with any mod
 
 def _r(*xs): return xs
@@ -363,10 +364,11 @@ def apply(disc, pkg, feats, log=lambda m: None):
     if any(f in feats for f in PAD_USERS): feats.append(INPUT)   # v111: rear, skipq, radar (boost) read the pad copy too
     if INPUT in feats and 'air' not in feats: feats.append('input_noair')
     if feats and 'riders' not in feats and pkg['ops'].get(BRAND): feats.append(BRAND)
-    feats = [f for f in feats if f not in (BEAR, CUPS, TYPO)]
+    feats = [f for f in feats if f not in (BEAR, CUPS, TYPO, CRIS)]
     if feats and pkg['ops'].get(BEAR): feats.append(BEAR)        # v109: FREE.BIN's secret, with any mod (not a choice)
     if feats and pkg['ops'].get(CUPS): feats.append(CUPS)        # v111: MAIN_SEL's record cups, with any mod (not a choice)
     if feats and pkg['ops'].get(TYPO): feats.append(TYPO)        # v123: the Half-pipe label's typo, with any mod (not a choice)
+    if feats and pkg['ops'].get(CRIS): feats.append(CRIS)        # v124: Gray's / Snowman's cries in SBC1, with any mod (not a choice)
     feats = [f for f in feats if f not in ('sign', 'sign_r')]
     if feats and pkg['ops'].get('sign'): feats.append('sign_r' if 'riders' in feats else 'sign')   # v84: the title's signature, with any mod
     files = {}; recs = {}; secs = {}
@@ -377,7 +379,7 @@ def apply(disc, pkg, feats, log=lambda m: None):
     def buf(p):
         if p not in files: files[p] = bytearray(orig(p))
         return files[p]
-    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'retry', 'options', 'saves', INPUT, 'input_noair', BRAND, BEAR, CUPS, TYPO, 'sign', 'sign_r') if f in feats]
+    order = [f for f in ('unlock', 'special', 'touches', 'hardmirror', 'riders', 'crew', 'outfits', 'max', 'air', 'ramming', 'bam', 'progress', 'lift', 'skipq', 'rear', 'news', 'hplive', 'radar', 'speedo', 'camview', 'ridersel', 'boardlist', 'tricknames', 'nosect', 'retry', 'options', 'saves', INPUT, 'input_noair', BRAND, BEAR, CUPS, TYPO, CRIS, 'sign', 'sign_r') if f in feats]
     for feat in order:
         for op in pkg['ops'][feat]:
             t = op[0]
