@@ -68,7 +68,7 @@ POLICES = {'petite': 'passion', 'bandeau12': 'knewave', 'bandeau16': 'knewave', 
            'splash': 'knewave', 'type': 'luckiest', 'pilule': 'knewave', 'pilule/suffixe': 'noto', 'chargement/touche': 'noto', 'chargement/fleche': 'liberation'}
 # Familles dessinées « pleines » : la planche des juges est rayée une ligne sur deux (une ligne claire, une sombre) et
 # READY est chromé en dégradé : tout l'opaque est du remplissage, le contour n'est pas mesuré.
-POLICES.update({'resultat': 'knewave', 'vs': 'luckiest', 'classement': 'luckiest', 'chronorank': 'changa', 'graffiti': 'knewave'})
+POLICES.update({'compranking': 'knewave', 'resultat': 'knewave', 'vs': 'luckiest', 'classement': 'luckiest', 'chronorank': 'changa', 'graffiti': 'knewave'})
 FAMILLES['unite'] = ['noto']
 FAMILLES['bulle_titre'] = ['kalam', 'comicrelief', 'marker', 'caveat']
 FAMILLES['wearlogo'] = ['knewave', 'marker', 'bangers']
@@ -136,6 +136,9 @@ CATALOGUE = [
     ('IRIN', 'marker', (320, 256, 0, 880, 465, 200, 192, 40, 12), 0xf2ec2a47, 'bandeau12'),
     ('1st STAGE RESULT', 'marker', (320, 256, 0, 1008, 464, 0, 160, 128, 16), 0xe5cf55cf, 'bandeau16'),
     ('ROUND', 'marker', (384, 256, 0, 784, 465, 192, 36, 48, 16), 0x4b9d2cce, 'bandeau16'),
+    # titre de l'écran du classement général de la Compétition (après le Boarder Cross ; le propriétaire, le 9 décembre
+    # 2026 : « ça c'est pas vectorisé ») : famille à part, mesurée seule (les autres bandeaux gardent leurs recettes)
+    ('COMP POINT RANKING', 'marker', (384, 256, 0, 912, 465, 0, 144, 136, 16), 0x88f3d099, 'compranking'),
     ('CLEAR RANK', 'marker', (384, 256, 0, 816, 461, 0, 96, 80, 16), 0xc3f73b84, 'bandeau16'),
     ('1stTRY', 'marker', (384, 256, 0, 816, 465, 192, 52, 48, 16), 0x791a8bf8, 'bandeau16'),
     ('2ndTRY', 'marker', (384, 256, 0, 832, 465, 192, 68, 48, 16), 0x99e1ec85, 'bandeau16'),
