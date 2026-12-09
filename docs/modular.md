@@ -1967,6 +1967,19 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
 
+v127 : **cris de Gray et Snowman en figures au Boarder Cross** (`riders` : `remix/cris.py`, site SBC2, appliqué par
+  `voices.merge`)
+- Le propriétaire : « Gray fait toujours aucun bruit pendant les figures » au Boarder Cross (après v124, qui ne corrigeait
+  que la 1re épreuve, SBC1). SBC2 a les mêmes fonctions des voix (play_voice 0x8006AF74, say 0x8006AFB8) ; avec
+  `riders`, Gray et Snowman y ont leur propre banque (remix/voices.py : leurs deux cris en 34 et 35, le reste des
+  silences). Même correctif que SBC1 : n 39..43 -> 34, sinon 35 (25 mots, `cris.ops(disc, 'SBC2')`, ajoutés aux ops de
+  `riders` par `voices.merge`).
+- Paquet : `riders` = v126 + 25 ops `w` de SBC2 (0x8006AF78..0x8006AFDC), rien d'autre ; chaîne de build_package rejouée
+  (voices -> endvoice -> bosscpu -> bossout -> graybx : l'enregistrement de STAFFE.STR reste celui d'endvoice) ;
+  `sign` / `sign_r` refaits. Vérifié en jeu par la session des cris : v125 16 fois la clé silencieuse 45F19751, avec le
+  correctif 8 x 3A2D8DB9 et 8 x A00BA874 ; dans Beetle (disque complet v127) : Boarder Cross avec Gray, soucoupe propre
+  sur 4 images consécutives, JS = Python. Non vérifié : à l'oreille, Batocera.
+
 v126 : **soucoupe de Gray propre en Boarder Cross** (`riders`, `remix/graybx.py`)
 - Le propriétaire : « pourquoi ma planche soucoupe est devenue moche » (portage, pause en course). Pas une régression de
   v125 : v124 donne les mêmes images au pixel près, dans Beetle comme dans le portage, avec ou sans costume ni planche

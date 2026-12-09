@@ -8,8 +8,11 @@
 # otherwise 27; HP 49..53 -> 47 / 48...). SBC1's say (0x800692C8) has no such test: in the 1st stage Gray's and
 # Snowman's clips 35..45 (trick cries 37..41, crash cries...) are the silences of their banks SBC1ST5 / SBC1ST6
 # (sound sets 33 / 34: cries at 33 and 34, the layout of SBC1ST0, see remix/sndsets.json). SBC2 (Boarder Cross) has
-# the same say, but there the mod `riders` gives them a bank of their own (remix/voices.py); without it, they speak
-# with Jin's / Yaggi's bank.
+# the same two functions (0x8006AF74, 0x8006AFB8); without the mod `riders` Gray and Snowman speak there with Jin's /
+# Yaggi's bank (all clips); with it, with a bank of their own built from SBC1ST5 / SBC1ST6 (remix/voices.py: their two
+# cries at 34 and 35, every other clip a silence): the owner, v125 « Gray fait toujours aucun bruit pendant les
+# figures » (in the Boarder Cross). So the same fix there, as part of `riders` (voices.merge): n 39..43 -> 34,
+# otherwise 35.
 #
 # The fix (words only, in the two voice functions of SBC1, 27 words): play_voice (0x80069284, voice 17, returns -1)
 # rewritten in 10 words, its 7 freed words used by say, which keeps its address (all its callers pass the voice set in
@@ -20,18 +23,18 @@ import struct
 from asm import asm
 
 OVL = 0x8005AEA8
-FILE = '/SBC1.BIN'
-PLAY, SAY, END = 0x80069284, 0x800692C8, 0x800692F0      # play_voice, say, the next function
 CMDQ = 0x80016AB0                                         # cmdq_add_bank1(voice bits, n)
-FIRST, LAST = 37, 41                                      # trick cries of SBC1 (FREE 29..33 + 8)
-CRY1, CRY2 = 33, 34                                       # the two cries of SBC1ST5 / SBC1ST6
+# file, play_voice, say, the next function, trick cries (FREE 29..33 + 8 / + 10), the two cries of the bank
+SITES = {'SBC1': ('/SBC1.BIN', 0x80069284, 0x800692C8, 0x800692F0, 37, 41, 33, 34),     # SBC1ST5 / SBC1ST6
+         'SBC2': ('/SBC2.BIN', 0x8006AF74, 0x8006AFB8, 0x8006AFE0, 39, 43, 34, 35)}     # their banks of voices.py
 OLD = [0x27BDFFE8, 0x00802821, 0xAFB00010, 0x2410FFFF, 0x2402FFFF, 0x16020005, 0xAFBF0014, 0x04A00004, 0x02001021,
        0x0C005AAC, 0x3C040002, 0x02001021, 0x8FBF0014, 0x8FB00010, 0x27BD0018, 0x03E00008, 0x00000000,
        0x27BDFFE8, 0x00802821, 0x04A00003, 0xAFBF0010, 0x0C005AAC, 0x3C040001, 0x8FBF0010, 0x27BD0018, 0x03E00008,
        0x00000000]
 
 
-def code():
+def code(site='SBC1'):
+    FILE, PLAY, SAY, END, FIRST, LAST, CRY1, CRY2 = SITES[site]
     src = ['play:',                                       # play_voice(n): voice 17, returns -1
            'addiu sp, sp, -24', 'sw ra, 16(sp)', 'bltz a0, pr', 'move a1, a0', 'jal %d' % CMDQ, 'lui a0, 2',
            'pr:', 'lw ra, 16(sp)', 'addiu sp, sp, 24', 'jr ra', 'addiu v0, zero, -1',
@@ -47,15 +50,17 @@ def code():
     return [w for _, w in out]
 
 
-def ops(disc):
+def ops(disc, site='SBC1'):
+    """SBC1: the fix `cris` (with any mod); SBC2: added to `riders` by voices.merge"""
+    FILE, PLAY = SITES[site][:2]
     b = disc.read_file(FILE)
     old = list(struct.unpack_from('<27I', b, PLAY - OVL))
-    assert old == OLD, 'SBC1.BIN : fonctions des voix'
-    return [['w', FILE, PLAY + 4 * i - OVL, o, n] for i, (o, n) in enumerate(zip(old, code())) if o != n]
+    assert old == OLD, FILE + ' : fonctions des voix'
+    return [['w', FILE, PLAY + 4 * i - OVL, o, n] for i, (o, n) in enumerate(zip(old, code(site))) if o != n]
 
 
 if __name__ == '__main__':
     import sys, os
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools'))
     import cb2disc
-    for op in ops(cb2disc.Disc(sys.argv[1])): print(op[0], op[1], hex(op[2] + OVL), '%08X -> %08X' % (op[3], op[4]))
+    for op in ops(cb2disc.Disc(sys.argv[1])) + ops(cb2disc.Disc(sys.argv[1]), 'SBC2'): print(op[0], op[1], hex(op[2] + OVL), '%08X -> %08X' % (op[3], op[4]))

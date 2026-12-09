@@ -136,6 +136,8 @@ def ops(disc, riders_ops):
 def merge(disc, riders_ops):
     """riders' ops with these (again: earlier ones of this module replaced)"""
     vo, (site, new) = ops(disc, riders_ops)
+    import cris
+    vo = vo + cris.ops(disc, 'SBC2')     # v126: their trick cries in the Boarder Cross (the two cries of their banks)
     keys = {(op[0], op[1], op[2]) for op in vo if op[0] in ('w', 'sec')} | {('sec', op[1], None) for op in vo if op[0] == 'sec'}
     out = []
     for op in riders_ops:
