@@ -137,4 +137,6 @@ chargement CD func_80013BD0. Curseur de l'écran des modes 0x80070B2C. Alias Jic
   crew, options, sign, sign_r : quelques pixels d'écart, Pillow/FreeType différents) ; à la publication, ne reprendre
   du paquet reconstruit que les mods modifiés. Comparer jsmods/pymd5 avec `diff --strip-trailing-cr`.
 - Idée en suspens : ralentir la voix « chipmunk » de Snowman (c'est la hauteur d'origine du jeu, 6 kHz).
-- Jicchi, Nick, Kelly ne sont pas jouables en Compétition (crew.MODES) : pas de fin de Compétition avec eux.
+- Jicchi, Nick, Kelly jouables en Compétition depuis la v131 (mod `riders`) : l'adversaire en double devient le rider de
+  base (Yaggi, Jin, Cindy), nom dans les résultats, podium avec leur modèle, « great ». Limites : choix pas gardé après
+  un LOAD de Compétition, 2e tenue absente au Boarder Cross (voir `docs/modular.md`, v131).
