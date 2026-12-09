@@ -34,7 +34,8 @@ FONTS = {'changa': 'ChangaOne-Italic.ttf', 'marker': 'PermanentMarker-Regular.tt
 SEUIL = 0.45                                    # recouvrement (IoU) minimal du remplissage : en dessous, rejeté
 # seuils propres à un glyphe (famille, texte) : le L de la petite police a le pied en biais (aucune police libre ne le
 # dessine ainsi) et le 7 une barre ondulée ; ils restaient en pixels (liste des planches : SPECIAL, FREE STYLE, ALPINE)
-SEUILS = {('petite', 'L'): 0.40, ('petite', '7'): 0.40,
+SEUILS = {('fin_phrase', 'SEE YOU AT THE US OPEN!!!'): 0.30, ('fin_phrase', 'YOU CAME IN'): 0.40,   # phrases très penchées (Bangers, la plus proche à l'œil : 0,32 et 0,44)
+          ('petite', 'L'): 0.40, ('petite', '7'): 0.40,
           # le 1 étroit du compte à rebours jaune (0,42), le « Pts » du TOTAL de la fiche du parcours (0,44) et TRICK
           # de la même fiche (0,45 : de justesse) restaient en pixels
           ('chiffres24', '1'): 0.40, ('petite', 'pts/Pts'): 0.40, ('splash', 'TRICK'): 0.40,
@@ -229,6 +230,33 @@ CATALOGUE += [dict(text=chr(k), font='kalam', r=(320, 0, 0, 992, 455, 128 + (k %
 # compteur du disque américain (à la place du km/h)
 CATALOGUE += [(str(k), 'caveat', (320, 0, 0, 800, 466, 16 * k, 48, 16, 24), ATLAS, 'chiffres16') for k in range(10)]
 CATALOGUE += [(str(k), 'caveat', (320, 256, 0, 800, 465, 8 * k, 192, 8, 16), ATLAS, 'chiffres16') for k in range(10)]
+# écran RESULTS de la fin de la Compétition (ENDING, page 320,256, palettes des lignes 460 / 461 ; quadrilatères de taille
+# fixe qui défilent, coupés par la zone de dessin seulement) : demande du propriétaire « y'a rien qui va au niveau
+# vectorisation là » (TOUR COMPETITION, WHITE RESORT, 1st). ROUND et ses chiffres ont déjà leur recette (mêmes empreintes
+# que ceux des résultats). Polices : la meilleure en moyenne des polices libres essayées sur chaque groupe.
+FIN = (320, 256, 0)
+CATALOGUE += [(t, 'bangers', FIN + r, h, 'fin_nom') for t, r, h in (
+    ('WHITE RESORT', (848, 461, 0, 192, 88, 16), 0xa70936b3), ('SUNSET DOWNHILL', (976, 460, 80, 128, 112, 16), 0x449ea70d),
+    ('BEAR IN THE FOREST', (1008, 460, 96, 144, 128, 16), 0x4e428bcb), ('RAILROAD TRIP', (992, 460, 0, 144, 96, 16), 0xc0f8d780),
+    ('TAKE IT EASY', (816, 461, 120, 176, 80, 16), 0xec67ec76), ('PIPELINE CANYON', (768, 461, 0, 160, 112, 16), 0x14ce7879),
+    ('FREEZING POINT', (784, 461, 112, 160, 104, 16), 0x18f024d7), ('WINDING RIVER', (864, 461, 88, 192, 96, 16), 0xc19847e9),
+    ('SNOW RUINS', (832, 461, 0, 128, 80, 16), 0xf9dabc1a), ('TOTAL POINT', (816, 460, 0, 56, 112, 16), 0x2f68e7d4))]
+CATALOGUE += [('pts', 'passion', FIN + (960, 460, 200, 96, 24, 16), 0xa5ed2733, 'fin_pts')]   # minuscules (Bangers : PTS)
+CATALOGUE += [(str(k), 'bangers', FIN + (944, 460, 104 + 8 * k, 96, 8, 16), ATLAS, 'fin_chiffres') for k in range(10)]   # points
+CATALOGUE += [('TOUR COMPETITION', 'luckiest', FIN + (768, 460, 0, 24, 176, 16), 0xeaa7c63c, 'fin_tour'),
+              ('RESULTS', 'knewave', FIN + (912, 460, 0, 96, 104, 24), 0xb3a53aab, 'fin_titre'),
+              ('CONGRATULATIONS!', 'luckiest', FIN + (896, 460, 0, 72, 192, 24), 0x1e6dc368, 'fin_bravo'),
+              ('RETIRE', 'changa', FIN + (800, 460, 192, 72, 48, 16), 0x96df39d1, 'fin_mot'),
+              ('FINAL', 'changa', FIN + (928, 460, 112, 56, 48, 16), 0x78392551, 'fin_mot'),
+              ('SEE YOU AT THE US OPEN!!!', 'bangers', FIN + (832, 460, 0, 208, 224, 32), 0x9e9bb439, 'fin_phrase'),
+              ('YOU CAME IN', 'bangers', FIN + (832, 460, 104, 112, 88, 16), 0x7658cc70, 'fin_phrase'),
+              ('PLACE', 'bangers', FIN + (832, 460, 208, 56, 40, 16), 0x1297bbdf, 'fin_phrase')]
+# phrases au pinceau penché vers la droite (CONGRATULATIONS!, You came in, SEE YOU...) : la pente n'améliore presque pas le
+# recouvrement (0,46 -> 0,50), la mesure les laissait droites ; pentes imposées
+PENTES = {'fin_bravo': (0.2, 0.25, 0.3, 0.35), 'fin_phrase': (0.2, 0.25, 0.3, 0.35, 0.4)}
+PLACES = ('1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th')
+CATALOGUE += [(t, 'knewave', FIN + (784, 460, 24 * k, 40, 24, 16), ATLAS, 'fin_place') for k, t in enumerate(PLACES)]        # par manche
+CATALOGUE += [(t, 'knewave', FIN + (848, 460, 32 * k, 0, 32, 24), ATLAS, 'fin_place/gros') for k, t in enumerate(PLACES)]    # You came in
 CATALOGUE += [(t, ('caveat', 'caveat'), (320, 0, 0, 848, 461, 128 + 16 * k, 168, 16, 16), ATLAS, 'rank/place16')
               for k, t in enumerate(['1|st', '2|nd', '3|rd', '4|th', '5|th', '6|th', '7|th', '8|th'])]
 CATALOGUE += [('sec', 'changa', (384, 256, 0, 896, 465, 216, 100, 24, 12), None, 'petite')]
@@ -990,6 +1018,7 @@ def harmonise(recs, polices, rapport):
 # police (même facteur de largeur pour toute la planche), centré sur le centre commun des cases ; sinon chaque glyphe
 # était étiré dans la boîte d'encre du pixel du jeu (un « 1 » de 2 texels, un « b » décalé, des écarts irréguliers)
 NATUREL = {'petite', 'systeme', 'chrono', 'chrono12', 'chronorank', 'gros', 'chiffres24', 'juges', 'bulle', 'chiffres16', 'graffiti'}
+NATUREL.add('fin_chiffres')   # points de la fin de la Compétition (planche de chiffres 8 x 16)
 ALIGNE = {('chrono', 16): (2, 15), ('systeme', 8): (1, 7), ('etiq8', 8): (1, 7), ('petite', 12): (1, 10)}   # (haut des capitales, ligne de base)
 # boîte d'un texte imposée (x0, x1, haut des capitales, ligne de base) quand l'ajustement l'a rapetissé : IRIN du classement
 # (encre de l'original x 1-35, y 0-11 comme BOSS ou NICK ; l'ajustement donnait des capitales de 6 texels au lieu de 8)
@@ -1700,6 +1729,8 @@ def main():
         text, fk, r, want = ent[:4]; fam = ent[4] if len(ent) > 4 else None
         if fam in POLICES and not isinstance(fk, tuple): fk = POLICES[fam]
         r = tuple(r); found = {}
+        global SKEWS
+        if fam in PENTES: SKEWS = PENTES[fam]
         for els, vr in dumps:
             if not (want not in (None, ATLAS) or present(els, r, want)): continue   # empreinte attendue : la mémoire vidéo suffit
             t = decode(vr, r); h = fnv(t)
@@ -1717,6 +1748,7 @@ def main():
             print('%-18s %08x  recouvrement %.2f  silhouette %.2f  penche %.2f  espace %.2f  contour %.1f  ombre (%d,%d)  graisse %+.2f  %s' % (
                 R['text'], h, R['score'], R['ombre_score'], R['skew'], R['track'], R['orad'], R['sdx'], R['sdy'], R['wg'], fam or ''))
             recs += R.get('layers', [R])
+        SKEWS = (0, -0.06, -0.12, 0.06)
         if not found: print('  absent  %-14s' % nom)
         if cache.get('_dirty') and len(cache) % 25 == 0: pickle.dump(cache, open(cache_path(), 'wb')); cache['_dirty'] = False
     if cache.get('_dirty'): pickle.dump(cache, open(cache_path(), 'wb'))
