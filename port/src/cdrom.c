@@ -147,6 +147,9 @@ static void synth_sector(const Img *d, u32 lba, u8 *out) {
     memcpy(out + 12, h, 4);
 }
 static int raw_synth;                 /* le dernier secteur lu a été refait d'un .iso */
+/* essais (--image-chargement N) : les lectures de \LOAD\LOAD.DAT (disque PAL : LBA 17816, 11 images de 38 secteurs) vont
+ * toutes à l'image N, pour revoir chaque écran de chargement (le jeu tire l'image au hasard, rand() % 11 en 0x80015828) */
+int cd_image_chargement = -1;
 static int img_read_raw(Img *d, u32 lba, u8 *out) {
     raw_synth = 0;
     if (d->ichd) {
@@ -172,7 +175,16 @@ static int img_read_raw(Img *d, u32 lba, u8 *out) {
     }
     memset(out, 0, 2352); return 0;
 }
-int cd_read_raw(u32 lba, u8 *out) { return img_read_raw(&D0, lba, out); }
+int cd_read_raw(u32 lba, u8 *out) {
+    if (cd_image_chargement >= 0 && lba >= 17816 + 150 && lba < 17816 + 150 + 11 * 38) {   /* en-tête gardé : position demandée */
+        u32 a = 17816 + 150 + (u32)cd_image_chargement * 38 + (lba - 17816 - 150) % 38;
+        if (!img_read_raw(&D0, a, out)) return 0;
+        out[12] = (u8)(((lba / 4500) / 10) << 4 | (lba / 4500) % 10); out[13] = (u8)((((lba / 75) % 60) / 10) << 4 | ((lba / 75) % 60) % 10);
+        out[14] = (u8)(((lba % 75) / 10) << 4 | (lba % 75) % 10);
+        return 1;
+    }
+    return img_read_raw(&D0, lba, out);
+}
 int cd_read_sector_user(u32 lba, u8 *out) {      /* lba : numéro ISO (0 = 00:02:00) */
     u8 s[2352]; if (!cd_read_raw(lba + 150, s)) return 0;
     memcpy(out, s + 24, 2048); return 1;

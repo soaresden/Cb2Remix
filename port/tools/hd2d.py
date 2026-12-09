@@ -34,7 +34,9 @@ FONTS = {'changa': 'ChangaOne-Italic.ttf', 'marker': 'PermanentMarker-Regular.tt
 SEUIL = 0.45                                    # recouvrement (IoU) minimal du remplissage : en dessous, rejeté
 # seuils propres à un glyphe (famille, texte) : le L de la petite police a le pied en biais (aucune police libre ne le
 # dessine ainsi) et le 7 une barre ondulée ; ils restaient en pixels (liste des planches : SPECIAL, FREE STYLE, ALPINE)
-SEUILS = {('fin_place/gros', '8th'): 0.0,   # le jeu n'a pas de « 8th » dans sa planche (rayures à la place) : dessiné quand même
+SEUILS = {('chargement/fleche', None): 0.34,   # flèches au bord des photos (bouts de photo dans la zone) : vérifiées à
+           # l'œil sur les 11 images (--image-chargement N --scale 2 --shot)
+           ('fin_place/gros', '8th'): 0.0,   # le jeu n'a pas de « 8th » dans sa planche (rayures à la place) : dessiné quand même
            ('fin_phrase', 'SEE YOU AT THE US OPEN!!!'): 0.30, ('fin_phrase', 'YOU CAME IN'): 0.40,   # phrases très penchées (Bangers, la plus proche à l'œil : 0,32 et 0,44)
           ('petite', 'L'): 0.40, ('petite', '7'): 0.40,
           # le 1 étroit du compte à rebours jaune (0,42), le « Pts » du TOTAL de la fiche du parcours (0,44) et TRICK
@@ -67,7 +69,7 @@ POLICES = {'petite': 'passion', 'bandeau12': 'knewave', 'bandeau16': 'knewave', 
            'round': 'caveat', 'chiffres16': 'caveat', 'chrono12': 'changa', 'rank/place16': 'kalam', 'etiq': 'noto', 'rank': 'luckiest', 'rank/place': 'kalam', 'stats': 'londrina', 'bulle': 'luckiest',
            'cool': 'bangers', 'cool/24': 'bangers', 'cool/25': 'bangers', 'remix': 'noto', 'hub': 'knewave', 'ready': 'knewave',
            'titre/remix': 'noto', 'replay': 'archivo', 'juges': 'anton', 'juges/gros': 'anton', 'chargement': 'comicrelief',
-           'splash': 'knewave', 'type': 'luckiest', 'pilule': 'knewave', 'pilule/suffixe': 'noto', 'chargement/touche': 'noto', 'chargement/fleche': 'liberation'}
+           'splash': 'knewave', 'type': 'luckiest', 'pilule': 'knewave', 'pilule/suffixe': 'noto', 'chargement/fleche': 'liberation'}
 # Familles dessinées « pleines » : la planche des juges est rayée une ligne sur deux (une ligne claire, une sombre) et
 # READY est chromé en dégradé : tout l'opaque est du remplissage, le contour n'est pas mesuré.
 POLICES.update({'compranking': 'knewave', 'resultat': 'knewave', 'vs': 'luckiest', 'classement': 'luckiest', 'chronorank': 'changa', 'graffiti': 'knewave'})
@@ -361,17 +363,6 @@ CATALOGUE += [
     # GO!! (même lettrage que READY : dégradé clair, contour sombre imposé)
     dict(text='GO!!', font='knewave', r=(384, 256, 0, 768, 461, 0, 48, 80, 32), zone=(0, 0, 80, 32), fond=lambda c: c.max(-1) < 12,
          force=dict(orad=1.0, sdx=1, sdy=1, shadow=(7, 6, 6)), fam='ready'),
-    # textes blancs des chargements : sans ombre (le jeu n'en a pas ; l'ombre mesurée, 2 x 1 texels, salissait COMMAND et
-    # doublait la flèche sur les photos claires, le propriétaire le 2026-12-09 : « c'est mal fait »)
-    dict(text=['Now Loading...', 'Now Loading..', 'Now Loading.', 'Now Loading'], font='comicrelief', r=LOAD_D, zone=(0, 14, 154, 32), texte=[0x7fff], tol=6, fam='chargement', force=dict(sdx=0, sdy=0)),
-    dict(text='COMMAND', font='comicrelief', r=LOAD_G, zone=(9, 168, 114, 21), texte=[0x7fff], tol=6, fam='chargement', force=dict(sdx=0, sdy=0)),
-    dict(text=['↑+', '↓+'], font='liberation', r=LOAD_G, zone=(46, 188, 40, 34), texte=[0x7fff], tol=6, fam='chargement/fleche', force=dict(sdx=0, sdy=0)),
-    dict(text=['R2', 'R1', 'L2', 'L1'], font='noto', r=LOAD_G, zone=(86, 188, 52, 34), fond=('lum', 6), fam='chargement/touche',
-         sauf=[0x1531ed63, 0x4cadbc36, 0x34c3e130, 0x4b8c79f6]),     # (4b8c79f6 : l'écran titre américain, sans touche à cette place)
-    # touches placées autrement : L2 de METHOD (commence plus à gauche), R1 L1 de TWEAK (L1 à cheval sur les deux images)
-    dict(text='L2', font='noto', r=LOAD_G, zone=(82, 188, 40, 34), fond=('lum', 6), fam='chargement/touche', want=0x1670966b),
-    dict(text='R1', font='noto', r=LOAD_G, zone=(86, 188, 42, 34), fond=('lum', 6), fam='chargement/touche', want=0x17f454ec),
-    dict(text='L1', font='noto', pieces=[(LOAD_G, 0, 0), (LOAD_D, 160, 0)], zone=(129, 188, 40, 34), fond=('lum', 6), fam='chargement/touche', want=0x4626a650),
     # REMIX du titre : lettres jaune-orangé en dégradé sur le logo (le « 2 » doré à gauche, le rouge au-dessus) : le texte = les
     # texels jaunes ; le contour brun n'est pas mesurable sur ce fond, il est imposé
     dict(text='REMIX', font=['noto', 'changa', 'bangers'], pieces=TITRE, zone=(218, 132, 90, 30), texte=lambda c: (c[..., 0] >= 17) & (c[..., 1] >= 11) & (c[..., 2] <= 13) & (c[..., 0] - c[..., 2] >= 9) & (c[..., 1] - c[..., 2] >= 4),
@@ -397,6 +388,49 @@ CATALOGUE += [
     dict(text='EXIT', font='archivo', r=(384, 256, 0, 880, 462, 64, 188, 56, 24), zone=(4, 4, 48, 16), fond=None, tol=2, plein=True, gris=True, fam='boutons/gris'),
     dict(text='SELECT', font='archivo', r=(448, 256, 0, 864, 462, 104, 224, 56, 24), zone=(0, 2, 56, 20), fond=None, tol=2, plein=True, gris=True, fam='boutons/gris'),
 ]
+# ---- écrans de chargement : 11 images tirées au hasard (rand() % 11 en 0x80015828 de l'exe, \LOAD\LOAD.DAT : 38
+# secteurs par image, palette de 256 couleurs et image 320 x 240 en 8 bits, moitiés LOAD_G et LOAD_D). Les textes changent
+# de place d'une image à l'autre : une entrée par image (si = empreinte de sa moitié gauche) et par texte, zones en
+# coordonnées de l'image entière. Textes blancs sans ombre (le jeu n'en a pas ; l'ombre mesurée, 2 x 1 texels, salissait
+# COMMAND et doublait la flèche sur les photos claires, le propriétaire le 2026-12-09 : « c'est mal fait »).
+# (image, nom, Now Loading..., COMMAND, flèches, zone des flèches). COMMAND de NOSE GRAB et STIFFIE gardé tel quel
+# (None) : blanc sur la photo blanche, lisible par sa grosse ombre noire seulement. Touches (R1, L2...) gardées : dessins
+# en relief dégradé ; redessinées en police pleine (Archivo, Passion), elles étaient plus grasses, sans le biseau, et le
+# fond refait autour laissait des traits de photo (MUTE, STIFFIE, TAIL GRAB)
+CHARGEMENTS = [
+    (0xb722d6c2, 'MUTE GRAB', (161, 16, 150, 25), (12, 165, 113, 22), '↑+', (43, 187, 37, 31)),
+    (0xbd4f11c2, 'NOSE GRAB', (138, 17, 150, 25), None, '↑↑+', (20, 183, 63, 33)),
+    (0x1ba52c77, 'STALEFISH', (145, 17, 150, 25), (12, 162, 113, 22), '↓+', (40, 187, 42, 31)),
+    (0x2fda66d4, 'STIFFIE', (158, 19, 150, 25), None, '↑+', (46, 182, 41, 33)),
+    (0x804dc8d8, 'TAIL GRAB', (147, 14, 150, 25), (8, 161, 125, 22), '↓↓+', (27, 185, 59, 31)),
+    (0x12d933a9, 'TWEAK', (159, 18, 150, 25), (10, 168, 113, 22), '↓+', (45, 190, 41, 31)),
+    (0xd38dd3b6, 'MELANCHOLY', (163, 16, 150, 25), (9, 163, 113, 22), '↓+', (41, 188, 41, 31)),
+    (0x1916ffce, 'INDY GRAB', (165, 16, 150, 25), (9, 168, 113, 22), '↑+', (46, 191, 39, 30)),
+    (0x678f1726, 'INDY NOSEBONE', (165, 16, 150, 25), (10, 159, 113, 22), '↑+', (39, 183, 41, 31)),
+    (0x464ce731, 'LIEN AIR', (164, 16, 150, 25), (12, 166, 113, 22), '↓+', (45, 187, 39, 31)),
+    (0x6c507c2a, 'METHOD', (158, 17, 150, 25), (11, 166, 113, 22), '↓+', (38, 189, 42, 31)),
+]
+LOAD2 = [(LOAD_G, 0, 0), (LOAD_D, 160, 0)]
+# sans ombre ; couleur d'ombre blanche : le portage (rep_fond, gpu.c) prend pour du texte les texels proches de la couleur
+# d'ombre, et les sapins sombres de la photo sous COMMAND (METHOD) étaient effacés en bandes bleues
+BLANC_SANS_OMBRE = dict(sdx=0, sdy=0, shadow=(31, 31, 31))
+
+
+def _blanc(c):
+    """texte blanc d'un chargement : texels blancs (à 6/31 près) qui ne touchent ni le haut ni le bas de la zone (le bas
+    de la photo au-dessus des flèches, le haut des lettres NoSE sous « Now Loading... » : du fond ; les côtés restent,
+    le « + » des flèches touche le bord droit)"""
+    from scipy import ndimage
+    m = (np.abs(c - 31) <= 6).all(-1); lab, n = ndimage.label(m)
+    bord = set(np.concatenate([lab[0], lab[-1]]).tolist()) - {0}
+    return m & ~np.isin(lab, list(bord))
+
+
+for _si, _nom, _now, _cmd, _fl, _zf in CHARGEMENTS:
+    CATALOGUE += [dict(text=['Now Loading...', 'Now Loading..', 'Now Loading.', 'Now Loading'], font='comicrelief', pieces=LOAD2, zone=_now, si=_si,
+                       texte=_blanc, fam='chargement', force=BLANC_SANS_OMBRE),
+                  dict(text=_fl, font='liberation', pieces=LOAD2, zone=_zf, si=_si, texte=_blanc, fam='chargement/fleche', force=BLANC_SANS_OMBRE)]
+    if _cmd: CATALOGUE += [dict(text='COMMAND', font='comicrelief', pieces=LOAD2, zone=_cmd, si=_si, texte=_blanc, fam='chargement', force=BLANC_SANS_OMBRE)]
 # GHOST UPDATE (fin d'une course de Free Style) : jamais dessiné dans les vidages, mais sa plaque est dans la mémoire
 # vidéo de tous les menus de fin (page 384,256, case 64,212, sous EXIT ; palette 896,462 : texte vert) ; empreinte prise
 # dans la mémoire vidéo (vram) ; taille de l'élément inconnue : 56 x 44 (jusqu'au bas de la page) et 56 x 40
@@ -992,6 +1026,7 @@ def harmonise(recs, polices, rapport):
             if dr > 2: d.append('remplissage ecart %d/31' % dr)
             if d: ecarts.append('%s %08x : %s' % (R['text'], R['sum'], ', '.join(d)))
             R.update(orad=orad, wg=wg, sdx=sdx, sdy=sdy, shadow=shadow, rows=R['rows_fam'])
+            if R.get('force_'): R.update(R['force_'])   # imposé (textes blancs des chargements : sans ombre, quelle que soit la famille)
         # pente commune aux textes d'une même écriture (TECHNICAL MERIT ressortait en italique parmi les lignes droites
         # du panneau des juges) : la pente de la majorité, si elle est nette (au moins 60 % des textes)
         for sf in sorted(set(R['fam'] for R in G)):
@@ -1002,7 +1037,7 @@ def harmonise(recs, polices, rapport):
             for R in T:
                 if abs(R['skew'] - pm) > 0.05: rapport.append('    pente %s %08x : %.2f>%.2f' % (R['text'], R['sum'], R['skew'], pm)); R['skew'] = pm
         aligne(G, polices, rapport)
-        for R in G: R['contours'] = contain(R['C0'], R['w'], R['h'], orad + max(0, wg), sdx, sdy)
+        for R in G: R['contours'] = contain(R['C0'], R['w'], R['h'], R['orad'] + max(0, R['wg']), R['sdx'], R['sdy'])
         rapport.append('famille %-10s %3d membres  police %-8s graisse %+.2f  contour %.1f  ombre (%d,%d) %s  %d groupes de couleurs  %d écarts corrigés' % (
             fam, len(G), '+'.join(fonts), wg, orad, sdx, sdy, shadow, len(sg), len(ecarts)))
         for e in ecarts: rapport.append('    ' + e)
@@ -1366,7 +1401,7 @@ def mesure_partielle(ent, dumps, fonts, cache, seen):
         ROTS = (0,); SKEWS = (0, -0.06, -0.12, 0.06)
         if not R or R['score'] < SEUILS.get((ent.get('fam'), nom), SEUILS.get((ent.get('fam'), None), SEUIL)): print('  rejeté %-14s %08x %s' % (nom, hz, R and round(R['score'], 2))); continue
         if ent.get('force'):                                  # contour / ombre imposés (fond trop sombre pour les mesurer)
-            R.update(ent['force']); R['contours'] = contain(R['C0'], zw, zh, R['orad'] + max(0, R['wg']), R['sdx'], R['sdy'])
+            R.update(ent['force']); R['force_'] = dict(ent['force']); R['contours'] = contain(R['C0'], zw, zh, R['orad'] + max(0, R['wg']), R['sdx'], R['sdy'])
         if ent.get('centre') is not None and R.get('box') is not None:   # encre centrée sur x = centre de la case (mots d'un menu)
             d = ent['centre'] - (R['box'][0] + R['box'][2]) / 2; b = R['box']
             R['box'] = (b[0] + d, b[1], b[2] + d, b[3]); R['C0'] = [[(x + d, y, on) for x, y, on in c] for c in R['C0']]

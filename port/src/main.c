@@ -37,6 +37,7 @@
  *   --no-subpixel        sommets entiers comme la console (sinon positions exactes du GTE)
  *   --poke F:ADR:VAL     écrit le mot de 16 bits VAL (hexadécimal) à l'adresse ADR de la RAM à l'image F (essais :
  *                        parcours débloqués…)
+ *   --image-chargement N  écran de chargement N (0..10, ordre de \LOAD\LOAD.DAT) à la place du tirage au hasard (essais)
  *   --neige / --eclairage   effets en x2..x4 : neige du sol redessinée, éclairage réaliste (sinon cb2native.ini ; coupés en test)
  *   --vitesse            effet en x2..x4 : sensation de vitesse (neige au visage, vitesse.c ; sinon cb2native.ini)
  *   --scale N            résolution interne x1..x4 (sinon cb2native.ini ; x1 en test)
@@ -1598,6 +1599,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--tissus-hd")) tissus_opt = 1;
         else if (!strcmp(argv[i], "--no-tissus-hd")) tissus_opt = -1;
         else if (!strcmp(argv[i], "--no-ciel")) ciel_sync = -1;
+        else if (!strcmp(argv[i], "--image-chargement") && i + 1 < argc) { extern int cd_image_chargement; cd_image_chargement = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--poke") && i + 1 < argc && npoke < 32) {
             char *e; pokes[npoke].f = (int)strtol(argv[++i], &e, 10);
             if (*e == ':') { pokes[npoke].a = (u32)strtoul(e + 1, &e, 16); if (*e == ':') { pokes[npoke].v = (u32)strtoul(e + 1, 0, 16); npoke++; } }
