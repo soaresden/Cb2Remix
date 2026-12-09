@@ -196,6 +196,9 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   Le fond prolongé est gardé d'une image à l'autre tant que son empreinte tient ; les champs propres aux rectangles,
   laissés au hasard dans un triangle, n'y entrent plus (8 décembre 2026 : le hub, dessiné en triangles, refaisait ses
   marges à chaque image ; x4, 16:9 : 20 à 34 images affichées/s avant, 80 à 120 après).
+  Sur fond noir (écrans « Now Loading… » des figures, titre, résultats), une marge dont la bande du bord est noire à
+  70 % reste noire, que l'image soit redessinée d'après ses primitives ou reprise en pixels (9 décembre 2026 : le
+  ruban de METHOD, STALEFISH, INDY NOSEBONE, qui sort du bord droit, était recopié en traînée jusqu'au bord).
   Les vidéos et les images 24 bits posées telles quelles (écrans « Now Loading ») restent en 4:3 avec
   des bandes noires. Le jeu ne voit rien de tout cela et rien du jeu n'est stocké : le contenu vient de la mémoire
   vidéo du joueur au moment de l'image ;
