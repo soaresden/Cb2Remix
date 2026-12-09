@@ -2106,6 +2106,7 @@ def end_podium(archive, race, p):
     emptied then filled from the race model: p['parts'] = [[part, src, [m00..m22 (x 4096), tx, ty, tz]]...], src = an
     object, or [object, palette, side] (its triangles of that palette whose z sum has that sign); lit smooth triangles
     (mode 0x34, normals computed here), palette rows moved by p['drow'], u by p['du'], texture page p['tsb']"""
+    import math        # the patcher's copy of this part (batocera/pygame_template.py) does not import it
     ne = archive[3]; offs = [struct.unpack_from('<I', archive, 4 + 4 * e)[0] for e in range(ne)] + [len(archive) // 4]
     t = archive[offs[0] * 4:offs[1] * 4]; nobj = struct.unpack_from('<I', t, 8)[0]
     pp, vp, nro = struct.unpack_from('<3I', race, 4); o = 16; objs = []
