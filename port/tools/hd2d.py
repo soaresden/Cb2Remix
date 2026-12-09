@@ -34,7 +34,8 @@ FONTS = {'changa': 'ChangaOne-Italic.ttf', 'marker': 'PermanentMarker-Regular.tt
 SEUIL = 0.45                                    # recouvrement (IoU) minimal du remplissage : en dessous, rejeté
 # seuils propres à un glyphe (famille, texte) : le L de la petite police a le pied en biais (aucune police libre ne le
 # dessine ainsi) et le 7 une barre ondulée ; ils restaient en pixels (liste des planches : SPECIAL, FREE STYLE, ALPINE)
-SEUILS = {('fin_phrase', 'SEE YOU AT THE US OPEN!!!'): 0.30, ('fin_phrase', 'YOU CAME IN'): 0.40,   # phrases très penchées (Bangers, la plus proche à l'œil : 0,32 et 0,44)
+SEUILS = {('fin_place/gros', '8th'): 0.0,   # le jeu n'a pas de « 8th » dans sa planche (rayures à la place) : dessiné quand même
+           ('fin_phrase', 'SEE YOU AT THE US OPEN!!!'): 0.30, ('fin_phrase', 'YOU CAME IN'): 0.40,   # phrases très penchées (Bangers, la plus proche à l'œil : 0,32 et 0,44)
           ('petite', 'L'): 0.40, ('petite', '7'): 0.40,
           # le 1 étroit du compte à rebours jaune (0,42), le « Pts » du TOTAL de la fiche du parcours (0,44) et TRICK
           # de la même fiche (0,45 : de justesse) restaient en pixels

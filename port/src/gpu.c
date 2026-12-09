@@ -1237,6 +1237,15 @@ static void hd_prepass(Prim *list, int n) {
             /* quadrilatère (deux triangles) : ses coordonnées de texture vont jusqu'au bord de l'élément, un texel de plus
              * que lui (BOO!, UNCOOL!, GOOD!... qui grossissent en apparaissant : 49 x 17 pour une case de 48 x 16) */
             if (p->kind == 0 && (!e || !e->n) && u1 > u0 && v1 > v0) e = rep_find(s, u0, v0, u1 - u0, v1 - v0);
+            /* quadrilatère dont le bord droit passe 255 : le jeu met U = 32 x place, et la 8e place de la fin de Compétition
+             * (« YOU CAME IN 8th PLACE ») va de 224 à 256 = 0, toute la planche des places écrasée en rayures (déjà sur
+             * PlayStation ; la planche n'a pas de « 8th »). Zone 224..255 : redessinée par sa recette (hd2d.py, 8th) */
+            if (p->kind == 0 && (!e || !e->n) && u0 == 0 && u1 >= 128 && v1 > v0) {
+                int ok = 1;
+                for (int k = 0; k < 3; k++) if (p->v[k].u != 0 && p->v[k].u != u1) ok = 0;
+                RepE *e2 = ok ? rep_find(s, u1, v0, 256 - u1, v1 - v0) : 0;
+                if (e2 && e2->n) { for (int k = 0; k < 3; k++) if (p->v[k].u == 0) p->v[k].u = 256; e = e2; u0 = u1; }
+            }
             for (int k = 0; e && k < e->n && p->nrep < REP_MAX; k++) {
                 const Hd2dRecette *R = hd2d_recette(e->rec[k]); const u16 *im = hd2d_image(e->rec[k], HF);
                 if (!im) continue;
