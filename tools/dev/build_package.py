@@ -59,6 +59,7 @@ import retry; pkg['ops']['retry'] = retry.ops(O); print('retry', len(pkg['ops'][
 import saves; pkg['ops']['saves'] = saves.ops(O); print('saves', len(pkg['ops']['saves']))
 import bearsecret; pkg['ops'][modular.BEAR] = bearsecret.ops(O); print('bear', len(pkg['ops'][modular.BEAR]))   # v109: with any mod
 import cups; pkg['ops'][modular.CUPS] = cups.ops(O); print('cups', len(pkg['ops'][modular.CUPS]))   # v111: with any mod
+import typo; pkg['ops'][modular.TYPO] = typo.ops(O); print('typo', len(pkg['ops'][modular.TYPO]))   # v123: with any mod
 import options; pkg['ops']['options'] = options.ops(O, pkg); print('options', len(pkg['ops']['options']))
 import titlesign; pkg['ops']['sign'], pkg['ops']['sign_r'] = titlesign.ops(O, pkg); print('sign', len(pkg['ops']['sign']), len(pkg['ops']['sign_r']))
 pkg['features'] = [{'id': f, 'fr': a, 'en': b, 'dfr': cc, 'den': d} for f, a, b, cc, d in modular.FEATURES]

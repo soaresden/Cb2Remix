@@ -1966,3 +1966,26 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   identiques au pixel près à celles du disque non corrigé (Jicchi, Nick, Kelly, planche perso sur les 21 places).
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
+
+v123 : **panneau des notes du Half-pipe plus petit** (`hplive`) et **« STANDARD MANOEUVRES »** (correctif `typo`)
+- Le propriétaire : « le panneau dans half pipe, je trouve qu'il prends trop de place ». Choix : compact, 5 notes.
+  Avant (v26-v122) : les lignes du panneau de fin du jeu (func_80086E50 / func_800871B8), 210 × 92 pixels avec les
+  unités PTS et un grand total. Maintenant : 112 × 84 pixels en haut à droite (x 204..316, y 24..108), six lignes
+  de 13 pixels : STANDARD, AMPLITUDE, LANDING, ROTATION, TECHNICAL (les deux longs intitulés coupés à leur premier
+  mot : u 88 w 58, u 64 w 68 de la planche du panneau), TOTAL, puis la note en petits chiffres 8 × 12 « D,U »
+  (centaines si non nulles), sans PTS. Le total est la somme des cinq notes, comme l'écran de fin.
+- Code (HP.BIN, même fonction morte func_8006AFFC, 244 mots sur 249) : la boucle des 6 lignes lit un tableau de mots
+  (v << 8 | u, w) placé après le code ; `spr` remplit un SPRT (palette 768,466, blanc 128 comme sprt_add du jeu, qui
+  n'est pas appelable) ; `lnk` le chaîne dans l'entrée de la table d'ordre ; `ten` dessine les chiffres par
+  hp_digit_sprt (0x800874A4) dans une boucle. Fond TILE demi-transparent et mode de dessin (page 320,0) inchangés.
+- Le propriétaire : « y'a une typo c'est MANOEUVRES non ? ». Oui : faute de la planche d'origine
+  (/DATA/EFFECT/EFCT_HP.FBD, 4 bpp, 384 octets par ligne, intitulé en u 88..224, v 48..60 = décalage 0x6240).
+  Correctif `typo` (`remix/typo.py`, avec n'importe quel mod comme `bear` / `cups`, ajouté aux deux moteurs) : une
+  op `px4` qui échange les pixels du E (colonnes 84-88 depuis u 88) et du O (90-95) : O en 84, E en 91, même
+  largeur, le U ne bouge pas ; les colonnes vides autour des deux lettres sont vérifiées au paquetage.
+- Portage (main) : recettes hd2d des deux intitulés coupés et de l'intitulé corrigé ; l'intitulé du disque d'origine
+  est redessiné « MANOEUVRES » lui aussi.
+- Vérifié : portage et Beetle (notes forcées 5,0 / 5,0 / 8,0 / 3,1 / 5,2 = 26,3, mêmes valeurs sur l'écran de fin,
+  4 images de suite), panneau de fin corrigé dans Beetle et dans le portage (rendu redessiné). Paquet : `hplive`,
+  `typo`, `sign`, `sign_r` repris de la reconstruction sous Windows, `crew` et `max` gardés. Non vérifié : Batocera
+  (pcsx_rearmed), Remix US.
