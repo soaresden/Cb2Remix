@@ -1179,6 +1179,101 @@ static void places_prepare(void) {                                       /* plac
     place_fbd = f;
 }
 
+/* ------------------------------------------------------------------ adresses du Remix (exe du disque européen)
+ * remixLoc (0x8004F900 : textures de Compétition de Gray / Snowman et leurs copies) et CB2Id.crewLoc du site : ENT
+ * (0x8001FC40, modèle et tenue 1 de Jicchi, Nick, Kelly) et ENTO (0x8001C1A0, tenue 2), MSF + taille ; ENT3
+ * (0x8001FC78, crew.py DATA + 0xB4) : la copie du modèle pour le joueur 2 (vs2p.to_p2), même taille que le modèle. */
+static u32 crew2_lba[3], crew2_size[3]; static int crew2_ok;
+static void remix_locate(const char *exe) {
+    static int done; if (done) return; done = 1;
+    u32 n; u8 *x = disc_file(exe, &n, 0);
+    if (x && !strcmp(exe, "/SCES_009.92") && n > 0x40100 + 32) {
+        u32 o = 0x800 + 0x8004f900 - 0x80010000;
+        for (int k = 0; k < 4; k++) { const u8 *p = x + o + k * 8; int bcd0 = (p[0] >> 4) * 10 + (p[0] & 15), bcd1 = (p[1] >> 4) * 10 + (p[1] & 15), bcd2 = (p[2] >> 4) * 10 + (p[2] & 15);
+                                      loc_lba[k] = (u32)((bcd0 * 60 + bcd1) * 75 + bcd2 - 150); loc_size[k] = p[4] | p[5] << 8 | p[6] << 16; }
+        loc_ok = loc_size[2] != 0;
+        static const u32 at[3][3] = { { 0x8001FC40, 0x8001FC48, 0x8001C1A0 }, { 0x8001FC50, 0x8001FC58, 0x8001C1A8 }, { 0x8001FC60, 0x8001FC68, 0x8001C1B0 } };
+        crew_ok = 1;
+        for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) {
+            const u8 *p = x + at[k][j] - 0x8000F800; int b0 = (p[0] >> 4) * 10 + (p[0] & 15), b1 = (p[1] >> 4) * 10 + (p[1] & 15), b2 = (p[2] >> 4) * 10 + (p[2] & 15);
+            crew_lba[k][j] = (u32)((b0 * 60 + b1) * 75 + b2 - 150); crew_size[k][j] = le32(p + 4);
+            if (j ? crew_size[k][j] != 20 + 1024 + TW * TH / 2 : (crew_size[k][j] == 0 || crew_size[k][j] >= 0x40000) || (s32)crew_lba[k][j] <= 0) crew_ok = 0;
+        }
+        crew2_ok = crew_ok;
+        for (int k = 0; k < 3; k++) {
+            const u8 *p = x + 0x8001FC78 + 8 * k - 0x8000F800; int b0 = (p[0] >> 4) * 10 + (p[0] & 15), b1 = (p[1] >> 4) * 10 + (p[1] & 15), b2 = (p[2] >> 4) * 10 + (p[2] & 15);
+            crew2_lba[k] = (u32)((b0 * 60 + b1) * 75 + b2 - 150); crew2_size[k] = le32(p + 4);
+            if (crew2_size[k] != crew_size[k][0] || (s32)crew2_lba[k] <= 0) crew2_ok = 0;
+        }
+    }
+    free(x);
+}
+
+/* ------------------------------------------------------------------ planche des riders du mod crew (Remix)
+ * Jicchi, Nick et Kelly courent avec le modèle de l'ordinateur (PLAYER0.DAT, cpurider.model : pages et palettes
+ * déplacées vers celles du joueur, page 9, palettes 493 / 494) : leur planche y est dessinée avec la texture du rider,
+ * deux faces 4 bpp de 128 x 32 (v 192..223 dessus, palette 22 = 864,494 ; v 224..255 dessous, palette 23 = 880,494),
+ * et non avec la planche choisie, que la course envoie en mémoire vidéo pour tous les riders : image 8 bpp 128 x 64 en
+ * 512,0 (lignes 0-31 dessus, 32-63 dessous, même disposition, spatule à gauche), palette 768,495 ; joueur 2 : 512,64
+ * et 768,502 (bp_load_race_data). Les modèles du joueur (FR/1P/FRM1.PMD…, objet 3) y pointent déjà ; ceux du crew,
+ * jamais : la planche choisie (perso ou du jeu) n'apparaissait pas en course, seulement sur le hub. Ici, quand des
+ * planches perso sont posées, les polygones de la planche du crew sont tournés vers la planche choisie : page 8 en
+ * 8 bpp (texpage 0x88, transparence gardée), palette 768,495, v - 192 (u inchangé : mêmes coordonnées que le modèle de
+ * Yaggi, vérifié polygone par polygone). Copie du joueur 2 (vs2p.to_p2 : palettes + 7 lignes, u + 128) : palette
+ * 768,502, u - 128, v - 192 + 64. Les deux copies de chaque paquet (double tampon) sont réécrites. Un modèle déjà
+ * tourné (Remix corrigé) n'a plus de polygone de ce genre : rien n'est servi. */
+static int crew_board_fix(u8 *d, u32 len, int p2) {
+    if (len < 16 || le32(d) != 0x42) return 0;
+    const u32 row = p2 ? 501 : 494, brow = p2 ? 502 : 495, du = p2 ? 128 : 0, dv = p2 ? 192 - 64 : 192;
+    u32 nobj = le32(d + 12), o = 16; int n = 0;
+    for (u32 k = 0; k < nobj; k++) {
+        if (o + 4 > len) return 0;
+        u32 cnt = le32(d + o);
+        for (u32 i = 0; i < cnt; i++) {
+            if (o + 8 + 4 * i > len) return 0;
+            u32 p = le32(d + o + 4 + 4 * i); if (p + 4 > len) return 0;
+            u32 np = le32(d + p) & 0xffff, q = p + 4;
+            for (u32 j = 0; j < np; j++) {
+                if (q + 8 > len) return 0;
+                int cmd = d[q + 7], quad = !!(cmd & 8), gour = !!(cmd & 0x10), tex = !!(cmd & 4), nv = quad ? 4 : 3;
+                int nw = nv * (1 + tex + gour) + (gour ? 0 : 1), idx = 0; u32 uvo[4] = { 0 };
+                u32 one = 4 * (1 + (u32)nw);
+                if (q + one * 2 + 8 * (u32)nv > len) return 0;
+                for (int v = 0; v < nv; v++) { if (gour || v == 0) idx++; idx++; if (tex) uvo[v] = q + 4 + 4 * (u32)idx++; }
+                if (tex) {
+                    u32 clut = le32(d + uvo[0]) >> 16, tp = le32(d + uvo[1]) >> 16, cx = (clut & 63) * 16;
+                    int ok = (tp & 0x19f) == 9 && clut >> 6 == row && (cx == 864 || cx == 880);
+                    for (int v = 0; v < nv && ok; v++) { u32 w = le32(d + uvo[v]); ok = ((w >> 8) & 0xff) >= 192 && (w & 0xff) >= du; }
+                    if (ok) {
+                        for (u32 c = 0; c < 2; c++) for (int v = 0; v < nv; v++) {
+                            u8 *w = d + uvo[v] + c * one;
+                            w[0] = (u8)(w[0] - du); w[1] = (u8)(w[1] - dv);
+                            if (v == 0) { u32 nc = brow << 6 | 768 >> 4; w[2] = (u8)nc; w[3] = (u8)(nc >> 8); }
+                            if (v == 1) { u32 nt = (tp & ~0x19fu) | 0x88; w[2] = (u8)nt; w[3] = (u8)(nt >> 8); }
+                        }
+                        n++;
+                    }
+                }
+                q += one * 2 + 8 * (u32)nv;
+            }
+        }
+        o += 4 + 4 * cnt;
+    }
+    return n;
+}
+static void crew_boards(void) {
+    if (!crew_ok) return;
+    static const char *NM[3] = { "Jicchi", "Nick", "Kelly" };
+    for (int k = 0; k < 3; k++) for (int p2 = 0; p2 < 2; p2++) {
+        if (p2 && !crew2_ok) continue;
+        u32 l = p2 ? crew2_lba[k] : crew_lba[k][0], s = p2 ? crew2_size[k] : crew_size[k][0];
+        u8 *m = lba_file(l, s); if (!m) continue;
+        int n = crew_board_fix(m, s, p2);
+        if (n > 0) { put_file(l, m, s); say("planches perso : %s (%s) court avec la planche choisie (%d polygones de sa planche tournés)", NM[k], p2 ? "joueur 2" : "joueur 1", n); }
+        free(m);
+    }
+}
+
 /* ------------------------------------------------------------------ préparation */
 static Sec *sbase; static int nsbase;              /* préparés par build() : tenues imposées, CHR.DAT, planches posées */
 static void wear_merge(void);
@@ -1245,6 +1340,7 @@ static void build(void) {
     for (int k = 0; k < NRIDERS * 12; k++) if (tab[k]) { free(tab[k]->raw); free(tab[k]); }
     if (place_dat) put_file(place_dat_lba, place_dat, place_dat_n);         /* planches posées (cb2slot) */
     if (place_fbd) put_file(place_fbd_lba, place_fbd, place_fbd_n);
+    if (place_dat && !custom_tout) crew_boards();                       /* Jicchi, Nick, Kelly : la planche choisie */
     free(sbase); sbase = nb ? malloc((size_t)nb * sizeof *sbase) : 0; if (nb) memcpy(sbase, bsec, (size_t)nb * sizeof *sbase); nsbase = nb;
     wear_merge();                                       /* + la tenue choisie sur l'écran WEAR, tri, échange */
 }
@@ -1761,22 +1857,7 @@ void custom_init(const char *dir) {
         for (int i = 0; i < nc; i++) free(F[i].data);
     }
     if (ncos) {
-        u32 n; u8 *x = disc_file(exe, &n, 0);
-        if (x && !strcmp(exe, "/SCES_009.92") && n > 0x40100 + 32) {       /* remixLoc */
-            u32 o = 0x800 + 0x8004f900 - 0x80010000;
-            for (int k = 0; k < 4; k++) { const u8 *p = x + o + k * 8; int bcd0 = (p[0] >> 4) * 10 + (p[0] & 15), bcd1 = (p[1] >> 4) * 10 + (p[1] & 15), bcd2 = (p[2] >> 4) * 10 + (p[2] & 15);
-                                          loc_lba[k] = (u32)((bcd0 * 60 + bcd1) * 75 + bcd2 - 150); loc_size[k] = p[4] | p[5] << 8 | p[6] << 16; }
-            loc_ok = loc_size[2] != 0;
-            /* CB2Id.crewLoc : ENT (0x8001FC40, modèle et tenue 1 de chacun) et ENTO (0x8001C1A0, tenue 2), MSF + taille */
-            static const u32 at[3][3] = { { 0x8001FC40, 0x8001FC48, 0x8001C1A0 }, { 0x8001FC50, 0x8001FC58, 0x8001C1A8 }, { 0x8001FC60, 0x8001FC68, 0x8001C1B0 } };
-            crew_ok = 1;
-            for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) {
-                const u8 *p = x + at[k][j] - 0x8000F800; int b0 = (p[0] >> 4) * 10 + (p[0] & 15), b1 = (p[1] >> 4) * 10 + (p[1] & 15), b2 = (p[2] >> 4) * 10 + (p[2] & 15);
-                crew_lba[k][j] = (u32)((b0 * 60 + b1) * 75 + b2 - 150); crew_size[k][j] = le32(p + 4);
-                if (j ? crew_size[k][j] != 20 + 1024 + TW * TH / 2 : (crew_size[k][j] == 0 || crew_size[k][j] >= 0x40000) || (s32)crew_lba[k][j] <= 0) crew_ok = 0;
-            }
-        }
-        free(x);
+        remix_locate(exe);
         chr0 = disc_file("/TITLE/CHR.DAT", &chr_len, &chr_lba);
         menu_ok = chr0 && menu_scan(chr0, chr_len, mrid);
         if (!menu_ok) say("tenues perso : TITLE/CHR.DAT illisible, écran WEAR non modifié");
@@ -1828,7 +1909,7 @@ void custom_init(const char *dir) {
     }
     free(F);
     card_place();                                       /* planche de la carte (mode board perso) sur une place */
-    if (npla) places_prepare();
+    if (npla) { remix_locate(exe); places_prepare(); }
     if (ncos || place_dat) build();
     if (ncos || nbrd || npla || cos_err || brd_err) say("perso : %d tenue(s), %d planche(s) chargée(s), %d posée(s) ; %d fichier(s) en erreur", ncos, nbrd, npla, cos_err + brd_err);
     ready = 1;
