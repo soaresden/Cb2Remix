@@ -14,7 +14,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-Settings cfg = { 0, 0, 0, 10, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, .gps = 1 };
+Settings cfg = { 0, 0, 0, 10, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, .gps = 1, .assistant = 1 };
 int menu_open, menu_tab, menu_cursor, menu_action;
 char cfg_music_path[700];
 static int remix;
@@ -106,13 +106,13 @@ void menu_init(int has_remix) { remix = has_remix; menu_tab = remix ? 0 : NREMIX
 enum { O_FULL, O_ASPECT, O_SMOOTH, O_RES, O_SUBPIX, O_PERSP, O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_SNOW, O_LIGHT, O_INTERP,
        O_SCALE, O_SPEED, O_LARGE, O_TISSUS, O_SOUSTITRES, O_FPS, O_APERCU,
        O_UNUSED1, O_VOLUME, O_MUSIC, O_UNUSED2, O_SKIP, O_JAUGE, O_SAVE, O_LOAD, O_REMIXMENU,
-       O_REG_TITLE, O_REG_PANELS, O_REG_LOADMUS, O_REG_USMUS, O_GPS, O_SAPINS };
+       O_REG_TITLE, O_REG_PANELS, O_REG_LOADMUS, O_REG_USMUS, O_GPS, O_SAPINS, O_ASSIST };
 enum { T_ECRAN = NREMIX, T_GRAPH, T_SON, T_JEU, T_PERSO, T_MANETTES, T_N };
 static const signed char ONGLET[4][12] = {
     { O_FULL, O_SCALE, O_ASPECT, O_LARGE, O_RES, O_SMOOTH, O_INTERP, O_FPS, O_SUBPIX, O_PERSP, -1 },
     { O_HD2D, O_HDTEX, O_CIEL, O_ARBRES, O_TISSUS, O_SNOW, O_LIGHT, O_SPEED, -1 },
     { O_VOLUME, O_MUSIC, O_REG_LOADMUS, O_REG_USMUS, O_SOUSTITRES, -1 },
-    { O_SKIP, O_JAUGE, O_GPS, O_APERCU, O_SAPINS, O_REG_TITLE, O_REG_PANELS, O_REMIXMENU, O_SAVE, O_LOAD, -1 } };
+    { O_SKIP, O_JAUGE, O_GPS, O_ASSIST, O_APERCU, O_SAPINS, O_REG_TITLE, O_REG_PANELS, O_REMIXMENU, O_SAVE, O_LOAD, -1 } };
 
 int menu_ntabs(void) { return T_N; }
 int menu_tab_manettes(void) { return T_MANETTES; }   /* manettes branchées, touches (manettes.c) */
@@ -206,6 +206,7 @@ static const Opt OPTS[] = {
     { O_SKIP, "Passer l'intro (prochain lancement)", &cfg.skip_intro, 0, NOUV | FIXE, { "non", "oui" } },
     { O_JAUGE, "Jauge de charge des figures", &cfg.jauge, 0, NOUV | FIXE, { "non", "oui" } },
     { O_GPS, "GPS du parcours (F4)", &cfg.gps, 0, NOUV | FIXE, { "non", "oui" } },
+    { O_ASSIST, "Assistant du Half-pipe (pause)", &cfg.assistant, 0, NOUV | FIXE, { "non", "oui" } },
     /* aperçu des parcours : cfg.apercu 0 = image du parcours, 2 = photo d'origine (1, l'ancien « survol animé »,
      * abandonné le 6 décembre 2026 à la demande du propriétaire, est relu comme 0) */
     { O_APERCU, "Aperçu des parcours (COURSE, ROUND)", &cfg.apercu, 0, 0, { "photo d'origine", "image du parcours" }, { 2, 0 } },
@@ -373,6 +374,7 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "passer_intro")) cfg.skip_intro = !!v;
         else if (!strcmp(k, "jauge_figures")) cfg.jauge = !!v;
         else if (!strcmp(k, "gps_parcours")) cfg.gps = !!v;
+        else if (!strcmp(k, "assistant_half_pipe")) cfg.assistant = !!v;
         else if (!strcmp(k, "fonds_realistes")) ciel_cfg = !!v;
         else if (!strcmp(k, "entree_remix_jeu")) cfg.remix_menu = !!v;
         /* qualite_auto, musique_menus_continue : supprimées (demande du propriétaire, 6 décembre 2026 : la musique des
@@ -402,6 +404,7 @@ void settings_save(void) {
     fprintf(f, "sous_titres_commentateur=%d\n", cfg.soustitres);
     fprintf(f, "compteur_fps=%d\njournal=%d\n", cfg.fps, !journal_off);
     fprintf(f, "gps_parcours=%d\n", cfg.gps);
+    fprintf(f, "assistant_half_pipe=%d\n", cfg.assistant);
     fprintf(f, "apercu_parcours=%d%c", cfg.apercu, 10);   /* 0 image du parcours, 2 photo d'origine */
     regions_ini_save(f);
     custom_ini_save(f);
