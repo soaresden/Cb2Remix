@@ -677,12 +677,13 @@ static int ground_at(int seg, float x, float z) {
     return 0;
 }
 
+extern int gps_pilote;           /* --gps-pilote (essais) : la position est suivie même GPS caché */
 static int gps_large;
 void gps_tick(int ovl, int wide) {
     gps_large = wide;
     View *v = &V[vcur ^ 1];
     v->on = 0;
-    if (!cfg.gps || cb2_version != CB2_EUROPE || (ovl != 1 && ovl != 2)) { V[vcur].on = 0; hvalid = mvalid = 0; hn = 0; return; }
+    if ((!cfg.gps && !gps_pilote) || cb2_version != CB2_EUROPE || (ovl != 1 && ovl != 2)) { V[vcur].on = 0; hvalid = mvalid = 0; hn = 0; return; }
     const GpsOvl *o = &OVL[ovl];
     u32 segs = r32(o->segs), r0 = r32(o->riders);
     if (!ptr_ok(segs) || !ptr_ok(r0)) { V[vcur].on = 0; return; }
