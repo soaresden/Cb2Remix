@@ -56,6 +56,8 @@
  * détaché) ; (6) les adversaires hors de vue suivent le chemin des couloirs de l'ordinateur (et non la ligne droite
  * entre les milieux des segments) ; une tête hors de la route dessinée (et loin du joueur) n'est pas montrée.
  * Mesuré (GPS_TRACE, Freezing Point HARD MIRROR, 7 150 images) : têtes du cadre sur le ruban 93 % -> 99 %.
+ * Ajouté le 9 décembre 2026 : carte dézoomée (700 unités par pixel au lieu de 500, ~47 000 devant), et les 5 sapins
+ * du secret de Bear in the Forest (find_trees : bleus à faire, verts une fois passés ; Free Style et Boarder Cross).
  * Réglage : onglet JEU du menu F1 (« GPS du parcours », activé par
  * défaut, gps_parcours= dans cb2native.ini), touche F4. Adresses européennes seulement (comme la jauge des figures). */
 #include "psx.h"
@@ -127,6 +129,7 @@ static struct {
     Tri *tri; int ntri, cap;
     struct { int n; float x[64], z[64]; s16 seg0, seg1; } rail[2]; int nrail;
     int icons; struct { float x, z; u8 kind; } icon[16];   /* kind 0 : saut, 1 : tuyau */
+    int ntree; struct { float x, z; u16 face; } tree[8];   /* sapins du secret (Bear in the Forest) : pied, bord 55 */
 } T;
 
 /* t-ième triangle du segment g : les siens, puis les morceaux coupés au bord */
@@ -507,6 +510,34 @@ static void seg_centres(void) {
     }
 }
 
+/* Sapins du secret de Bear in the Forest (piste 2 ; le propriétaire, le 2026-12-09 : « indiquer les arbres à faire
+ * dans la course 3 aussi sur cette map ») : chaque sapin a un bord de type 55 qui part de son tronc ; le jeu compte ces
+ * bords par descente (src/game/free_c.c zone_sound : Free Style, et la même chose dans la Compétition, sans débloquer).
+ * Le pied du sapin : le bout du bord 55 qui touche un bord 57 (le tronc, remix/bearsecret.py), sinon son 2e bout. */
+static void find_trees(int ovl, u32 segs) {
+    T.ntree = 0;
+    if (T.track != 2) return;
+    u32 vtab = r32(OVL[ovl].verts), ftab = r32(OVL[ovl].verts + 4);
+    if (!ptr_ok(vtab) || !ptr_ok(ftab)) return;
+    static u16 tv[1024]; int ntv = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = 0; k < 2 * T.n; k++) {          /* bords qui arrêtent (+24, +20) et bords spéciaux (+28, +22) */
+            u32 s = segs + 56u * (u32)(k >> 1), wl = r32(s + 24 + 4 * (k & 1)); int c = ptr_ok(wl) ? r16(s + 20 + 2 * (k & 1)) : 0;
+            for (int i = 0; i < c; i++) {
+                u16 fi = r16(wl + 2u * (u32)i); u32 f = ftab + 6u * fi; int ty = r16(f + 4);
+                if (pass == 0) { if (ty == 57 && ntv < 1022) { tv[ntv++] = r16(f); tv[ntv++] = r16(f + 2); } continue; }
+                if (ty != 55) continue;
+                int dup = 0; for (int t = 0; t < T.ntree; t++) dup |= T.tree[t].face == fi;
+                if (dup || T.ntree >= 8) continue;
+                u16 va = r16(f), vb = r16(f + 2); int onA = 0;
+                for (int t = 0; t < ntv; t++) onA |= tv[t] == va;
+                u32 p = vtab + 8u * (onA ? va : vb);
+                T.tree[T.ntree].x = (float)s32r(p); T.tree[T.ntree].z = (float)s32r(p + 4); T.tree[T.ntree].face = fi; T.ntree++;
+            }
+        }
+    for (int t = 0; t < T.ntree; t++) journal("GPS : piste 2, sapin %d (bord %u) en %.0f %.0f", t, T.tree[t].face, T.tree[t].x, T.tree[t].z);
+}
+
 static void build(int ovl, u32 segs) {
     memset(&T.s, 0, sizeof T.s); T.ntri = 0; T.nrail = 0; T.icons = 0; T.ok = 0;
     int n = (int)r32(segs - 4);
@@ -614,6 +645,7 @@ static void build(int ovl, u32 segs) {
             fclose(df);
         }
     }
+    find_trees(ovl, segs);
     T.ok = 1;
 }
 
@@ -627,6 +659,7 @@ typedef struct {
     int ndot; Dot dot[8];
     int wide, mirror;
     s8 phead;                       /* tête du joueur */
+    u8 tree[8];                     /* sapins du secret : 0 caché, 1 bleu (à faire), 2 vert (fait) */
 } View;
 static View V[2]; static volatile int vcur;
 static float hang, mang; static int hvalid, mvalid;   /* cap du déplacement, cap de la carte (radians) */
@@ -735,17 +768,17 @@ void gps_tick(int ovl, int wide) {
     if (!mvalid) { V[vcur].on = 0; return; }
     v->px = px; v->pz = pz; v->head = mang; v->motion = hvalid ? hang : mang; v->seg = seg; v->wide = wide;
     /* segments à dessiner : vers l'avant (toutes les branches) jusqu'à AHEAD, vers l'arrière jusqu'à BEHIND */
-    enum { AHEAD = 70000, BEHIND = 16000 };
+    enum { AHEAD = 100000, BEHIND = 16000 };
     static float dd[MAXSEG]; static u8 seen[MAXSEG]; int q[MAXSEG], nq = 0;
     memset(seen, 0, (size_t)T.n);
     v->nvis = 0;
     /* la route s'arrête où elle sort du cadre (milieu du segment hors du cadre, marge comprise) : un virage en épingle
-     * qui ressort puis revient dans le cadre ne fait pas de morceau détaché. Cadre : ~31 000 devant, ~11 000 derrière,
-     * ~26 000 de côté (16:9 compris) ; voir gps_post. */
+     * qui ressort puis revient dans le cadre ne fait pas de morceau détaché. Cadre : ~47 000 devant, ~12 000 derrière,
+     * ~36 000 de côté (16:9 compris) ; voir gps_post. */
     float fsx = sinf(mang), fsz = -cosf(mang);
-    #define IN_FRAME(k) (fabsf((T.s[k].cx - px) * fsz - (T.s[k].cz - pz) * fsx) < 29000.f && \
-                         ((T.s[k].cx - px) * fsx + (T.s[k].cz - pz) * fsz) < 34000.f && \
-                         ((T.s[k].cx - px) * fsx + (T.s[k].cz - pz) * fsz) > -14000.f)
+    #define IN_FRAME(k) (fabsf((T.s[k].cx - px) * fsz - (T.s[k].cz - pz) * fsx) < 40000.f && \
+                         ((T.s[k].cx - px) * fsx + (T.s[k].cz - pz) * fsz) < 50000.f && \
+                         ((T.s[k].cx - px) * fsx + (T.s[k].cz - pz) * fsz) > -15000.f)
     q[nq++] = seg; seen[seg] = 1; dd[seg] = 0;
     for (int qi = 0; qi < nq; qi++) {
         int a = q[qi]; v->vis[v->nvis++] = (s16)a;
@@ -824,6 +857,21 @@ void gps_tick(int ovl, int wide) {
             v->dot[nd++] = v->dot[d];
         }
         v->ndot = nd;
+    }
+    /* sapins du secret : à faire (bleus) ou passés dans cette descente / secret débloqué (verts), comme les sapins du
+     * Remix ; mode SECRET TREES du Remix : toujours bleus, ou rien (NORMAL) */
+    {
+        int mode = sapins_gps_mode();
+        u32 sl = r0 + (ovl == 1 ? 2122u : 2114u);   /* rider : bords 55 passés (s16[5]) puis leur nombre (R_SEEN + 26) */
+        int ns = s16r(sl + 10); if (ns < 0 || ns > 5) ns = 0;
+        int done = sapins_secret_ok();
+        for (int t = 0; t < T.ntree; t++) {
+            int crossed = 0; for (int i = 0; i < ns; i++) crossed |= r16(sl + 2u * (u32)i) == T.tree[t].face;
+            v->tree[t] = (u8)(mode == 2 ? 0 : mode == 1 ? 1 : done || crossed ? 2 : 1);
+            static u8 was[8];
+            if (crossed && !(was[t] & 1)) journal("GPS : sapin %d passé (%d sur 5 dans cette descente)", t, ns);
+            was[t] = (u8)crossed;
+        }
     }
     #undef IN_FRAME
     v->on = 1;
@@ -975,9 +1023,10 @@ void gps_post(u32 *fb, int W, int H, int S) {
         *p = blend(*p, 0x0B111C, a * 0.72f);
         if (in < 1) *p = blend(*p, 0xC8D4EA, a * (1 - in) * 0.85f);
     }
-    /* carte : joueur aux 3/4 de la hauteur, au milieu ; le haut = la suite du parcours */
-    float cx = (float)bx0 + (float)pw / 2, cy = (float)by0 + (float)ph * 0.74f;
-    float upm = 500.f / u;                          /* unités du jeu par pixel de l'image (5 à 6 s de course devant) */
+    /* carte : joueur aux 4/5 de la hauteur, au milieu ; le haut = la suite du parcours (le propriétaire, le 2026-12-09 :
+     * « dézoomer un peu, on ne voit pas assez vers l'avant » : 700 au lieu de 500, joueur à 0,80 au lieu de 0,74) */
+    float cx = (float)bx0 + (float)pw / 2, cy = (float)by0 + (float)ph * 0.80f;
+    float upm = 700.f / u;                          /* unités du jeu par pixel de l'image (8 à 9 s de course devant) */
     float ch = cosf(v->head), sh = sinf(v->head);
     /* vu de dessus (y du jeu vers le bas) : x à droite, z vers le haut ; avant f = (sin h, -cos h), droite r = (-cos h, -sin h) */
 #define MAPX(wx, wz) (cx - (((wx) - v->px) * ch + ((wz) - v->pz) * sh) / upm * xs)
@@ -1046,6 +1095,22 @@ void gps_post(u32 *fb, int W, int H, int S) {
             float tx[3] = { x - 2.2f * u * xs, x + 2.2f * u * xs, x + 2.2f * u * xs }, ty[3] = { y + 1.7f * u, y + 1.7f * u, y - 1.9f * u };
             put_poly(fb, W, H, tx, ty, 3, 0x0E1420, 1.f, bx0, by0, bx1, by1);
         }
+    }
+    /* sapins du secret : un sapin bleu (à faire) ou vert fluo (fait), cerné de sombre */
+    for (int t = 0; t < T.ntree; t++) {
+        if (!v->tree[t]) continue;
+        float x = MAPX(T.tree[t].x, T.tree[t].z), y = MAPY(T.tree[t].x, T.tree[t].z), s = 5.62f * u;
+        if (x < bx0 + s * xs || x > bx1 - s * xs || y < by0 + s + ph * 0.1f || y > by1 - s) continue;
+        u32 col = v->tree[t] == 2 ? 0x30FF14 : 0x3050FF;
+        float o = 1.38f * u;
+        float ox[3] = { x, x + (4.5f * u + o) * xs, x - (4.5f * u + o) * xs }, oy[3] = { y - 6.25f * u - o, y + 3.25f * u + o * 0.6f, y + 3.25f * u + o * 0.6f };
+        put_poly(fb, W, H, ox, oy, 3, 0x0E1420, 0.95f, bx0, by0, bx1, by1);
+        float rx[4] = { x - (1.25f * u + o) * xs, x + (1.25f * u + o) * xs, x + (1.25f * u + o) * xs, x - (1.25f * u + o) * xs }, ry[4] = { y + 2.5f * u, y + 2.5f * u, y + 5.75f * u + o, y + 5.75f * u + o };
+        put_poly(fb, W, H, rx, ry, 4, 0x0E1420, 0.95f, bx0, by0, bx1, by1);
+        float px[3] = { x, x + 4.5f * u * xs, x - 4.5f * u * xs }, py[3] = { y - 6.25f * u, y + 3.25f * u, y + 3.25f * u };
+        put_poly(fb, W, H, px, py, 3, col, 1.f, bx0, by0, bx1, by1);
+        float qx[4] = { x - 1.25f * u * xs, x + 1.25f * u * xs, x + 1.25f * u * xs, x - 1.25f * u * xs }, qy[4] = { y + 3.25f * u, y + 3.25f * u, y + 5.75f * u, y + 5.75f * u };
+        put_poly(fb, W, H, qx, qy, 4, 0x8A5A2E, 1.f, bx0, by0, bx1, by1);
     }
     /* adversaires : leur tête (Boarder Cross), sinon un rond de couleur */
     for (int d = 0; d < v->ndot; d++) {

@@ -301,7 +301,9 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   des quelques secondes à venir, vue de dessus, le haut tourné vers la suite du parcours ; le joueur = sa tête dans un
   rond jaune avec une pointe dans le sens où il va, les adversaires du Boarder Cross = leurs têtes (portraits du menu,
   `visages.c` ; Jicchi, Nick, Kelly : disque du Remix, sinon leur couleur de la barre S ... F) ; en orange les
-  raccourcis, avec un rond au départ (rampe : saut, anneau : rail / tuyau à prendre en slide). Tout est recalculé à
+  raccourcis, avec un rond au départ (rampe : saut, anneau : rail / tuyau à prendre en slide) ; sur Bear in the Forest
+  (Free Style et Compétition), les 5 sapins du secret : bleus à couper, vert fluo une fois passés dans la descente ou
+  le secret débloqué (mode SECRET TREES du Remix suivi : toujours bleus, ou rien en NORMAL). Tout est recalculé à
   chaque course depuis la RAM et le disque (`src/gps.c`) : sol des segments gardé entre les barrières (le sol
   déborde derrière elles dans les virages et sous les ponts : chaque triangle est coupé au bord exact ; types de bords
   9 et 17, les autres sont des lignes que l'on franchit), rails, trajectoires des riders de l'ordinateur (`/DATA/CHR/AI/*.NPC`, 144
