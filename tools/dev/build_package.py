@@ -42,6 +42,9 @@ for op in pkg['ops']['progress']:
     if op[0] == 'append':
         bb = bytearray.fromhex(op[2]); i = bb.find(struct.pack('<I', 0x36D62000))
         if i >= 0: struct.pack_into('<I', bb, i, 0x36D64000); op[2] = bb.hex(); print('progress buffer moved')
+import progress as _pgb   # v128: the page's code / texts rebuilt (HARD+MIRROR line)
+for op in pkg['ops']['progress']:
+    if op[0] == 'append' and op[1] == '/MODE_SEL.BIN': op[2] = _pgb.block()[1].hex(); print('progress', len(op[2]) // 2)
 import wearprev   # v79: the hidden outfits' preview buffers moved off the switches' block
 for op in pkg['ops']['outfits']:
     if op[0] == 'append' and op[1] == '/MAIN_SEL.BIN':
@@ -55,6 +58,7 @@ import touches; pkg['ops']['touches'] = touches.ops(O); print('touches', len(pkg
 pkg['ops']['hardmirror'] = [op for op in pkg['ops']['hardmirror'] if op[0] != 'px4'] + touches.tv_hint_ops(O); print('hardmirror (bulles de la télé, v98)', len(pkg['ops']['hardmirror']))
 import hmlabel; pkg['ops']['hardmirror'] = hmlabel.merge(O, pkg['ops']['hardmirror']); print('hardmirror (étiquette BOARDER, son de la manip, v112)', len(pkg['ops']['hardmirror']), 'son', hmlabel.HM_SOUND)
 import hmhub; pkg['ops']['hardmirror'] = hmhub.merge(O, pkg['ops']['hardmirror']); print('hardmirror (étiquette du hub de la Compétition)', len(pkg['ops']['hardmirror']))
+import hmorder; pkg['ops']['hardmirror'] = hmorder.merge(O, pkg['ops']['hardmirror']); pkg['ops']['unlock'] = hmorder.unlock_merge(O, pkg['ops']['unlock']); print('hardmirror (ordre des déblocages, v128)', len(pkg['ops']['hardmirror']))
 import tricknames; pkg['ops']['tricknames'] = tricknames.ops(O); print('tricknames', len(pkg['ops']['tricknames']))
 import nosect; pkg['ops']['nosect'] = nosect.ops(O); print('nosect', len(pkg['ops']['nosect']))
 import retry; pkg['ops']['retry'] = retry.ops(O); print('retry', len(pkg['ops']['retry']))

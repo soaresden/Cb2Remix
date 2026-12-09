@@ -14,7 +14,7 @@ par `func_80018EB4`. Les 26 premiers octets de données (à 0x220) sont une copi
 | 0x80057440 | riders : 0x0F au départ ; 0x10 Boss, 0x20 Gray, 0x40 Snowman (Remix : bit 11 secret de l'ours, bits 12..15 interrupteurs) |
 | 0x80057442 | planches SPECIAL (bits 0, 1, 2) |
 | 0x80057444 | mode Mirror débloqué |
-| 0x80057446 | mode Hard débloqué |
+| 0x80057446 | mode Hard débloqué (Remix v128 : + 4 = Hard + Mirror débloqué) |
 | 0x80057448 / 744A / 744C | trophées du Free Style : 10 bits chacun (bit = piste), dans l'ordre temps / figures / total |
 
 Suivent les records (0x800582F8…, 10 × 0xC0 octets de classements par piste, etc.).
@@ -70,9 +70,9 @@ l'écran carte de MODE_SEL : variable 0x8007222C, code vers 0x800683A0..0x800686
 
 - **Mirror** et pistes : podium (top 3) en Compétition (`ENDING` `func_8005D208`) ;
 - **Hard** et les 10 pistes : podium en Compétition Mirror ;
-- **Hard + Mirror** (ajouté par le Remix, L1 + R1 + ✕) : disponible dès que le Hard l'est (le jeu exige le Hard
-  débloqué pour L1 + ✕, et le Hard suppose le Mirror) ; gagner en Hard + Mirror ne débloque rien de plus (le jeu ne
-  l'enregistre pas). (Ce document disait que 0x80057438 et 0x8005743A n'étaient jamais lus par le jeu : c'est faux,
+- **Hard + Mirror** (ajouté par le Remix, L1 + R1 + ✕) : depuis la v128, podium en Compétition **Hard** (ENDING
+  réécrit par `remix/hmorder.py` : bit 2, valeur 4, de 0x80057446) ; avant, disponible dès que le Hard l'était. Gagner
+  en Hard + Mirror ne débloque rien de plus. (Ce document disait que 0x80057438 et 0x8005743A n'étaient jamais lus par le jeu : c'est faux,
   ce sont les drapeaux du secret de Bear in the Forest, ci-dessous, lus et écrits par pointeur, 0x800A3DAC + 4 / + 6
   dans FREE.BIN.) ;
 - **Boss** : 1re place en Compétition Mirror ;
@@ -126,7 +126,7 @@ faire), en anglais comme le reste du jeu :
 | SNOWMAN | OK / -- | 1ST HARD/30 TROPHIES |
 | MIRROR | OK / -- | COMPETITION PODIUM |
 | HARD | OK / -- | MIRROR COMP. PODIUM |
-| HARD+MIRROR | OK / -- | L1+R1+X (WITH HARD) |
+| HARD+MIRROR | OK / -- | HARD COMP. PODIUM (v128 ; avant : L1+R1+X (WITH HARD)) |
 | COURSES | n/10 | COMPETITION PODIUM |
 | MIRROR CRS | n/10 | MIRROR COMP. PODIUM |
 | SPECIAL | n/3 | FREE STYLE RECORDS |

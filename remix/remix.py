@@ -283,6 +283,7 @@ def patches():
         'rf:',f'slti t4, t3, {FLIP_DELAY}','beqz t4, rm2','sw t3, -0x604(at)','or t1, t1, t2',  # fresh press: wait a bit
         'rm2:','lw t2, -0x410(at)','nor t1, t1, zero','and t2, t2, t1','sw t2, -0x410(at)']   # falls through to inj (0x8004fba0)
     # hm: MODE_SEL, hard mode chosen (L1+X): if R1 is held too, also switch mirror mode on
+    # (the package's words come from remix/hmlabel.py since v112; v128: only once HARD MIRROR is unlocked, remix/hmorder.py)
     hm=['hm:','lui v0, 0x8008','lhu v0, 0x32ba(v0)','nop','andi v0, v0, 8','beqz v0, 0x8005b858','addiu v0, zero, 1',
         'lui at, 0x8005','j 0x8005b858','sh v0, 0x742e(at)']
     ca,la=asm(md+ax+rm,AIR)
@@ -379,7 +380,7 @@ def patches():
         ('/INIT.BIN',0x8005b27c,0xa420744c,0xa422744c),
         ('/INIT.BIN',0x8005b250,0x3c018005,0x2403000a),   # v1=10 (at still 0x80050000)
         ('/INIT.BIN',0x8005b254,0xa420743e,0xa423743e),   # tracks available in mirror mode
-        ('/INIT.BIN',0x8005b26c,0xa4207446,0xa4237446)]   # hard mode unlocked (v1=1)
+        ('/INIT.BIN',0x8005b26c,0xa4207446,0xa4237446)]   # hard mode unlocked (v1=1; v128: v1=5 with HARD MIRROR, remix/hmorder.unlock_merge)
     # --- all boarders selectable even with an old memory-card save
     P+=[('/MAIN_SEL.BIN',0x80063ea8,0x95030000,0x2403007f)]
     # special boards also in competition (the game hid them there by clearing 0x7442 on entry)

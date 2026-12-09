@@ -20,7 +20,7 @@ LINES = [('PROGRESS', 0, 1, 'pct', ''),
          ('SNOWMAN', 0x7440, 0x40, None, '1ST HARD/30 TROPHIES'),
          ('MIRROR', 0x7444, 0xffff, None, 'COMPETITION PODIUM'),
          ('HARD', 0x7446, 0xffff, None, 'MIRROR COMP. PODIUM'),
-         ('HARD+MIRROR', 0x7446, 0xffff, None, 'L1+R1+X (WITH HARD)'),
+         ('HARD+MIRROR', 0x7446, 4, None, 'HARD COMP. PODIUM  '),   # v128: bit 4 (remix/hmorder.py); 2 spaces: the block keeps its size
          ('COURSES', 0, 0, 'pis', 'COMPETITION PODIUM'),
          ('MIRROR CRS', 0, 0, 'pim', 'MIRROR COMP. PODIUM'),
          ('SPECIAL', 0, 0, 'spc', 'FREE STYLE RECORDS'),

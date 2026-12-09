@@ -13,7 +13,7 @@
       boss: ['Boss', '1re place en Compétition Mirror.'], gray: ['Gray', 'Half-pipe : 37,6 points ou plus — ou finir toutes les figures du Big Air Master.'],
       snow: ['Snowman', '1re place en Compétition Hard — ou les 30 trophées du Free Style.'],
       mirror: ['Mode Mirror', 'Finir la Compétition sur le podium (top 3).'], hard: ['Mode Hard', 'Finir la Compétition Mirror sur le podium.'],
-      hm: ['Hard + Mirror (Remix)', 'Mode ajouté par le Remix : L1 + R1 + ✕ sur Competition. Disponible dès que le Hard est débloqué (pas compté dans le 100 % du jeu d’origine).'],
+      hm: ['Hard + Mirror (Remix)', 'Mode ajouté par le Remix : L1 + R1 + ✕ sur Competition. Se débloque en finissant la Compétition Hard sur le podium (pas compté dans le 100 % du jeu d’origine).'],
       sp: (i) => ['Planche SPECIAL ' + (i + 1), 'Records du Free Style (trophées des pistes).'],
       courses: (n) => ['Pistes du Free Style (' + n + ' / 10)', '3 au départ ; toutes après un podium en Compétition.'],
       mcourses: (n) => ['Pistes en Mirror (' + n + ' / 10)', '3 après le podium en Compétition ; toutes après un podium en Compétition Mirror.'],
@@ -31,7 +31,7 @@
       boss: ['Boss', '1st place in Mirror Competition.'], gray: ['Gray', 'Half-pipe: 37.6 points or more — or finish every Big Air Master trick.'],
       snow: ['Snowman', '1st place in Hard Competition — or all 30 Free Style trophies.'],
       mirror: ['Mirror mode', 'Finish Competition on the podium (top 3).'], hard: ['Hard mode', 'Finish Mirror Competition on the podium.'],
-      hm: ['Hard + Mirror (Remix)', 'Mode added by the Remix: L1 + R1 + ✕ on Competition. Available once Hard is unlocked (not counted in the original game’s 100%).'],
+      hm: ['Hard + Mirror (Remix)', 'Mode added by the Remix: L1 + R1 + ✕ on Competition. Unlocked by finishing Hard Competition on the podium (not counted in the original game’s 100%).'],
       sp: (i) => ['SPECIAL board ' + (i + 1), 'Free Style records (course trophies).'],
       courses: (n) => ['Free Style courses (' + n + ' / 10)', '3 at the start; all after a Competition podium.'],
       mcourses: (n) => ['Mirror courses (' + n + ' / 10)', '3 after the Competition podium; all after a Mirror Competition podium.'],
@@ -80,7 +80,7 @@
       r.setAttribute('aria-label', name + (ok ? ' ✓' : '')); parent.appendChild(r); };
     const head = document.createElement('div'); head.className = 'phead'; box.appendChild(head);
     let s = sec(tr('riders')); row(s, tr('boss'), st.riders & 0x10); row(s, tr('gray'), st.riders & 0x20); row(s, tr('snow'), st.riders & 0x40);
-    s = sec(tr('modes')); row(s, tr('mirror'), st.mirror); row(s, tr('hard'), st.hard); row(s, tr('hm'), st.hard, true);
+    s = sec(tr('modes')); row(s, tr('mirror'), st.mirror); row(s, tr('hard'), st.hard); row(s, tr('hm'), st.hard & 4, true);
     row(s, tr('courses', Math.min(10, st.fcourses)), st.fcourses >= 10); row(s, tr('mcourses', Math.min(10, st.courses)), st.courses >= 10);
     s = sec(tr('boards')); for (let i = 0; i < 3; i++) row(s, tr('sp', i), (st.special >> i) & 1);
     s = sec(tr('trophies'));

@@ -91,8 +91,8 @@ NOTE_BOX = (-142, 27, 284, 56)          # x, y, w, h (screen centred: the lines 
 NOTE_Y0, NOTE_DY = 41, 12               # the notes' three lines
 NOTE_RIM = 0x601E96C8                   # TILE, 200 150 30: the titles' gold, darker
 # the progress block as a 100 % game (remix/progress.py): courses, riders (Boss, Gray, Snowman), SPECIAL boards,
-# Mirror, Hard, the 30 Free Style trophies; the save keeps it
-UNLOCK = [(0x743C, 10, 'h'), (0x743E, 10, 'h'), (0x7440, 0x7F, 'o'), (0x7442, 7, 'o'), (0x7444, 1, 'h'), (0x7446, 1, 'h'),
+# Mirror, Hard, the 30 Free Style trophies; the save keeps it (v128: 0x7446 = 5, Hard + the HARD MIRROR bit, remix/hmorder.py)
+UNLOCK = [(0x743C, 10, 'h'), (0x743E, 10, 'h'), (0x7440, 0x7F, 'o'), (0x7442, 7, 'o'), (0x7444, 1, 'h'), (0x7446, 5, 'h'),
           (0x7448, 0x3FF, 'h'), (0x744A, 0x3FF, 'h'), (0x744C, 0x3FF, 'h')]
 TITLE = 'REMIX OPTIONS'
 RESP = 0x80073714                      # SBC2: the game's racer collision response (kc's own target)

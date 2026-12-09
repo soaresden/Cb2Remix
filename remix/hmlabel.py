@@ -47,8 +47,11 @@
 #    0x80028CCC..0x80028D03, fin de la fonction morte 0x80028CC4 dont ramming prend les 2 premiers mots, avant la cave
 #    de crew) qui pose la hauteur du jeu de sons d'origine, appelle bank1_play(0x20000, 3), remet la hauteur et
 #    reprend en 0x8005B880 avec s1 = 1.
+#    v128 : `hm` ne pose le Mirror que si le HARD MIRROR est débloqué (bit 4 de 0x80057446, posé par la fin d'une
+#    Compétition HARD sur le podium : remix/hmorder.py) ; la hauteur des bruitages est gardée au début de hmv.
 import struct
 from asm import asm
+import hmorder
 
 OVL, EXE_BASE = 0x8005AEA8, 0x8000F800
 MS = '/MAIN_SEL.BIN'
@@ -151,13 +154,14 @@ def assemble():
 def hm_words(sound):
     """les mots de la cave `hm` : sound None = ceux de remix.py (tirage du jeu) ; sinon le son `sound` de SEL_VO"""
     if sound is None:
-        src = ['hm:', 'lui v0, 0x8008', 'lhu v0, 0x32ba(v0)', 'nop', 'andi v0, v0, 8', 'beqz v0, 0x8005b858', 'addiu v0, zero, 1',
-               'lui at, 0x8005', 'j 0x8005b858', 'sh v0, 0x742e(at)']
+        src = ['hm:', *hmorder.hm_gate(), 'beqz v0, 0x8005b858', 'addiu v0, zero, 1', 'j 0x8005b858', 'sh v0, 0x742e(at)']
     elif isinstance(sound, tuple):           # un son d'une autre banque, copié à la place du son SLOT, à sa hauteur
-        src = ['hm:', 'lui v0, 0x8008', 'lhu v0, 0x32ba(v0)', 'lui a0, 2', 'andi v0, v0, 8', 'beqz v0, 0x8005b858', 'addiu v0, zero, 1',
-               'sh v0, 0x742e(at)', f'lui t0, {H(SFX_PITCH)}', f'j {HMV:#x}', f'lhu s1, {L(SFX_PITCH)}(t0)']
+        # v128 : R1 et le bit HARD MIRROR (remix/hmorder.py) ; la hauteur des bruitages est gardée au début de hmv
+        src = ['hm:', *hmorder.hm_gate(), 'beqz v0, 0x8005b858', 'addiu v0, zero, 1',
+               'sh v0, 0x742e(at)', f'j {HMV:#x}', 'lui a0, 2']
     else:
         assert 0 <= sound <= 16, sound           # SEL_VO.VB : 17 sons
+        raise ValueError('v128 : plus de place dans la cave de hm pour un son de SEL_VO et le test du HARD MIRROR')
         src = ['hm:', 'lui v0, 0x8008', 'lhu v0, 0x32ba(v0)', 'lui a0, 2', 'andi v0, v0, 8', 'beqz v0, 0x8005b858', 'addiu v0, zero, 1',
                'sh v0, 0x742e(at)', 'addiu s1, zero, 1', 'j 0x8005b878', f'addiu v0, zero, {sound - 15}']
     w, _ = asm(src, HM)
@@ -194,9 +198,9 @@ def voice_ops(disc, sound):
         sub = bytes([0, 0, 0x08, 0]) * 2
         out.append(['sec', lba + k, sub.hex(), crew._segments(bytes(new[k * 2048:(k + 1) * 2048]), srcs)])
     assert all(seg[0] == 0 for op in out for seg in op[3]), 'octets du jeu dans le paquet'
-    code = ['hmv:', f'addiu t1, zero, {spitch}', f'sh t1, {L(SFX_PITCH)}(t0)', f'jal {PLAY:#x}', f'addiu a1, zero, {SLOT}',
+    code = ['hmv:', f'lui t0, {H(SFX_PITCH)}', f'lhu s1, {L(SFX_PITCH)}(t0)', f'addiu t1, zero, {spitch}', f'sh t1, {L(SFX_PITCH)}(t0)', f'jal {PLAY:#x}', f'addiu a1, zero, {SLOT}',
             f'lui t0, {H(SFX_PITCH)}', f'sh s1, {L(SFX_PITCH)}(t0)', 'j 0x8005b880', 'addiu s1, zero, 1']
-    w, _ = asm(code, HMV); assert w[-1][0] < HMV_END
+    w, _ = asm(code, HMV); assert w[-1][0] < min(HMV_END, 0x80028CF8)   # 0x80028CF8 : le compteur de retry
     out += [['w', EXE, a - EXE_BASE, we(a), x] for a, x in w]
     return out
 

@@ -8,7 +8,7 @@ près**.
 |---|---|---|
 | `unlock` | Tout débloqué | INIT (valeurs de départ), MAIN_SEL 0x80063EA8 (riders sélectionnables avec une ancienne sauvegarde) |
 | `special` | Planches SPECIAL partout | MAIN_SEL 0x8005B0C4 + lectures de 0x80057442 |
-| `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` ; v112 : mode écrit sur l'écran BOARDER (MAIN_SEL 0x800627B8, code 0x80079020–0x800790B8 et 0x8007A044–0x8007A074, `remix/hmlabel.py`) |
+| `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` ; v112 : mode écrit sur l'écran BOARDER (MAIN_SEL 0x800627B8, code 0x80079020–0x800790B8 et 0x8007A044–0x8007A074, `remix/hmlabel.py`) ; v128 : déblocage à la fin du HARD (ENDING 0x8005D32C–0x8005D37C, bit 4 de 0x80057446, `remix/hmorder.py`) |
 | `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py ; le vrai Boss de l'ordinateur, v116 : remix/bosscpu.py) | caves de l'exe, MAIN_SEL, SBC1/SBC2 (dont 0x800613CC et 0x80072FBC, v116), EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
 | `outfits` | Tenues cachées de Cindy et Irin | MAIN_SEL (grandit : déplacé à la fin de SBCMOVE.STR, coupée), exe |
 | `max` | Stats MAX | MAIN_SEL + écrans de course |
@@ -82,7 +82,8 @@ Sur l'écran de sélection de mode, la télé affiche des aides en images (textu
 - redessine cette 3e image en « H+M L1+R1+X » avec les lettres des deux autres (recette `remix.HM_LABEL`, appliquée au
   fichier du joueur : aucun pixel du jeu n'est stocké) ;
 - l'affiche sur Competition comme la ligne HARD (0x800647DC : `j 0x80064820` → `j 0x800647E4`), donc seulement quand le
-  Hard est débloqué : en « 100 % à gagner », le Hard + Mirror se débloque avec le Hard.
+  Hard est débloqué : en « 100 % à gagner », le Hard + Mirror se débloque avec le Hard. (v128 : seulement après un HARD
+  fini sur le podium, bit 4 de 0x80057446, `remix/hmorder.py`.)
 
 ## Planche MAX (dans le mod `max`, v23, ligne MAX en v24)
 
@@ -1966,6 +1967,38 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   identiques au pixel près à celles du disque non corrigé (Jicchi, Nick, Kelly, planche perso sur les 21 places).
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
+
+v128 : **l'ordre des déblocages de la Compétition : le HARD MIRROR seulement après le HARD** (`hardmirror`,
+`remix/hmorder.py`)
+- Le propriétaire : « je viens de finir le Mirror, ça m'a débloqué le Hard, et je n'aurais pas dû avoir le Mirror + Hard ;
+  ce sera seulement à la fin du Hard que j'aurai le Mirror Hard ». Depuis la v17, la manip L1 + R1 + X et la bulle
+  « H+M L1+R1+X » de la télé suivaient le déblocage du Hard (0x80057446) : finir le Mirror ouvrait les deux.
+- Ordre voulu et obtenu : Compétition sur le podium -> MIRROR ; MIRROR sur le podium -> HARD (seulement) ; HARD sur le
+  podium -> HARD MIRROR. Finir le HARD MIRROR ne débloque rien de plus (comme avant ; Boss / Snowman inchangés).
+- Le drapeau : bit 2 (valeur 4) de 0x80057446 (le jeu n'y écrit que 0 / 1 et ne le teste que contre 0 ; sauvegardé avec la
+  progression, jamais effacé par le jeu). ENDING : la branche « podium, pas en Mirror » de func_8005D208
+  (0x8005D32C..0x8005D37C, 21 mots) réécrite à la même place, sans cadre de pile, avec en plus « mode HARD en cours
+  (0x8005742C) -> 0x80057446 |= 4 ». Pas de message à l'écran (le jeu n'a d'images que pour MIRROR / HARD / Snowman) :
+  la bulle H+M apparaît sur la télé et la page PROGRESS passe à OK.
+- MODE_SEL : délai de `j hm` (0x8005B820, `nop`) -> `lhu v1, 0x7446(at)` ; `hm` (remix/hmlabel.py) pose le Mirror
+  seulement si R1 est tenu et le bit levé ; la hauteur des bruitages est lue au début de `hmv` (2 mots de plus, jusqu'à
+  0x80028CF0, avant le compteur de retry). Télé (func_80064798) : 0x800647F8 / 0x800647FC -> `j 0x80064820` /
+  `srlv t2, t2, a2` (bulle 0 HARD : t2 >> 0, bulle 2 H+M : t2 >> 2). Sans le bit, L1 + R1 + X lance un HARD.
+- Tout débloquer : `unlock` (INIT 0x8005B268 : v1 = 5 pour 0x80057446) et UNLOCK EVERYTHING de l'écran REMIX
+  (options.UNLOCK : 5) ouvrent aussi le HARD MIRROR. Page PROGRESS : ligne HARD+MIRROR sur le bit 4, aide
+  « HARD COMP. PODIUM » (2 espaces : le bloc garde ses 1 397 octets). Site : onglet Progression (st.hard & 4), textes.
+- Sauvegardes : une partie HARD MIRROR déjà sauvegardée se recharge en HARD MIRROR (le bloc de Compétition garde
+  0x8005742C / 0x8005742E) ; le bit, une fois levé, reste. Une carte qui avait le Hard avant la v128 n'a aucune trace
+  d'un HARD fini (le jeu ne l'écrit nulle part) : le H+M s'y rouvre en finissant le HARD sur le podium.
+- Paquet : `hardmirror` (+26 ops : MODE_SEL 3, ENDING 21, `hm` / `hmv` refaits), `unlock` (+1), `progress` (bloc de la
+  page), `options` (1 mot), `sign` / `sign_r` ; `build_package.py` rejoue `hmorder.merge` après `hmhub` et refait le bloc de
+  `progress`. Reconstruction complète sous Windows : mêmes ops pour ces mods (seuls `max` / `crew`, police, diffèrent, non
+  repris). JS = Python.
+- Vérifié dans le portage (disque v128, mods du propriétaire, état de fin de Boarder Cross, manche 9 forcée) : fin HARD
+  (podium) -> 0x80057446 = 5 ; fin MIRROR avec Hard non débloqué -> 1 ; fin HARD MIRROR -> 1 (rien de plus) ; fin normale
+  -> rien ; fin normale sur carte neuve -> Mirror = 1, pistes 10 / 3. Écran des modes : avec 1, télé HARD + MIRROR et
+  L1 + R1 + X = HARD seul (cri du Hard) ; avec 5, la 3e bulle H+M et HARD + MIRROR, voix « Show me what you got! »
+  identique à la v127 (corrélation 1,0). Page PROGRESS : HARD+MIRROR -- puis OK. Non vérifié : Batocera.
 
 v127 : **cris de Gray et Snowman en figures au Boarder Cross** (`riders` : `remix/cris.py`, site SBC2, appliqué par
   `voices.merge`)
