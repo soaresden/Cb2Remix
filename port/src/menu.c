@@ -188,7 +188,7 @@ static const Opt OPTS[] = {
     { O_CIEL, "Fonds (ciel, montagnes)", &ciel_cfg, 0, 0, { "d'origine", "réalistes" } },
     { O_ARBRES, "Arbres", &cfg.arbres, 0, 0, { "d'origine", "redessinés" } },
     { O_TISSUS, "Tissus des costumes", &cfg.tissus, 0, 0, { "d'origine", "HD (mailles)" } },
-    { O_SNOW, "Neige du sol", &cfg.snow, 0, 0, { "texture d'origine", "poudreuse (grain)" } },
+    { O_SNOW, "Neige du sol", &cfg.snow, 0, 0, { "texture d'origine", "redessinée" } },
     { O_LIGHT, "Éclairage", &cfg.light, 0, 0, { "d'origine", "réaliste (brume)" } },
     { O_SPEED, "Poudre et flocons (vitesse)", &cfg.speed, 0, NOUV, { "non", "oui" } },
     /* SON */

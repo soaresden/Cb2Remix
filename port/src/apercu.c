@@ -236,14 +236,14 @@ void apercu_maj(int ligne, int wide, int en_course) {
         if (!(r1 & 2)) snprintf(note, sizeof note, "Pas de rider reconnu dans cette image (visible à l'écran des riders et en course).");
         else snprintf(note, sizeof note, S == 1 ? "Aperçu en x2 : sans effet en résolution x1." : "Détail agrandi : mailles, fils de la toile, grain du nylon sur les vêtements, mêmes couleurs.");
         break; }
-    case 10:                                        /* neige poudreuse */
+    case 10:                                        /* neige du sol redessinée */
         r1 = rendre(S2, -1, -1, -1, 1, -1, RR_SNOW, RR_WHAT_SNOW, 1, box);
         if (r1 & 2) { boite_cadre(box, 0.35, 0.35, 1, &cx, &cy, &z); if (cy < 0.5) cy = 0.5; if (cy > 0.7) cy = 0.7; } else { cx = 0.5; cy = 0.65; z = 0.35; }
         if (r1) recadrer(&cote[1], cx, cy, z);
         r0 = rendre(S2, -1, -1, -1, 0, -1, RR_NOSNOW, 0, 1, 0); if (r0) recadrer(&cote[0], cx, cy, z);
         etiq_actuel = fx_snow ? 1 : 0;
         if (!(r1 & 2)) snprintf(note, sizeof note, "Pas de neige dans cette image (visible en course).");
-        else snprintf(note, sizeof note, S == 1 ? "Aperçu en x2 : sans effet en résolution x1." : "Détail agrandi : relief et paillettes de la neige (effet dans l'image, le jeu ne change pas).");
+        else snprintf(note, sizeof note, S == 1 ? "Aperçu en x2 : sans effet en résolution x1." : "Détail agrandi : neige redessinée 16 fois plus fine (bosses, grain, cristaux), même teinte (le jeu ne change pas).");
         break;
     case 11:                                       /* éclairage réaliste */
         r1 = rendre(S2, -1, -1, -1, -1, 1, 0, RR_WHAT_3D, 1, box);
