@@ -598,6 +598,27 @@ static void synth_margins(int S, int M, int w, int h, int Wd, int kb) {
     }
 }
 
+/* fond noir (écrans de chargement « Now Loading… » : photo, nom de la figure et dessin du rider sur du noir ; écran titre,
+ * résultats) : la marge de ce côté reste noire. Synthétisée, elle était faite des pavés de la bande du bord, et ce qui la
+ * traverse (bras du rider, ruban violet de METHOD, au bord droit) y était recopié en traînée jusqu'au bord de l'écran.
+ * Noir : 70 % au moins de la bande de UB colonnes au ras du bord, à moins de 4 sur 31 par composante, mesuré sur ce qui
+ * est déjà dans wb (l'image entière sans primitives ; le fond de base avec : les éléments posés dessus ne comptent pas,
+ * ils ne vont pas dans la marge). Les pixels encore vides (SENT) de la bande ne comptent pas ; il en faut au moins la
+ * moitié de dessinés. Seuls les pixels vides de la marge sont mis au noir : carreaux répétés, aplats prolongés restent. */
+static void black_margins(int S, int M, int w, int h, int Wd) {
+    int st = 1024 * S;
+    for (int side = 0; side < 2; side++) {
+        long tot = 0, noir = 0, all = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < UB && x < w; x++) {
+            u16 c = wb[(size_t)(y * S + S / 2) * st + (M + (side ? w - 1 - x : x)) * S + S / 2] & 0x7fff;
+            all++; if (c == SENT) continue;
+            tot++; noir += (c & 31) < 4 && (c >> 5 & 31) < 4 && (c >> 10 & 31) < 4;
+        }
+        if (!tot || tot * 2 < all || noir * 10 < tot * 7) continue;
+        for (int Y = 0; Y < h * S; Y++) { u16 *row = wb + (size_t)Y * st; int x0 = side ? (M + w) * S : 0, x1 = side ? Wd * S : M * S; for (int X = x0; X < x1; X++) if ((row[X] & 0x7fff) == SENT) row[X] = 0; }
+    }
+}
+
 /* ------------------------------------------------------------------ primitives : boîtes, déplacements */
 typedef struct { int x0, y0, x1, y1; } Box;          /* pixels, x1 / y1 exclus */
 static Box pbox(const Prim *p) {
@@ -1018,6 +1039,7 @@ static int wide_prims(const Prim *rp, int n, int ox, int oy, int w, int h, int M
             int y0 = cut[c].y0 < 0 ? 0 : cut[c].y0, y1 = cut[c].y1 > h ? h : cut[c].y1, x0 = cut[c].side ? (M + w) * S : 0, x1 = cut[c].side ? Wd * S : M * S;
             for (int Y = y0 * S; Y < y1 * S; Y++) { u16 *row = wb + (size_t)Y * st; for (int X = x0; X < x1; X++) row[X] = SENT; }
         }
+        black_margins(S, M, w, h, Wd);   /* fond noir : marge noire (écran de chargement redessiné par le jeu) */
         synth_margins(S, M, w, h, Wd, KB);
         if (!wbg || bg_rows * (size_t)bg_cols < (size_t)h * S * Wd * S) { free(wbg); wbg = malloc((size_t)h * S * rowb); }
         if (wbg) { for (int Y = 0; Y < h * S; Y++) memcpy(wbg + (size_t)Y * Wd * S, wb + (size_t)Y * st, rowb); bg_hash = hh; }
@@ -1042,19 +1064,7 @@ static void wide_pixels(const u16 *src, int Ssrc, int ox, int oy, int w, int h, 
         const u16 *s = src + (size_t)((oy * Ssrc + Y * Ssrc / S) % (512 * Ssrc)) * (1024 * Ssrc);
         for (int X = 0; X < w * S; X++) row[M * S + X] = s[(ox * Ssrc + X * Ssrc / S) % (1024 * Ssrc)];
     }
-    /* fond noir (écrans de chargement « Now Loading… » : photo, nom de la figure et dessin du rider sur du noir) : la
-     * marge de ce côté reste noire. Synthétisée, elle était faite des pavés de la bande du bord, et ce qui la traverse
-     * (le bras du rider au bord droit) y était recopié jusqu'au bord de l'écran. Noir : 70 % au moins de la bande de 12
-     * colonnes au ras du bord, à moins de 4 sur 31 par composante. */
-    for (int side = 0; side < 2; side++) {
-        long tot = 0, noir = 0;
-        for (int y = 0; y < h; y++) for (int x = 0; x < 12 && x < w; x++) {
-            u16 c = wb[(size_t)(y * S + S / 2) * st + (M + (side ? w - 1 - x : x)) * S + S / 2] & 0x7fff;
-            tot++; noir += (c & 31) < 4 && (c >> 5 & 31) < 4 && (c >> 10 & 31) < 4;
-        }
-        if (!tot || noir * 10 < tot * 7) continue;
-        for (int Y = 0; Y < h * S; Y++) { u16 *row = wb + (size_t)Y * st; int x0 = side ? (M + w) * S : 0, x1 = side ? Wd * S : M * S; for (int X = x0; X < x1; X++) row[X] = 0; }
-    }
+    black_margins(S, M, w, h, Wd);       /* fond noir : marges noires (même règle qu'avec les primitives) */
     synth_margins(S, M, w, h, Wd, 12);   /* sans primitives on ignore ce qui est fond ou élément : bande étroite, au ras du bord */
 }
 
