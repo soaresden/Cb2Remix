@@ -405,6 +405,12 @@ static void nz_add(u32 pk, int u0, int u1, int v0, int v1) {
     if (nz_n == NZ_MAX) nz_n = 0;                    /* (plein : on repart de zéro, les blocs seront refaits) */
     nz[nz_n].pk = pk; nz[nz_n].u0 = u0; nz[nz_n].u1 = u1; nz[nz_n].v0 = v0; nz[nz_n].v1 = v1; nz_last = nz_n++; nz_ver++;
 }
+static int nz_off;                                   /* aperçu du menu sans neige (RR_NOSNOW) : pas de rattrapage par zone */
+static int nz_dans(u32 pk, int u0, int u1, int v0, int v1) {   /* rectangle dans une zone de neige déjà vue ? */
+    if (nz_off) return 0;
+    for (int i = 0; i < nz_n; i++) if (nz[i].pk == pk && u0 >= nz[i].u0 && u1 <= nz[i].u1 && v0 >= nz[i].v0 && v1 <= nz[i].v1) return 1;
+    return 0;
+}
 static u64 nz_sum(u32 pk) {                         /* empreinte des zones d'une page et palette (bloc refait si elles changent) */
     u64 h = 0;
     for (int i = 0; i < nz_n; i++) if (nz[i].pk == pk) h += ((u64)nz[i].u0 | (u64)nz[i].u1 << 8 | (u64)nz[i].v0 << 16 | (u64)nz[i].v1 << 24) * 0x9e3779b97f4a7c15ull;
@@ -1249,7 +1255,9 @@ static void hd_prepass(Prim *list, int n) {
         }
     tiles:
         /* neige du sol redessinée (neige.c) : blocs de 32 x 32 texels de la texture (16 couleurs), avec leurs mipmaps */
-        if (p->mat && fx_snow && p->kind == 0 && s->pg_depth == 0) {
+        /* (sol redécoupé par le jeu tout près de la caméra, sommets sans GTE, donc pas classé : même texture, mêmes UV
+         * qu'une zone de neige déjà vue ; sinon il clignotait avec la texture d'origine au milieu de la neige redessinée) */
+        if (fx_snow && p->kind == 0 && s->pg_depth == 0 && (p->mat || (!p->semi && !p->raw && nz_dans(nz_pk(s->pg_x, s->pg_y, s->clut_x, s->clut_y), u0, u1, v0, v1)))) {
             int tu0 = u0 >> 5, tu1 = u1 >> 5, tv0 = v0 >> 5, tv1 = v1 >> 5, nt = (tu1 - tu0 + 1) * (tv1 - tv0 + 1);
             if (hd_np + nt > hd_cap) {
                 int nc = hd_cap ? hd_cap * 2 : 16384; while (nc < hd_np + nt) nc *= 2;
@@ -2372,9 +2380,9 @@ int gpu_rerender(int S, int mode, int what, double alpha, int *dx, int *dy, int 
     if (r_last < 0 || !recs[r_last].vr) return 0;
     if (S < 1) S = 1; if (S > 4) S = 4;
     int save_scale = gpu_scale; gpu_scale = S;
-    rr_mode = mode; rr_tag = 0x40000000u + ++rr_n;
+    rr_mode = mode; rr_tag = 0x40000000u + ++rr_n; nz_off = !!(mode & RR_NOSNOW);
     int ok = gpu_interp_render(alpha, dx, dy);
-    rr_mode = 0; gpu_scale = save_scale;
+    rr_mode = 0; nz_off = 0; gpu_scale = save_scale;
     if (!ok) return 0;
     /* boîte (pixels d'origine, relatifs au coin de l'image) des primitives touchées par le réglage what */
     int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1;

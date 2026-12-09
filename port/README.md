@@ -45,23 +45,25 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   leurs couleurs de sommets (`fx_classify`, fx.c ; 16 couleurs seulement, le ciel écarté) sont redessinées 16 fois plus
   fines, comme les textes du jeu : par blocs de 32 x 32 texels d'une page et d'une palette, calculés une fois depuis
   les texels de la mémoire vidéo (disque du joueur, rien de stocké ; bloc refait si ses texels changent) et gardés
-  (160 blocs, 683 Ko chacun avec les mipmaps). Synthèse guidée par l'original : chaque point fin prend la couleur d'un
-  texel d'origine, celui sous le point déplacé par un petit champ de déformation (bruit doux, ~0,6 texel) : les carrés
-  des texels deviennent des plaques de neige soufflée aux bords irréguliers, sans couleur nouvelle (même palette, même
-  répartition clair / sombre, teinte moyenne à 0,2 % près) ; puis un grain de poudreuse : ~14 % des points d'un cran
-  (1/31) plus clairs ou plus sombres, en petits amas et en points isolés, autant de chaque. Seuls les texels de neige
-  sont redessinés et la déformation ne prend jamais un texel trop différent (roche, terre : telles quelles) ni un texel
+  (160 blocs, 683 Ko chacun avec les mipmaps). Synthèse guidée par l'original : un fond fait des texels d'origine
+  mêlés en douceur à une position légèrement déformée (bruit doux, ~0,55 texel : plus de carrés, même répartition
+  clair / sombre), puis des bosses et creux de neige soufflée (sastrugi : crêtes allongées et ondulées, ombrées par une
+  lumière fixe venue de côté, creux un peu bleutés), un grain de poudreuse (amas et points isolés) et de rares cristaux
+  (un point fin tiré vers le blanc, sur les faces éclairées) ; nuances libres entre les crans de 1/31 (arrondi tramé
+  collé à la texture), teinte moyenne gardée (relief et grain de moyenne nulle : luminosité moyenne à moins de 1 % près
+  sur les cinq scènes de test). Trois forces, choisies par `NEIGE_TUNE="force=1|2|3"` (léger, moyen par défaut, fort ;
+  écart-type de la luminosité du sol près du rider : 8,4 dans le jeu, ~15 en moyen). Seuls les texels de neige
+  sont redessinés et le fond ne mêle jamais un texel trop différent (roche, terre : telles quelles) ni un texel
   d'une texture voisine de la page (zones : rectangles UV des polygones qui lisent la texture, réunis quand ils se
-  touchent ; sinon taches sombres le long des bords, lues avec une autre palette). Le bruit
-  est pris dans les coordonnées de la page : continu d'un bloc à l'autre. Le jeu répète ses textures de façon
-  irrégulière (u 128..253, période 125 ; v 0..126) : un raccord périodique exact n'existe pas, mais la déformation
-  part des texels voisins réels (marge de 2 texels lue autour du bloc) et le grain est plus fin qu'un tiers de texel :
-  aucune couture. Application (`neige_tex`, gpu.c) : aux coordonnées de texture (u, v) du polygone, donc collée au
-  sol ; niveau de mipmap choisi selon la taille d'un texel à l'écran (point fin d'au moins ~1,4 pixel), deux niveaux
+  touchent ; sinon taches sombres le long des bords, lues avec une autre palette). Le bruit est périodique sur la
+  zone : le jeu répète ses textures d'un polygone au suivant (u 128 -> 253 puis 128 : période 125 ; v 0..126), un
+  bruit qui ne suivrait pas cette période ferait une couture droite à chaque reprise ; chaque bord voit aussi les vrais
+  texels voisins (marge de 2 texels lue autour du bloc) : aucune couture. Application (`neige_tex`, gpu.c) : aux
+  coordonnées de texture (u, v) du polygone, donc collée au sol ; niveau de mipmap choisi selon la taille d'un texel à l'écran (point fin d'au moins ~1,4 pixel), deux niveaux
   voisins mêlés point par point (choix collé à la texture), le texel d'origine dès qu'un texel fait moins de ~1,4 pixel ;
-  couleur des sommets (éclairage du jeu, Gouraud), tramage et transparence comme pour le texel d'origine. Aucun
-  lissage, aucun relief ni reflet ajouté. `NEIGE_DBG=1` peint la neige redessinée en magenta (masques de mesure), `NEIGE_DBG=3` les niveaux en couleurs,
-  `NEIGE_TUNE="wa=..,gt=..,lb=.."` pour essayer les réglages. L'ancienne neige procédurale (relief, paillettes, calcul
+  couleur des sommets (éclairage du jeu, Gouraud), tramage et transparence comme pour le texel d'origine. Rien ne
+  bouge avec la caméra (ni éclairage dynamique ni reflet). `NEIGE_DBG=1` peint la neige redessinée en magenta (masques de mesure), `NEIGE_DBG=3` les niveaux en couleurs,
+  `NEIGE_TUNE="force=..,wa=..,ks=..,kg=..,pc=..,kc=..,lb=.."` pour essayer les réglages. L'ancienne neige procédurale (relief, paillettes, calcul
   différé) est abandonnée (branche `neige`, commit 5ede2a8). Pendant le dessin, chaque pixel opaque note à part sa
   profondeur (1/z) et sa matière (éclairage, sensation de vitesse) ; la table du GTE garde aussi, par sommet, sa position
   dans l'espace de la caméra et dans le modèle.
@@ -73,13 +75,16 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   (replay du Big Air : sommets sur une sphère autour de l'origine de leur modèle, triangle tangent). La retouche d'une image déjà
   retouchée (le jeu dessine une image toutes les 2 VBlank) est reprise telle quelle. Le rider et ce qu'il porte (planche
   blanche, gerbes) sont reconnus à leur échelle modèle -> caméra (~0,17 contre 0,5 à 1 pour le décor) : pas
-  d'occlusion sur eux. Limite : le sol redécoupé par le jeu tout près de la caméra (sommets sans GTE) garde la texture
-  d'origine. Mémoire : 2 tampons de 64 Mo en x4.
+  d'occlusion sur eux. Le sol redécoupé par le jeu tout près de la caméra (sommets sans GTE) n'est pas classé ;
+  la neige redessinée le reconnaît à sa texture et ses UV, dans une zone de neige déjà vue (sinon des bandes de
+  texture d'origine clignotaient sous le rider). Mémoire : 2 tampons de 64 Mo en x4.
   Coût de la neige redessinée en x4 (`--ibench`, White Resort en descente, `--eclairage --vitesse --arbres`, 4 passes
-  alternées, processeur 16 cœurs partagé : médiane des médianes) : 16,6 ms par image interpolée contre 14,8 sans
-  (meilleures passes 15,4 et 13,8) ; l'ancienne neige procédurale : 24,2 ms. Mémoire : 683 Ko par bloc de 32 x 32
-  texels (une texture de 128 x 128 texels : 16 blocs, 11 Mo), calculés une fois (13 ms par bloc sur un cœur :
-  ~15 ms par texture sur 15 cœurs, à sa première image).
+  alternées, processeur 16 cœurs partagé : médiane des médianes) : ~15,5 ms par image interpolée contre 13,9 sans,
+  la même pour les trois forces ; l'ancienne neige procédurale : 24,2 ms. Mémoire : 683 Ko par bloc de 32 x 32
+  texels (une texture de 128 x 128 texels : 16 blocs, 11 Mo), calculés une fois (~25 ms par bloc sur un cœur :
+  ~30 ms par texture sur 15 cœurs, à sa première image). Limite : dans la grotte (parcours 9), quelques sols au pied
+  des parois lisent la page du panorama du ciel (8 bits, palette 768,511) : ils restent au fond redessiné du ciel, à
+  côté de la neige redessinée.
 - **sensation de vitesse** (réglage du même nom, x2 à x4, coupé par défaut et en mode d'origine F2 ; `--vitesse` ;
   `src/vitesse.c`) : « je descends vite et je me prends de la neige dans la figure », peint sur l'image affichée
   seulement (`--hash` identique avec ou sans), en plus des particules du jeu. Rien ne dépend des adresses du jeu (même

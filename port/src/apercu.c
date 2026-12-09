@@ -243,7 +243,7 @@ void apercu_maj(int ligne, int wide, int en_course) {
         r0 = rendre(S2, -1, -1, -1, 0, -1, RR_NOSNOW, 0, 1, 0); if (r0) recadrer(&cote[0], cx, cy, z);
         etiq_actuel = fx_snow ? 1 : 0;
         if (!(r1 & 2)) snprintf(note, sizeof note, "Pas de neige dans cette image (visible en course).");
-        else snprintf(note, sizeof note, S == 1 ? "Aperçu en x2 : sans effet en résolution x1." : "Détail agrandi : texture de la neige redessinée 16 fois plus fine, mêmes couleurs (le jeu ne change pas).");
+        else snprintf(note, sizeof note, S == 1 ? "Aperçu en x2 : sans effet en résolution x1." : "Détail agrandi : neige redessinée 16 fois plus fine (bosses, grain, cristaux), même teinte (le jeu ne change pas).");
         break;
     case 11:                                       /* éclairage réaliste */
         r1 = rendre(S2, -1, -1, -1, -1, 1, 0, RR_WHAT_3D, 1, box);
