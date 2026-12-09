@@ -64,7 +64,9 @@ def code(xoff):
     D = DCAVE                                             # data: offsets, then pitches, then the saved pitch / table
     XO, PT, SV = D, D + 4 * len(xoff), D + 6 * len(xoff) + 2
     SV = (SV + 3) & ~3
-    S = ['endn:', 'slti t0, a1, 4', 'bnez t0, eap', 'nop', 'j exp', 'move t1, zero',
+    # v131 : joueur Jicchi / Nick / Kelly (alias de crew, base g_rider = a1 < 4) : « great » aussi à la place du nom
+    # (le test, `ena`, va après les données dans la 2e fonction morte : la 1re est pleine)
+    S = ['endn:', 'slti t0, a1, 4', 'bnez t0, ena', 'nop', 'j exp', 'move t1, zero',
          'endc:', 'slti t0, a1, 11', 'bnez t0, eap', 'nop', 'addiu t1, a1, -10',
          # no stack frame: the ending's stack runs down to the data under it (Snowman's packed TOD at 0x801F4000,
          # remix/snowtod.py): 32 bytes more crashed the podium with Snowman (checked in the emulator)
@@ -76,11 +78,18 @@ def code(xoff):
          f'lui t8, {H(SV)}', f'lw t3, {L(SV)}(t8)', f'lw t5, {L(SV) + 4}(t8)', f'lui t2, {H(PITCH_VAR)}', f'sh t3, {L(PITCH_VAR)}(t2)', f'lui t4, {H(OFFS_VAR)}',
          f'sw t5, {L(OFFS_VAR)}(t4)', f'lw ra, {L(SV) + 8}(t8)', 'nop', 'jr ra', 'nop',
          'eap:', f'j {EA4:#x}', 'nop']
-    c, l = asm(S, CAVE)
-    assert c[-1][0] < CAVE_END and SV + 12 <= DCAVE_END, hex(c[-1][0])
+    from bosscpu import CREW_SITE, CREW_OLD, ALIASV
+    A = SV + 12
+    E = ['ena:', f'lui t0, {H(CREW_SITE)}', f'lw t0, {L(CREW_SITE)}(t0)', f'lui t1, {CREW_OLD >> 16:#x}', f'ori t1, t1, {CREW_OLD & 0xffff:#x}',
+         'beq t0, t1, eap', f'lui t0, {H(ALIASV)}', f'lw t0, {L(ALIASV)}(t0)', 'addiu t1, a1, 1', 'bne t0, t1, eap', 'nop',
+         'j exp', 'move t1, zero']
+    _, l0 = asm(S, CAVE, {'ena': A})
+    c, l = asm(S, CAVE, {'ena': A})
+    c2, l2 = asm(E, A, l0)
+    assert c[-1][0] < CAVE_END and c2[-1][0] < DCAVE_END, (hex(c[-1][0]), hex(c2[-1][0]))
     data = struct.pack(f'<{len(xoff)}I', *xoff) + struct.pack(f'<{len(xoff)}H', *[PITCH] * len(xoff))
     data += bytes(SV - D - len(data)) + bytes(12)
-    return c + [(D + i, struct.unpack_from('<I', data, i)[0]) for i in range(0, len(data), 4)], l
+    return c + [(D + i, struct.unpack_from('<I', data, i)[0]) for i in range(0, len(data), 4)] + c2, l
 
 
 def ops(disc):

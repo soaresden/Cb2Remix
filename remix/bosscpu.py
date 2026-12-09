@@ -58,6 +58,7 @@ BOSS = 4                                     # g_rider du Boss (sa place en cour
 C2 = (0x80072FBC, 0x80073120)                # SBC2 : fonction morte
 C1 = (0x800613CC, 0x8006146C)                # SBC1 : fonction morte
 C2_HEAD, C1_HEAD = 0x27BDFFA8, 0x27BDFFE0    # leur premier mot (addiu sp, sp, -N), après un jr ra
+CAVE_GRAYBX = 0x800730F0                     # fin de C2 : remix/graybx.py
 # SBC2
 EFF_SITE, SPEED_SITE, START_SITE = 0x80065B74, 0x80065BB8, 0x80065BDC
 SL_SITE = 0x800666EC                         # jal sl (exe) / nop
@@ -89,46 +90,115 @@ def _local(lines, p):
     return [l.replace('9f', p + '9').replace('9:', p + '9:') for l in lines]
 
 
+# v130 : alias de crew en Compétition (Jicchi / Nick / Kelly, base Yaggi / Jin / Cindy) : g_rider = b (la base), alias
+# k = b + 1 (crew.BASE = [0, 1, 2]) ; le joueur est à la place b, le CPU de sa place q = b + 4 = k + 3 était un doublon.
+# `ali` (t1 = q, ou 0 ; at, t1) : crew actif (son crochet 0x8001D07C posé) et ALIASV = g_rider + 1 <= 3. Avec un alias,
+# les places b et q échangent leurs rôles : eff (réglages, aussi pour le joueur : ceux de q, comme `rpg` de crew en
+# Free Style), sl2 (modèle du bundle : le joueur a le modèle simple de q, le CPU q le modèle détaillé de b avec la
+# texture chargée pour le joueur), plaques (bp1 / bp2), c1 (niveau du CPU q en 1re épreuve), endsw (liste du podium).
+CREW_SITE, CREW_OLD = 0x8001D07C, J(3, 0x80013BD0)     # crew.COMP_SITES[0] : jal ENQ tant que crew n'est pas actif
+ALIASV = 0x8001FBC4                                     # crew.ALIASV
+C2B = (0x800610E0, 0x80061214)                          # SBC2 : 2e fonction morte (v130 ; aucun appel, saut, branche ni pointeur)
+C1B = (0x80068D64, 0x80068E78)                          # SBC1 : idem
+C2C = (0x80063168, 0x80063208)                          # SBC2 : 3e fonction morte (v130)
+C2B_HEAD, C1B_HEAD, C2C_HEAD = 0x27BDFFE8, 0x27BDFFD8, 0x27BDFFE0
+
+
+def H(a): return (a + 0x8000) >> 16
+def L(a): return a - (H(a) << 16)
+
+
+def _ali():
+    return ['ali:', f'lui at, {H(CREW_SITE):#x}', f'lw at, {L(CREW_SITE)}(at)', f'lui t1, {CREW_OLD >> 16:#x}', f'ori t1, t1, {CREW_OLD & 0xffff:#x}',
+            'beq at, t1, al0', 'lui at, 0x8005', f'lh at, {G_RIDER & 0xffff:#x}(at)', f'lui t1, {H(ALIASV):#x}', f'lw t1, {L(ALIASV)}(t1)',
+            'addiu at, at, 1', 'bne at, t1, al0', 'sltiu at, t1, 4', 'beqz at, al0', 'nop', 'jr ra', 'addiu t1, t1, 3',
+            'al0:', 'jr ra', 'move t1, zero']
+
+
+def _bpa(base, p):
+    """plaques, joueur alias (at, v0, v1, a0 libres ; sinon vers p + 'b', le cas du Boss) : entrées b et q (= b + 4) de la
+    copie sur la pile (sp + base, 10 octets par rider : u, v, largeur) échangées"""
+    return [f'lui at, {H(CREW_SITE):#x}', f'lw at, {L(CREW_SITE)}(at)', f'lui v0, {CREW_OLD >> 16:#x}', f'ori v0, v0, {CREW_OLD & 0xffff:#x}',
+            f'beq at, v0, {p}b', 'lui at, 0x8005', f'lh at, {G_RIDER & 0xffff:#x}(at)', f'lui v0, {H(ALIASV):#x}', f'lw v0, {L(ALIASV)}(v0)',
+            'addiu at, at, 1', f'bne at, v0, {p}b', 'sltiu at, v0, 4', f'beqz at, {p}b',
+            'sll at, v0, 3', 'sll v0, v0, 1', 'addu at, at, v0', 'addu at, at, sp',                     # at = sp + 10 k
+            # (ordre réglé sur le délai des chargements du R3000 : jamais un registre lu juste après son chargement ; a0 est
+            # libre aussi, rechargé par le jeu ensuite)
+            f'lhu v0, {base - 10}(at)', f'lhu v1, {base + 30}(at)', f'lbu a0, {base + 32}(at)', f'sh v1, {base - 10}(at)',
+            f'sh v0, {base + 30}(at)', f'lbu v0, {base - 8}(at)', f'sb a0, {base - 8}(at)', f'sb v0, {base + 32}(at)',
+            f'{p}b:']
+
+
+def _place(blocks, caves, ext=None):
+    """blocs (listes de lignes, un label en tête) posés dans l'ordre, chacun dans la 1re cave où il tient"""
+    room = [list(c) for c in caves]; where = []
+    for b in blocks:
+        n = 4 * sum(1 for l in b if not l.endswith(':'))
+        k = next(i for i, c in enumerate(room) if c[0] + n <= c[1]); where.append((room[k][0], b)); room[k][0] += n
+    labels = dict(ext or {})
+    for org, b in where:
+        pc = org
+        for l in b:
+            if l.endswith(':'): labels[l[:-1]] = pc
+            else: pc += 4
+    words = []
+    for org, b in where: words += asm(b, org, labels)[0]
+    return words, labels
+
+
 def code_sbc2():
-    S = ['eff:', 'lui at, 0x8005', f'lh at, {G_RIDER & 0xffff:#x}(at)', 'move t1, s5', f'xori at, at, {BOSS}', 'bnez at, ef9',
-         'xori at, s5, 7', 'bnez at, ef9', 'nop', f'addiu t1, zero, {BOSS}',
-         'ef9:', 'subu t2, t1, s5', 'sll t2, t2, 4', 'lui at, 0x8009', 'addu t2, t2, at', 'jr ra', 'sll a3, t1, 1',
-         # sl2 : a2 = 4 (place + 1) ; joueur Boss : 0x14 <-> 0x20 (seules valeurs dont a2 ^ 0x34 <= 0x20)
-         'sl2:', 'lui t0, 0x8005', f'lh t0, {G_RIDER & 0xffff:#x}(t0)', 'xori at, a2, 0x34', f'xori t0, t0, {BOSS}', 'bnez t0, sl9',
-         'sltiu t0, at, 0x21', 'beqz t0, sl9', 'nop', 'move a2, at',
-         'sl9:', 'addu a2, a2, v0', 'jr ra', 'lw a2, 0(a2)',
-         'bp2:', *_local(_plates(0x30, GC2), 'bp2'),
-         # endsw : liste du podium (a1, s16[3]) : 4 <-> 7 quand le joueur est Boss ; a0 / a1 rendus intacts
-         'endsw:', 'lui at, 0x8005', f'lh t0, {G_RIDER & 0xffff:#x}(at)', f'addiu t1, zero, {BOSS}', 'bne t0, t1, en9', 'addiu t2, a1, 6',
-         'en1:', 'lh t0, 0(a1)', 'addiu at, zero, 7', 'beq t0, t1, en2', 'nop', 'bne t0, at, en3', 'nop',
-         'en2:', 'xori t0, t0, 3', 'sh t0, 0(a1)',
-         'en3:', 'addiu a1, a1, 2', 'bne a1, t2, en1', 'nop', 'addiu a1, a1, -6',
-         'en9:', f'j {END_LOAD:#x}', 'nop']
-    c, l = asm(S, C2[0])
-    assert c[-1][0] < C2[1], hex(c[-1][0])
+    eff = ['eff:', 'move t2, ra', 'jal ali', 'nop', 'move ra, t2', 'beqz t1, efb', 'move t2, s5',
+           'bne s5, t1, ef1', 'addiu at, t1, -4', 'j ef9', 'move t1, at',                       # CPU q -> b
+           'ef1:', 'beq s5, at, ef9', 'nop', 'j ef9', 'move t1, s5',                            # joueur b -> q ; autres : s5
+           'efb:', 'lui at, 0x8005', f'lh at, {G_RIDER & 0xffff:#x}(at)', 'move t1, s5', f'xori at, at, {BOSS}', 'bnez at, ef9',
+           'xori at, s5, 7', 'bnez at, ef9', 'nop', f'addiu t1, zero, {BOSS}',
+           'ef9:', 'subu t2, t1, s5', 'sll t2, t2, 4', 'lui at, 0x8009', 'addu t2, t2, at', 'jr ra', 'sll a3, t1, 1']
+    # sl2 : a2 = 4 (place + 1) ; alias : 4 (b + 1) <-> 4 (q + 1) ; joueur Boss : 0x14 <-> 0x20 (a2 ^ 0x34 <= 0x20)
+    sl2 = ['sl2:', 'move t0, ra', 'jal ali', 'nop', 'move ra, t0', 'beqz t1, slb', 'sll t0, t1, 2',
+           'addiu t0, t0, 4', 'bne a2, t0, sl1', 'addiu at, t0, -16', 'j sl9', 'move a2, at',      # q -> b
+           'sl1:', 'bne a2, at, sl9', 'nop', 'j sl9', 'move a2, t0',                              # b -> q
+           'slb:', 'lui t0, 0x8005', f'lh t0, {G_RIDER & 0xffff:#x}(t0)', 'xori at, a2, 0x34', f'xori t0, t0, {BOSS}', 'bnez t0, sl9',
+           'sltiu t0, at, 0x21', 'beqz t0, sl9', 'nop', 'move a2, at',
+           'sl9:', 'addu a2, a2, v0', 'jr ra', 'lw a2, 0(a2)']
+    bp2 = ['bp2:', *_bpa(0x30, 'bq'), *_local(_plates(0x30, GC2), 'bp2')]
+    # endsw : liste du podium (a1, s16[3]) : alias : b <-> q ; joueur Boss : 4 <-> 7 ; a0 / a1 rendus intacts
+    endsw = ['endsw:', 'move t3, ra', 'jal ali', 'nop', 'move ra, t3', 'beqz t1, enb', 'addiu t2, a1, 6', 'addiu t3, t1, -4',
+             'ea1:', 'lh t0, 0(a1)', 'nop', 'bne t0, t1, ea2', 'nop', 'sh t3, 0(a1)',
+             'ea2:', 'bne t0, t3, ea3', 'nop', 'sh t1, 0(a1)',
+             'ea3:', 'addiu a1, a1, 2', 'bne a1, t2, ea1', 'nop', 'j en9', 'addiu a1, a1, -6',
+             'enb:', 'lui at, 0x8005', f'lh t0, {G_RIDER & 0xffff:#x}(at)', f'addiu t1, zero, {BOSS}', 'bne t0, t1, en9', 'addiu t2, a1, 6',
+             'en1:', 'lh t0, 0(a1)', 'addiu at, zero, 7', 'beq t0, t1, en2', 'nop', 'bne t0, at, en3', 'nop',
+             'en2:', 'xori t0, t0, 3', 'sh t0, 0(a1)',
+             'en3:', 'addiu a1, a1, 2', 'bne a1, t2, en1', 'nop', 'addiu a1, a1, -6',
+             'en9:', f'j {END_LOAD:#x}', 'nop']
+    c, l = _place([eff, sl2, endsw, _ali(), bp2], [(C2[0], CAVE_GRAYBX), C2B, C2C])
     return c, l
 
 
 def code_sbc1():
-    S = ['c1:', 'lui at, 0x8005', f'lh at, {G_RIDER & 0xffff:#x}(at)', 'move s4, a1', f'xori at, at, {BOSS}', 'bnez at, c19',
-         'xori at, a1, 7', 'bnez at, c19', 'nop', f'addiu s4, zero, {BOSS}',
-         'c19:', f'j {OPP_SITE + 8:#x}', 'nop',
-         'bp1:', *_local(_plates(0x28, GC1), 'bp1')]
-    c, l = asm(S, C1[0])
-    assert c[-1][0] < C1[1], hex(c[-1][0])
-    return c, l
+    # c1 : ra pas encore rangé (t0 libre à l'entrée de la fonction) ; alias : CPU q -> b ; joueur Boss : 7 -> 4
+    c1 = ['c1:', 'move t0, ra', 'jal ali', 'nop', 'move ra, t0', 'move s4, a1', 'beqz t1, c1b', 'nop',
+          'bne a1, t1, c19', 'nop', 'j c19', 'addiu s4, t1, -4',
+          'c1b:', 'lui at, 0x8005', f'lh at, {G_RIDER & 0xffff:#x}(at)', f'xori at, at, {BOSS}', 'bnez at, c19',
+          'xori at, a1, 7', 'bnez at, c19', 'nop', f'addiu s4, zero, {BOSS}',
+          'c19:', f'j {OPP_SITE + 8:#x}', 'nop']
+    bp1 = ['bp1:', *_bpa(0x28, 'bq'), *_local(_plates(0x28, GC1), 'bp1')]
+    return _place([c1, _ali(), bp1], [C1, C1B])
 
 
 def ops(disc):
     out = []
-    for f, (c, l), cave, head, sites in (
-            ('/SBC2.BIN', code_sbc2(), C2, C2_HEAD,
+    for f, (c, l), caves, sites in (
+            ('/SBC2.BIN', code_sbc2(), [(C2, C2_HEAD), (C2B, C2B_HEAD), (C2C, C2C_HEAD)],
              [(EFF_SITE, 0x00153840, 'eff'), (SPEED_SITE, 0x00151880, asm(['sll v1, t1, 2'], 0)[0][0][1]),
               (START_SITE, 0x3C038009, asm(['move v1, t2'], 0)[0][0][1]),
               (SL_SITE, 0x00C23021, 'sl2'), (PL2_SITE, 0x3C058009, 'bp2'), (END_SITE, J(3, END_LOAD), 'endsw')]),
-            ('/SBC1.BIN', code_sbc1(), C1, C1_HEAD, [(OPP_SITE, 0x00A0A021, 'c1'), (PL1_SITE, 0x3C058009, 'bp1')])):
+            ('/SBC1.BIN', code_sbc1(), [(C1, C1_HEAD), (C1B, C1B_HEAD)], [(OPP_SITE, 0x00A0A021, 'c1'), (PL1_SITE, 0x3C058009, 'bp1')])):
         d = disc.read_file(f); w = lambda a: struct.unpack_from('<I', d, a - OVL)[0]
-        assert w(cave[0]) == head and w(cave[0] - 8) == 0x03E00008, f           # la fonction morte (après un jr ra)
+        for cave, head in caves:
+            assert w(cave[0]) == head and w(cave[0] - 8) == 0x03E00008, f       # la fonction morte (après un jr ra)
+            assert w(cave[1] - 8) == 0x03E00008 or cave[1] == CAVE_GRAYBX
+        assert all(any(cv[0] <= a < (CAVE_GRAYBX if cv == C2 else cv[1]) for cv, _ in caves) for a, _ in c)
         out += [['w', f, a - OVL, w(a), x] for a, x in c]
         for a, old, new in sites:
             assert w(a) == old, (f, hex(a), hex(w(a)))
@@ -141,8 +211,8 @@ def ops(disc):
 def _mine(op):
     if op[0] == 'bs' and op[1] == ENEMY1: return True                                # l'ancien échange fixe des palettes
     if op[0] == 'w' and op[1] == '/SCES_009.92' and OLD_SL[0] <= op[2] + EXE_BASE < OLD_SL[1]: return True
-    if op[0] == 'w' and op[1] == '/SBC2.BIN' and (C2[0] <= op[2] + OVL < C2[1] or op[2] + OVL in (EFF_SITE, SPEED_SITE, START_SITE, SL_SITE, SL_SITE + 4, PL2_SITE, END_SITE)): return True
-    if op[0] == 'w' and op[1] == '/SBC1.BIN' and (C1[0] <= op[2] + OVL < C1[1] or op[2] + OVL in (OPP_SITE, PL1_SITE)): return True
+    if op[0] == 'w' and op[1] == '/SBC2.BIN' and (C2[0] <= op[2] + OVL < C2[1] or C2B[0] <= op[2] + OVL < C2B[1] or C2C[0] <= op[2] + OVL < C2C[1] or op[2] + OVL in (EFF_SITE, SPEED_SITE, START_SITE, SL_SITE, SL_SITE + 4, PL2_SITE, END_SITE)): return True
+    if op[0] == 'w' and op[1] == '/SBC1.BIN' and (C1[0] <= op[2] + OVL < C1[1] or C1B[0] <= op[2] + OVL < C1B[1] or op[2] + OVL in (OPP_SITE, PL1_SITE)): return True
     return False
 
 

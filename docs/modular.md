@@ -9,7 +9,7 @@ près**.
 | `unlock` | Tout débloqué | INIT (valeurs de départ), MAIN_SEL 0x80063EA8 (riders sélectionnables avec une ancienne sauvegarde) |
 | `special` | Planches SPECIAL partout | MAIN_SEL 0x8005B0C4 + lectures de 0x80057442 |
 | `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` ; v112 : mode écrit sur l'écran BOARDER (MAIN_SEL 0x800627B8, code 0x80079020–0x800790B8 et 0x8007A044–0x8007A074, `remix/hmlabel.py`) ; v128 : déblocage à la fin du HARD (ENDING 0x8005D32C–0x8005D37C, bit 4 de 0x80057446, `remix/hmorder.py`) ; v130 : hub juste avec Boss en noir (`remix/hmhub.py`) |
-| `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py ; le vrai Boss de l'ordinateur, v116 : remix/bosscpu.py ; Gray et Snowman sur le podium de fin, v129 : remix/endpodium.py) | caves de l'exe, MAIN_SEL, SBC1/SBC2 (dont 0x800613CC et 0x80072FBC, v116), EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
+| `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py ; le vrai Boss de l'ordinateur, v116 : remix/bosscpu.py ; Gray et Snowman sur le podium de fin, v129 : remix/endpodium.py ; Jicchi, Nick et Kelly en Compétition avec `crew`, v131) | caves de l'exe, MAIN_SEL, SBC1/SBC2 (dont 0x800613CC et 0x80072FBC, v116), EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
 | `outfits` | Tenues cachées de Cindy et Irin | MAIN_SEL (grandit : déplacé à la fin de SBCMOVE.STR, coupée), exe |
 | `max` | Stats MAX | MAIN_SEL + écrans de course |
 | `air` | Figures en l'air | overlays de course |
@@ -1968,6 +1968,49 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   identiques au pixel près à celles du disque non corrigé (Jicchi, Nick, Kelly, planche perso sur les 21 places).
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
+
+v131 : **Jicchi, Nick et Kelly jouables en Compétition** (`crew` + `riders` : `remix/crew.py`, `remix/bosscpu.py`,
+`remix/endvoice.py`)
+- Le propriétaire : « pourquoi Jicchi, Nick et l'autre ne sont pas utilisables en compétition ? ». `crew.MODES` ne les
+  ouvrait qu'en Free Style, Big Air, Half-pipe et Board Park : la Compétition charge le joueur ailleurs, et un alias
+  garde g_rider = son rider de base (Yaggi, Jin, Cindy) : le joueur Jicchi aurait été à la place 0 avec, en face, le
+  CPU de la place 4… Jicchi.
+- Ce que fait le jeu : func_8001CCE0 (appelée par func_8001C7B8 pour les modes 0 et 1 ; ctx en s2, épreuve en s3 :
+  0 / 1 = 1re épreuve, 2 = Boarder Cross) charge le modèle FR/1P (0x8001D07C, 1re épreuve), la texture FRMx_yz.FBD
+  (0x8001D14C), au Boarder Cross le « bundle » PLAYERn.DAT (n = g_rider : le modèle détaillé du joueur à sa place,
+  les modèles simples des autres, qui lisent leur zone d'ENEMY1.FBD) ; SBC2 donne à chaque place le modèle n° place + 1
+  du bundle (0x800666EC). Places : YAGGI JIN CINDY IRIN JICCHI NICK KELLY BOSS.
+- Principe (celui du joueur Boss de v116, généralisé) : alias k (1..3) de base b = k - 1, le joueur est à la place b,
+  le CPU de la place q = b + 4 devient le rider de base ; les places b et q échangent leurs rôles.
+  - `crew` : MODES + modes 0 et 1 (Compétition), seulement si `riders` est actif (mot 0x8001D078 patché, routine `arc`
+    appelée par `aval` / `amode`) ; func_8001CCE0 : 0x8001D07C (modèle) et 0x8001D14C (texture, 1re épreuve
+    seulement) vont au chargeur `ld` de crew (`ldcm` / `ldct` ; t9 = g_jacket & 1 pour la 2e tenue). Au Boarder Cross
+    la texture de base reste (c'est celle du CPU de base, voir `sl2`). Deux sites de plus dans `toggle_sites`
+    (bloc des interrupteurs : 5 mots de plus, fin 0x801F29AC). Nouvelle cave : le milieu inutilisé de la fonction
+    morte de `skipq` (0x800292A0..0x80029320 ; vérifié par un assert sur skipq.SK / SK_END).
+  - `riders` (bosscpu) : `ali` (t1 = q, ou 0 : crochet de crew posé et ALIASV = g_rider + 1) ; SBC2 : `sl2` (modèles
+    du bundle b <-> q : le joueur a le modèle simple de l'alias, le CPU q le modèle détaillé du rider de base avec sa
+    texture), `eff` (réglages : le CPU q prend ceux de b, le joueur ceux de q, comme `rpg` en Free Style), `bp2`
+    (plaques du Boarder Cross), `endsw` (b <-> q dans la liste du podium : le joueur monte avec ED_CHR51 / 61 / 71) ;
+    SBC1 : `c1` (niveau du CPU q = celui de b), `bp1` (plaques des résultats). Trois caves de plus (fonctions mortes
+    vérifiées) : SBC2 0x800610E0..0x80061214 et 0x80063168..0x80063208, SBC1 0x80068D64..0x80068E78.
+  - Fin (`endvoice`) : avec un alias, l'annonceur dit « great » (comme pour Boss, Gray, Snowman) au lieu du nom du
+    rider de base, puis la célébration du rider de base (crew donne déjà aux alias la voix de leur base en course).
+    Test `ena` après les données de la 2e fonction morte d'ENDING (0x8006268C ; la 1re est pleine).
+- Piège trouvé en jeu : l'échange des plaques lisait `lhu v1` puis écrivait `sh v1` juste après : délai de chargement
+  du R3000 (l'ancienne valeur de v1 est écrite). Plaque du joueur illisible (« RECORD RANK ») ; ordre corrigé.
+- Vérifié dans Beetle PSX, tous les mods, Jicchi (tenue 1) : écran BOARDER de la Compétition avec les 10 riders ;
+  1re épreuve : modèle et veste jaune de Jicchi pendant la descente et le saut, résultats JICCHI pour le joueur et
+  YAGGI (3e) pour le CPU 4 ; Boarder Cross : Jicchi au départ à côté du CPU Yaggi (modèle détaillé, tee-shirt rose),
+  radar (tête de Jicchi encadrée, Yaggi en 2e), résultats et classement des points ; dernière manche forcée (manche
+  8, places des 8 manches précédentes posées) : podium Jicchi 1er (son modèle de fin), Yaggi 2e, Kelly 3e, résultats,
+  CONGRATULATIONS, générique sans plantage ; « great » joué à la place du nom (adresse de retour 0x8005C658 gardée
+  par `exp`). Nick et Kelly : modèle et plaque en 1re épreuve.
+- Limites : l'alias n'est pas dans la sauvegarde de la Compétition (bloc de 0xC4 octets plein) : après un LOAD, on
+  continue avec le rider de base (ou avec l'alias choisi plus tôt dans la session, si sa base est le rider
+  sauvegardé). Au Boarder Cross la 2e tenue de l'alias n'est pas montrée (modèle simple, couleurs d'ENEMY1). Sur le
+  podium, le CPU du rider de base porte la tenue g_jacket du joueur (palettes de fin choisies par g_rider). Non
+  vérifiés : Batocera, Remix US, écoute du « great » (même son que pour Boss, v85).
 
 v130 : **HARD / MIRROR / HARD MIRROR sur le hub de la Compétition aussi avec Boss en noir** (`hardmirror`,
 `remix/hmhub.py` § 5)

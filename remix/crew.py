@@ -106,7 +106,10 @@ CAVES = [(0x80028D04, 0x80028D3C),          # (v68: 0x80013940..0x80013A34 given
          # v100: small unreferenced functions (same check)
          # (0x8001ED20, 0x8001ED38), (0x8003C178, 0x8003C190): v129, entrées des modèles de fin de Gray / Snowman (endpodium.py)
          (0x80028E90, 0x80028EA4), (0x80028EB8, 0x80028ECC), (0x80028EF4, 0x80028F08),
-         (0x80042720, 0x80042730), (0x800409E0, 0x800409F0), (0x8003CCCC, 0x8003CCDC), (0x8002ED70, 0x8002ED80)]
+         (0x80042720, 0x80042730), (0x800409E0, 0x800409F0), (0x8003CCCC, 0x8003CCDC), (0x8002ED70, 0x8002ED80),
+         # v130: the unused middle of skipq's dead function (0x800291CC..0x8002934C: its code ends at 0x8002929C, its data
+         # starts at 0x8002932C, remix/skipq.py; checked in ops())
+         (0x800292A0, 0x80029320)]
 # v100: grown with their unreferenced neighbours (small libgte / libgs functions, same check): 0x8002024C..0x8002026C,
 # 0x800203E0..0x80020400, 0x8002F644..0x8002F6D8, 0x8002C48C..0x8002C49C, 0x8003120C..0x80031230, 0x80031280..0x800312C4
 DATA2 = 0x8003EE98; DATA2_END = 0x8003EF00             # menu models: file entries, rectangles, state
@@ -136,7 +139,13 @@ TEN = DATA + 0xD8; MAX_FLAG = 0x8002957C                        # a stat of 10 (
 VOICE_AT, SFX_PITCH, VOICE16 = 0x80016CF8, 0x80058300, 0x10000
 VOICE_SEMI = [-1.5, -4, 3]
 BASE = [0, 1, 2]
-MODES = (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 8)   # Free Style (1P, 2P), Big Air, Halfpipe, Board Park (Big Air Master: Yaggi only)
+MODES = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 8)   # Competition (v130: 1st stage, Boarder Cross; only
+# with `riders` on, see arc), Free Style (1P, 2P), Big Air, Halfpipe, Board Park (Big Air Master: Yaggi only)
+# v130, Competition: the player's files come through func_8001CCE0 (ctx in s2, stage in s3: 0 / 1 = 1st stage, 2 =
+# Boarder Cross): model 0x8001D07C (1st stage only) and texture 0x8001D14C go to `ld` (ldcm / ldct). In the Boarder
+# Cross the player's bundle (PLAYERn.DAT) and texture stay the base rider's: remix/bosscpu.py swaps the places.
+COMP_SITES = [(0x8001D07C, 'ldcm'), (0x8001D14C, 'ldct')]
+RIDERS_SITE, RIDERS_OLD = 0x8001D078, 0x8C440078    # patched by `riders` (lw a0, 0x78(v0) -> addiu a0, s4, 0x9C) when on
 STAT_BARS = [(3, 4, 4, 6, 6, 8), (2, 4, 6, 4, 8, 6), (6, 8, 6, 6, 4, 4)]    # BOARDER screen bars (display only)
 SBC2_PARAMS = 0x8008F1F8; SBC2_SLOT = [4, 5, 6]                               # race parameters of the CPU riders
 NAV = 0x80063E7C; FACE = 0x80063324; NAME = 0x800637A4; ENQ = 0x80013BD0
@@ -162,10 +171,15 @@ def routines(race_regs):
     # aval(a0 = rider, a1 = alias) -> v0 = alias if usable in this mode for this rider, else 0 (uses at only)
     S += ['aval:', 'beqz a1, av0', f'lui at, {H(BASEV)}', 'addu at, at, a1', f'lbu at, {L(BASEV)}(at)', 'nop', 'bne at, a0, av0',
           'lui at, 0x8005', 'lw v0, 0x7420(at)', f'lui at, {H(MODESV)}', f'lw at, {L(MODESV)}(at)', 'nop',
-          'srlv at, at, v0', 'andi at, at, 1', 'beqz at, av0', 'nop', 'j acomp', 'nop', 'av0:', 'jr ra', 'move v0, zero']
+          'srlv at, at, v0', 'andi at, at, 1', 'beqz at, av0', 'nop', 'j arc', 'nop', 'av0:', 'jr ra', 'move v0, zero']
     # amode() -> v0 = 1 if the mode allows the new riders and they are won (uses at, a1)
     S += ['amode:', 'lui at, 0x8005', 'lw v0, 0x7420(at)', f'lui at, {H(MODESV)}', f'lw at, {L(MODESV)}(at)', 'nop', 'srlv at, at, v0',
-          'andi at, at, 1', 'bnez at, am1', 'nop', 'jr ra', 'move v0, zero', 'am1:', 'j acomp', 'addiu a1, zero, 1']
+          'andi at, at, 1', 'bnez at, am1', 'nop', 'jr ra', 'move v0, zero', 'am1:', 'j arc', 'addiu a1, zero, 1']
+    # arc (v130; v0 = mode, uses at, v0): the Competition (modes 0, 1) only while `riders` is on (its word at RIDERS_SITE:
+    # the places of the alias and of its base rider are swapped by remix/bosscpu.py), then acomp
+    S += ['arc:', 'sltiu at, v0, 2', 'bnez at, arc1', 'nop', 'j acomp', 'nop',
+          'arc1:', f'lui at, {H(RIDERS_SITE)}', f'lw at, {L(RIDERS_SITE)}(at)', f'lui v0, {RIDERS_OLD >> 16:#x}', f'ori v0, v0, {RIDERS_OLD & 0xffff:#x}',
+          'bne at, v0, arc2', 'nop', 'jr ra', 'move v0, zero', 'arc2:', 'j acomp', 'nop']
     # acomp(a1) -> v0 = a1 if the game is complete (100 % of the progress page) or with the 'unlock' mod, else 0 (uses at, v0)
     # acomp(a1) -> v0 = a1 with the 'unlock' mod, or once the R-E-M-I-X letters of the Board Park are all taken in a run
     # (bit 31 of the saved word 0x80057438, remix/bpletters.py; v60: before, the 100 % of the progress page), else 0
@@ -245,6 +259,9 @@ def routines(race_regs):
           'bne t8, at, ldq1', f'lui at, {H(IDX3)}', 'addu at, at, t0', 'j ld9', f'lh a0, {L(IDX3) - 2}(at)',
           'ldq1:', f'lui at, {H(IDX)}', 'addu at, at, t0', f'lh a0, {L(IDX) + 4}(at)', 'beqz t9, lqx', 'srl t0, t0, 1',
           f'addiu a0, t0, {(ENTO - G_FILES) // 8 - 1}', 'lqx:', 'j ld9', 'nop']
+    # v130, Competition (func_8001CCE0: ctx s2, stage s3; s1 is free there): model (1st stage) / texture (not in the
+    # Boarder Cross, s3 = 2), t9 = g_jacket (0x8005740C) & 1 like bossout's bt hooks (2nd outfit)
+    S += ['ldct:', 'addiu at, zero, 2', 'beq s3, at, ldc9', 'lui t9, 0x8005', 'lh t9, 0x740c(t9)', 'nop', 'andi t9, t9, 1', 'ldcm:', 'move s1, s2', 'j ld', 'addiu t7, s2, 0x24', 'ldc9:', f'j {ENQ}', 'nop']
     # Cindy (rider 2) in her ending outfit (hidden outfit flag, jacket 3; v58): its own model / texture files
     S += ['ldg:', 'j ld9', 'nop'] if not bossout.CG_ON else ['ldg:', 'lui at, 0x8005', 'lh t0, 0x7408(at)', 'lh t1, 0x742A(at)', 'lh t2, 0x740C(at)', 'addiu t0, t0, -2', 'bnez t0, lgx',
           'addiu t2, t2, -3', 'beqz t1, lgx', 'nop', 'bnez t2, lgx', 'addiu t1, s1, 0x10', 'bne a2, t1, lg1', 'nop',
@@ -515,7 +532,7 @@ def place(S):
 
 
 # block starts for place(); nx and mdq are not fallen into (an unconditional jump comes before them)
-TOP = bossout.TOP | {'ldg', 'ldq', 'rcol', 'rclut', 'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'mstart', 'mspu', 'mdec', 'lzd', 'mpre', 'mrd', 'mcan', 'mpq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'mp1', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'vp16', 'vpm', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
+TOP = bossout.TOP | {'arc', 'ldct', 'ldg', 'ldq', 'rcol', 'rclut', 'aval', 'amode', 'setcur', 'navH2', 'fwH2', 'nwH2', 'rpv', 'rpg', 'msb', 'navH', 'fwH', 'nwH', 'ld24', 'mreq', 'mstart', 'mspu', 'mdec', 'lzd', 'mpre', 'mrd', 'mcan', 'mpq', 'munsh', 'mshow', 'mdl', 'mdq', 'mpoll', 'mp1', 'wup', 'strip', 'stl', 'stp', 'acomp', 'fwx', 'nwx', 'vp16', 'vpm', 'cinit', 'ccom'} | {f'bar_{r}_{x}' for _, r, x in BARS} | {f'rp_{r}' for r in ('s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7')}
 
 
 # ---------------------------------------------------------------------------------------------------- disc layout
@@ -596,6 +613,7 @@ def patches(fs_read, placed):
     for a, r, x in BARS:
         assert w_ms(a) == 0x00021080 and w_ms(a + 4) & 0xffe0ffff == 0x00401021, hex(a); P.append(('/MAIN_SEL.BIN', a, J(3, lb[f'bar_{r}_{x}'])))
     for a, o in LOAD_SITES: assert w_ex(a) == J(3, ENQ), hex(a); P.append(('/SCES_009.92', a, J(3, lb['ld%x' % o])))
+    for a, lab in COMP_SITES: assert w_ex(a) == J(3, ENQ), hex(a); P.append(('/SCES_009.92', a, J(3, lb[lab])))
     assert w_ms(CINIT) == 0x3c028005 and w_ms(CCOM) == 0x3c018005
     P += [('/MAIN_SEL.BIN', CINIT, J(2, lb['cinit'])), ('/MAIN_SEL.BIN', CINIT + 4, 0x3c028005),
           ('/MAIN_SEL.BIN', CCOM, J(2, lb['ccom'])), ('/MAIN_SEL.BIN', CCOM + 4, 0x3c018005)]
@@ -654,6 +672,8 @@ def ops(disc):
     rd = disc.read_file
     import vs2p
     fl = files(rd); blobs = fl + [bytes(M_SIZE)] * 3 + [vs2p.to_p2(fl[2 * k]) for k in range(3)] + [bytes(M_SIZE)] * 2 + cg_files(rd) + [bytes(17428)] * 3; first, placed = layout(blobs)
+    import skipq
+    assert skipq.SK <= 0x800292A0 and skipq.SK_END - 0x20 >= 0x80029320   # v130: the cave taken in skipq's dead function
     out = []
     for f, a, new in patches(rd, placed):
         o = (a - EXE_BASE) if f == '/SCES_009.92' else (a - OVL)
