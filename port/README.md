@@ -590,6 +590,14 @@ lus et les erreurs vont dans `cb2native.log`) :
   place ; un PNG `cb2slot` sur la même place passe avant) ou `non` ; pas deux fois si un PNG `cb2slot` identique est déjà
   posé (l'éditeur du site exporte la planche d'une carte avec sa place). Une carte sans planche ne change rien (même
   `--hash`). Vérifié : 465 secteurs identiques à `board.js` (carte et `planche_perso=`), planche sur l'écran BOARD.
+  **Jicchi, Nick et Kelly** (Remix, mod crew ; 9 décembre 2026) : leur modèle de course est celui de l'ordinateur
+  (`cpurider.model`), dont la planche est peinte dans la texture du rider (deux faces 4 bpp 128 × 32, v 192..255,
+  palettes 22 et 23) : la planche choisie, que la course envoie en mémoire vidéo pour tous (8 bpp en 512,0, palette
+  768,495 ; joueur 2 : 512,64 et 768,502), ne s'y affichait jamais (hub : la planche choisie ; course : la leur). Quand
+  des planches sont posées, leurs polygones de planche (modèle du joueur 1 et copie du joueur 2, ENT et ENT3 de
+  `crew.py`) sont tournés vers la planche choisie, comme ceux des modèles FR/1P (`crew_boards`). Pas avec
+  `--perso-dump` (comparaison au site, qui ne le fait pas encore). Gray et Snowman gardent leur planche : le jeu ne
+  leur ouvre pas l'écran BOARD (planche « sp » fixe, d'une autre forme).
 
 Dossiers vides ou absents : même `--hash` qu'avant. En test (`--headless`), les dossiers ne sont lus qu'avec
 `--perso dossier/` ; `--perso-ini ligne` applique une ligne de `cb2native.ini` (`costume_gray=x.cb2skin.json`) ;
