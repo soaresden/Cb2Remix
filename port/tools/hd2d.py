@@ -156,10 +156,10 @@ CATALOGUE = [
     ('KELLY', 'marker', (384, 256, 0, 880, 465, 0, 176, 48, 12), 0xbb002839, 'bandeau12'),
     ('CINDY', 'marker', (384, 256, 0, 880, 465, 48, 176, 40, 12), 0x91b43993, 'bandeau12'),
     ('BOSS', 'marker', (384, 256, 0, 880, 465, 88, 176, 40, 12), 0x29352bd1, 'bandeau12'),
-    # GRAY et SNOWMAN : autre dessin (bâton gras, plus bas sur la feuille) ; Archivo Black (0,77 / 0,65, la meilleure en
-    # moyenne des polices libres essayées)
-    ('GRAY', 'archivo', (384, 256, 0, 880, 465, 188, 239, 38, 12), 0xff3afb6f, 'nom_gs'),
-    ('SNOWMAN', 'archivo', (384, 256, 0, 880, 465, 120, 239, 61, 12), 0xa666ae26, 'nom_gs'),
+    # GRAY et SNOWMAN : autre dessin dans le jeu (bâton gras, plus bas sur la feuille), redessinés dans la police des autres
+    # noms à la demande du propriétaire (« Gray est pas dans la même police ») ; famille à part (paramètres mesurés sur eux)
+    ('GRAY', 'knewave', (384, 256, 0, 880, 465, 188, 239, 38, 12), 0xff3afb6f, 'nom_gs'),
+    ('SNOWMAN', 'knewave', (384, 256, 0, 880, 465, 120, 239, 61, 12), 0xa666ae26, 'nom_gs'),
     ('RECORD', 'marker', (384, 256, 0, 944, 460, 144, 0, 48, 12), 0x9d59b943, 'etiq'),
     ('HALFPIPE', 'changa', (512, 0, 0, 768, 452, 0, 176, 112, 24), 0x6e6dc0ae, 'titres'),
     ('FREE STYLE', 'changa', (512, 256, 0, 768, 451, 0, 0, 128, 24), 0xed9a08a6, 'titres'),
@@ -253,7 +253,7 @@ CATALOGUE += [('TOUR COMPETITION', 'luckiest', FIN + (768, 460, 0, 24, 176, 16),
               ('PLACE', 'bangers', FIN + (832, 460, 208, 56, 40, 16), 0x1297bbdf, 'fin_phrase')]
 # phrases au pinceau penché vers la droite (CONGRATULATIONS!, You came in, SEE YOU...) : la pente n'améliore presque pas le
 # recouvrement (0,46 -> 0,50), la mesure les laissait droites ; pentes imposées
-PENTES = {'fin_bravo': (0.2, 0.25, 0.3, 0.35), 'fin_phrase': (0.2, 0.25, 0.3, 0.35, 0.4)}
+PENTES = {'fin_bravo': (0.2, 0.25, 0.3, 0.35), 'fin_phrase': (0.2, 0.25, 0.3, 0.35, 0.4), 'nom_gs': (0,)}   # nom_gs : penché comme Knewave, comme KELLY / BOSS (l'ajustement le redressait)
 PLACES = ('1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th')
 CATALOGUE += [(t, 'knewave', FIN + (784, 460, 24 * k, 40, 24, 16), ATLAS, 'fin_place') for k, t in enumerate(PLACES)]        # par manche
 CATALOGUE += [(t, 'knewave', FIN + (848, 460, 32 * k, 0, 32, 24), ATLAS, 'fin_place/gros') for k, t in enumerate(PLACES)]    # You came in
@@ -360,9 +360,11 @@ CATALOGUE += [
     # GO!! (même lettrage que READY : dégradé clair, contour sombre imposé)
     dict(text='GO!!', font='knewave', r=(384, 256, 0, 768, 461, 0, 48, 80, 32), zone=(0, 0, 80, 32), fond=lambda c: c.max(-1) < 12,
          force=dict(orad=1.0, sdx=1, sdy=1, shadow=(7, 6, 6)), fam='ready'),
-    dict(text=['Now Loading...', 'Now Loading..', 'Now Loading.', 'Now Loading'], font='comicrelief', r=LOAD_D, zone=(0, 14, 154, 32), texte=[0x7fff], tol=6, fam='chargement'),
-    dict(text='COMMAND', font='comicrelief', r=LOAD_G, zone=(9, 168, 114, 21), texte=[0x7fff], tol=6, fam='chargement'),
-    dict(text=['↑+', '↓+'], font='liberation', r=LOAD_G, zone=(46, 188, 40, 34), texte=[0x7fff], tol=6, fam='chargement/fleche'),
+    # textes blancs des chargements : sans ombre (le jeu n'en a pas ; l'ombre mesurée, 2 x 1 texels, salissait COMMAND et
+    # doublait la flèche sur les photos claires, le propriétaire le 2026-12-09 : « c'est mal fait »)
+    dict(text=['Now Loading...', 'Now Loading..', 'Now Loading.', 'Now Loading'], font='comicrelief', r=LOAD_D, zone=(0, 14, 154, 32), texte=[0x7fff], tol=6, fam='chargement', force=dict(sdx=0, sdy=0)),
+    dict(text='COMMAND', font='comicrelief', r=LOAD_G, zone=(9, 168, 114, 21), texte=[0x7fff], tol=6, fam='chargement', force=dict(sdx=0, sdy=0)),
+    dict(text=['↑+', '↓+'], font='liberation', r=LOAD_G, zone=(46, 188, 40, 34), texte=[0x7fff], tol=6, fam='chargement/fleche', force=dict(sdx=0, sdy=0)),
     dict(text=['R2', 'R1', 'L2', 'L1'], font='noto', r=LOAD_G, zone=(86, 188, 52, 34), fond=('lum', 6), fam='chargement/touche',
          sauf=[0x1531ed63, 0x4cadbc36, 0x34c3e130, 0x4b8c79f6]),     # (4b8c79f6 : l'écran titre américain, sans touche à cette place)
     # touches placées autrement : L2 de METHOD (commence plus à gauche), R1 L1 de TWEAK (L1 à cheval sur les deux images)

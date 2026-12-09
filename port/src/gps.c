@@ -721,6 +721,12 @@ void gps_tick(int ovl, int wide) {
     u32 segs = r32(o->segs), r0 = r32(o->riders);
     if (!ptr_ok(segs) || !ptr_ok(r0)) { V[vcur].on = 0; return; }
     if (!ptr_ok(r32(segs + 32))) { V[vcur].on = 0; return; }    /* sol pas encore relogé (chargement de la piste) */
+    /* Boarder Cross : plus de GPS une fois le joueur arrivé (fiche +102 = ordre d'arrivée, < 0 tant qu'il court) ; il
+     * restait sur le tableau des résultats (le propriétaire, le 2026-12-09 : « toujours le gps dans le menu ? ») */
+    if (ovl == 1 && !gps_pilote) {
+        u32 me = r32(r0 + R_FICHE);
+        if (me >= SBC2_FICHES && me < SBC2_FICHES + 8 * FICHE_SIZE && s16r(me + 102) >= 0) { V[vcur].on = 0; hvalid = mvalid = 0; hn = 0; return; }
+    }
     u32 sig = track_sig(segs);
     if (!T.ok || T.segs != segs || T.ovl != ovl || T.track != s16r(G_TRACK) || T.n != (int)r32(segs - 4) || T.sig != sig) {
         LOCK_W(); build(ovl, segs); T.sig = sig; UNLOCK_W();
