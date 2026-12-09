@@ -8,7 +8,7 @@ près**.
 |---|---|---|
 | `unlock` | Tout débloqué | INIT (valeurs de départ), MAIN_SEL 0x80063EA8 (riders sélectionnables avec une ancienne sauvegarde) |
 | `special` | Planches SPECIAL partout | MAIN_SEL 0x8005B0C4 + lectures de 0x80057442 |
-| `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` ; v112 : mode écrit sur l'écran BOARDER (MAIN_SEL 0x800627B8, code 0x80079020–0x800790B8 et 0x8007A044–0x8007A074, `remix/hmlabel.py`) ; v128 : déblocage à la fin du HARD (ENDING 0x8005D32C–0x8005D37C, bit 4 de 0x80057446, `remix/hmorder.py`) |
+| `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` ; v112 : mode écrit sur l'écran BOARDER (MAIN_SEL 0x800627B8, code 0x80079020–0x800790B8 et 0x8007A044–0x8007A074, `remix/hmlabel.py`) ; v128 : déblocage à la fin du HARD (ENDING 0x8005D32C–0x8005D37C, bit 4 de 0x80057446, `remix/hmorder.py`) ; v130 : hub juste avec Boss en noir (`remix/hmhub.py`) |
 | `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py ; le vrai Boss de l'ordinateur, v116 : remix/bosscpu.py ; Gray et Snowman sur le podium de fin, v129 : remix/endpodium.py) | caves de l'exe, MAIN_SEL, SBC1/SBC2 (dont 0x800613CC et 0x80072FBC, v116), EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
 | `outfits` | Tenues cachées de Cindy et Irin | MAIN_SEL (grandit : déplacé à la fin de SBCMOVE.STR, coupée), exe |
 | `max` | Stats MAX | MAIN_SEL + écrans de course |
@@ -1968,6 +1968,28 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   identiques au pixel près à celles du disque non corrigé (Jicchi, Nick, Kelly, planche perso sur les 21 places).
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
+
+v130 : **HARD / MIRROR / HARD MIRROR sur le hub de la Compétition aussi avec Boss en noir** (`hardmirror`,
+`remix/hmhub.py` § 5)
+- Le propriétaire : partie en HARD avec Boss (costume perso « Arctique » du portage), hub sans HARD en haut à droite
+  (capture : Boss, White Resort, bandeau JICCHI NICK KELLY UNLOCKED). Reproduit avec sa carte (copie) : choisir Boss,
+  puis sa 2e tenue sur l'écran WEAR (Boss en noir ; « Arctique » habille cette tenue), revenir au hub : plus de mode
+  affiché. Même chose sans le portage ni costume perso, en HARD, MIRROR et HARD MIRROR ; Boss en tenue 1 : affiché.
+- Cause : les grands mots et les flammes de hmhub (v119) sont dans la colonne de texture de Boss (MAIN_SEL.FBD x 640..703,
+  y 256..511). Pour montrer Boss en noir, `crew.mshow` remplace toute la colonne par sa texture (l'originale gardée à
+  MENU_SAVE + 0x404) ; le hub ne la remettait pas. Pas d'autre place libre de 32 x 64 + 16 x 80 demi-mots dans
+  MAIN_SEL.FBD (le Remix a pris x 832..1023, y 320..383).
+- Correctif : sur le hub (appel x = 205 de hmhub), si MENU_SAVE = MENU_SHOWN + 4 ou + 12 (Boss en noir montré) et si
+  le 5e mot de `crew.munsh` est bien là (crew peut être coupé), `crew.munsh` remet la colonne d'origine et REDO = 1
+  (mot après les listes du hub, dans les données de MAIN_SEL : 0 à chaque chargement). Le jeu ne refait pas le modèle
+  en revenant sur BOARDER (c'est `crew.mdl` qui le montre, au changement de rider) : hmtx (chaque image de l'écran
+  BOARDER), si REDO, le remet à 0 et appelle `crew.mshow(4)`. 42 mots de plus dans options_sign réécrite (3 libres),
+  adresses de munsh / mshow prises dans `crew.LABELS` (vérifiées contre les ops `crew` du paquet).
+- Vérifié dans le portage (disque de test des 25 mods du propriétaire, sa carte en copie, costume « Arctique ») : HARD,
+  MIRROR, HARD MIRROR sur le hub après Boss en noir, Boss en noir / « Arctique » de nouveau sur BOARDER et WEAR puis le
+  hub encore juste, course de la manche 1 avec Boss « Arctique » ; disque sans crew (hardmirror, touches, options) :
+  hub en HARD normal. Paquet : seuls `hardmirror` (556 ops), `sign`, `sign_r` changent ; JS = Python identiques.
+  Non vérifié : Batocera.
 
 v129 : **Gray et Snowman sur le podium de fin de la Compétition, avec leur propre modèle** (`riders`,
 `remix/endpodium.py`, op calculée `endmdl`)

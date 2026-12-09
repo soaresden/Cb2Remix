@@ -34,6 +34,15 @@
 #    (toutes catégories et types ; leurs images vont jusqu'à x 655)) : page 640,256 : grands mots x 656..687,
 #    y 448..511 ; flammes x 688..703, y 368..447 ; page 896,256 : petits mots x 928..959, y 352..383 ; palettes
 #    x 928..991, y 344..346.
+# 5. Boss en noir (v131). Les grands mots et les flammes sont dans la colonne de texture de Boss (x 640..703,
+#    y 256..511). Quand Boss en noir (2e tenue, mod crew : remix/bossout.py) est montré sur l'écran BOARDER ou WEAR,
+#    crew.mshow remplace toute cette colonne par sa texture (et en garde l'originale à MENU_SAVE + 0x404) ; elle y
+#    restait en revenant au hub : plus de HARD / MIRROR en haut à droite (vu par le propriétaire : Boss « Arctique »,
+#    costume perso du portage qui habille cette tenue ; même chose sans le portage). Le hub ne montre pas le modèle :
+#    hmhub (appel x = 205) remet d'abord la colonne d'origine par crew.munsh (une fois : MENU_SAVE = 0 ensuite ;
+#    l'écran BOARDER refait mshow s'il remontre Boss en noir), seulement si MENU_SAVE dit « modèle 4 » (Boss en noir)
+#    et si munsh est bien là (un de ses mots vérifié : crew peut être coupé). Pas d'autre place libre de cette taille
+#    dans MAIN_SEL.FBD (32 x 64 + 16 x 80 demi-mots).
 import os, struct
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -280,15 +289,40 @@ def osign_code():
         'jr ra', 'addiu v0, a1, 0x28']
 
 
-def label_code():
+def boss_fix(cr):
+    """Boss en noir dans la colonne de Boss (crew : MENU_SAVE = MENU_SHOWN + 4, ou + 12 avec la palette de la 2e
+    tenue) -> crew.munsh y remet la texture d'origine, et REDO = 1 (§ 5) ; garde v0 (p) et a0 (ots)"""
+    if cr is None: return []
+    import crew
+    munsh = cr['munsh']; w = asm([f'lw s0, {crew.L(crew.MENU_SAVE)}(at)'], 0)[0][0][1]       # 5e mot de munsh (crew.routines)
+    k4 = crew.MENU_SHOWN + 4
+    return [f'lui t0, {_hi(crew.MENU_SAVE):#x}', f'lw t1, {_lo(crew.MENU_SAVE)}(t0)', f'lui t2, {_hi(k4):#x}', f'addiu t2, t2, {_lo(k4)}',
+            'subu t1, t1, t2', 'addiu t2, zero, -9', 'and t1, t1, t2', 'bnez t1, hb9',
+            f'lui t0, {_hi(munsh + 16):#x}', f'lw t1, {_lo(munsh + 16)}(t0)', f'lui t2, {w >> 16:#x}', f'ori t2, t2, {w & 0xffff:#x}',
+            'bne t1, t2, hb9', 'nop',
+            'addiu sp, sp, -0x20', 'sw ra, 0x10(sp)', 'sw v0, 0x14(sp)', 'sw a0, 0x18(sp)', f'jal {munsh:#x}', 'nop',
+            'lui t0, %hi(redo)', 'addiu t1, zero, 1', 'sw t1, %lo(redo)(t0)',
+            'lw ra, 0x10(sp)', 'lw v0, 0x14(sp)', 'lw a0, 0x18(sp)', 'addiu sp, sp, 0x20', 'hb9:']
+
+
+def boss_redo(cr):
+    """écran BOARDER (hmtx, chaque image) : REDO -> crew.mshow(4) remontre Boss en noir (le jeu ne refait pas le
+    modèle en revenant du hub : c'est crew.mdl, au changement de rider, qui le montre) ; garde a1 (p)"""
+    if cr is None: return []
+    return ['lui t0, %hi(redo)', 'lw t1, %lo(redo)(t0)', 'nop', 'beqz t1, hr9', 'nop', 'sw zero, %lo(redo)(t0)',
+            'addiu sp, sp, -0x20', 'sw ra, 0x10(sp)', 'sw a1, 0x14(sp)', f'jal {cr["mshow"]:#x}', 'addiu a0, zero, 4',
+            'lw ra, 0x10(sp)', 'lw a1, 0x14(sp)', 'addiu sp, sp, 0x20', 'hr9:']
+
+
+def label_code(cr=None):
     """hmhub (depuis osign : v0 = p, a0 ots, a3 x), hmtx / hmtw (jal des sites : a1 = p, s4 = ots) -> hml :
     v1 / a1 = base x / y, t7 = table des listes (3 pointeurs : HARD, MIRROR, HARD MIRROR) ; sortie hx : v0 = a1 = p,
-    a2 = 0, a3 = 1 (a0 = s4 pour les deux écrans)"""
+    a2 = 0, a3 = 1 (a0 = s4 pour les deux écrans) ; cr : adresses de crew.munsh / mshow (§ 5)"""
     bx, by = BOARDER_XY; wx, wy = WEAR_XY
     return [
-        'hmhub:', 'addiu t0, zero, 205', 'bne a3, t0, hx', f'addiu v1, zero, {HUB_X}', 'lui t7, %hi(tabh)',
+        'hmhub:', 'addiu t0, zero, 205', 'bne a3, t0, hx', 'nop', *boss_fix(cr), f'addiu v1, zero, {HUB_X}', 'lui t7, %hi(tabh)',
         'addiu t7, t7, %lo(tabh)', 'b hmc', f'addiu a1, zero, {HUB_Y}',
-        'hmtx:', f'addiu v1, zero, {bx}', 'b hme', f'addiu t0, zero, {by}',
+        'hmtx:', *boss_redo(cr), f'addiu v1, zero, {bx}', 'b hme', f'addiu t0, zero, {by}',
         'hmtw:', f'addiu v1, zero, {wx}', f'addiu t0, zero, {wy}',
         'hme:', 'move v0, a1', 'move a1, t0', 'move a0, s4', 'lui t7, %hi(tabs)', 'addiu t7, t7, %lo(tabs)',
         'hmc:', f'lui t0, {_hi(G_HARD):#x}', f'lhu t1, {_lo(G_HARD)}(t0)', f'lhu t2, {_lo(G_MIRROR)}(t0)',
@@ -337,18 +371,26 @@ def _lists(fn, org):
     return data
 
 
-def assemble():
+def crew_addr(disc):
+    """adresses de crew.munsh et crew.mshow (crew.LABELS, posé par crew.ops ; build_package.py le fait passer avant)"""
+    import crew
+    if not getattr(crew, 'LABELS', None): crew.ops(disc)
+    return {k: crew.LABELS[k] for k in ('munsh', 'mshow')}
+
+
+def assemble(cr=None):
     """-> [(adresse, mot)], labels"""
-    lines = osign_code() + label_code()
+    lines = osign_code() + label_code(cr)
     cnt, tabh, tabs = HUB_DATA[0], HUB_DATA[0] + 4, SMALL_DATA[0]
+    hd = [0] + _lists(hub_sprites, tabh); sd = _lists(small_sprites, tabs)
+    redo = cnt + 4 * len(hd); hd.append(0)                  # REDO (§ 5), dans les données de MAIN_SEL : 0 à chaque chargement
     m = {'%hi(tabh)': hex(_hi(tabh)), '%lo(tabh)': _lo(tabh), '%hi(tabs)': hex(_hi(tabs)), '%lo(tabs)': _lo(tabs),
-         '%hi(cnt)': hex(_hi(cnt)), '%lo(cnt)': _lo(cnt)}
+         '%hi(cnt)': hex(_hi(cnt)), '%lo(cnt)': _lo(cnt), '%hi(redo)': hex(_hi(redo)), '%lo(redo)': _lo(redo)}
     def sub(l):
         for k, v in m.items(): l = l.replace(k, str(v))
         return l
     words, lab = asm([sub(l) for l in lines], OSIGN, {'hook': HOOK})
     assert words[-1][0] < HOOK, hex(words[-1][0])
-    hd = [0] + _lists(hub_sprites, tabh); sd = _lists(small_sprites, tabs)
     words += [(cnt + 4 * i, w) for i, w in enumerate(hd)] + [(tabs + 4 * i, w) for i, w in enumerate(sd)]
     assert cnt + 4 * len(hd) <= HUB_DATA[1] and tabs + 4 * len(sd) <= SMALL_DATA[1], (len(hd), len(sd))
     return words, lab
@@ -381,7 +423,7 @@ def ops(disc):
     assert struct.unpack_from('<8H', ms, WOBBLE - OVL) == (0, 15, 30, 20, 16, 12, 8, 0)
     assert wm(SITE) == SITE_OLD and wm(SITE + 4) == 0x00003021                            # move a0, s4 / move a2, zero
     assert wm(SITE2 - 4) == SITE_OLD and wm(SITE2) == SITE2_OLD and wm(SITE2 + 4) == 0x24070001
-    words, lab = assemble()
+    words, lab = assemble(crew_addr(disc))
     J = lambda op, t: (op << 26) | (t >> 2 & 0x3ffffff)
     out = [['w', MS, a - OVL, wm(a), w] for a, w in words]
     out += [['w', MS, HOOK - OVL, HOOK_OLD, J(2, lab['hmhub'])],
