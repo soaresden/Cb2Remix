@@ -1967,6 +1967,28 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
 
+v126 : **soucoupe de Gray propre en Boarder Cross** (`riders`, `remix/graybx.py`)
+- Le propriétaire : « pourquoi ma planche soucoupe est devenue moche » (portage, pause en course). Pas une régression de
+  v125 : v124 donne les mêmes images au pixel près, dans Beetle comme dans le portage, avec ou sans costume ni planche
+  perso, et un disque unlock + special + riders + skipq aussi. Seulement en Boarder Cross (2e épreuve) : Big Air et
+  Free Style étaient justes.
+- Cause : en Boarder Cross, le joueur Gray a le modèle de Free Style (GRAY.PMD) dont la texture est rangée dans la zone de
+  la place 6 d'ENEMY1 (page 7 gauche, x 448..479, palettes 507 / 508, `remix.bundles`). Après ENEMY1,
+  sbc2_upload_rider_tex (0x80066A38) envoie la planche (y 192) et la tenue (y 224) de chaque adversaire en
+  x = 384 + 32 (place - 4) avec leurs palettes en (864 / 880, 494 + 2 c), c = place + 1 pour les places 4..6 : pour la
+  place 6, x 448 et ligne 508, soit les lignes 192..255 de la texture de Gray et ses palettes 864 / 880. Les 48
+  polygones de sa soucoupe (v >= 192) y lisaient la planche et la tenue de l'adversaire 6. Snowman n'utilise pas ces
+  lignes (v <= 191). Et l'adversaire de la place 6 a le modèle de la place 5 (page 6, palettes 506), dont la zone n'était
+  jamais remplie (c'est celle du joueur) : sa planche aussi était fausse.
+- Correctif : joueur Gray (g_rider 5) -> l'adversaire de la place 6 est envoyé à l'emplacement de la place 5 (x 416,
+  palettes 506). SBC2 0x80066A90 `addiu s7, zero, 0x20` -> `jal gx` (11 mots, fin de la fonction morte 0x80072FBC
+  utilisée par `bosscpu`, 0x800730F0..0x8007311C). Ops ajoutées à `riders` par `graybx.merge` (build_package).
+- Vérifié dans Beetle (Compétition, Gray, Boarder Cross de White Resort) : soucoupe grise à bandes jaunes, comme
+  l'icône du hub, sur 4 images consécutives (disque complet et disque minimal) ; VRAM : ligne 508 = palette grise de
+  Gray, planche de l'adversaire 6 en x 416 / ligne 506 ; écran titre « v126 ». Portage : même soucoupe propre (costume
+  et planche perso du propriétaire). Paquet : `riders` = v125 + 12 ops (`graybx`), `sign` / `sign_r` refaits ; le reste
+  est celui de v125. Non vérifié : Batocera, Remix US.
+
 v125 : **planche MAX pour Gray et Snowman** (`boardlist` + `max`, `remix/boardlist.py`, `boardmax.fix_gray`)
 - Le propriétaire : « c'est possible pour gray et snowman qu'on leur propose aussi une planche max ? ». Le jeu ne leur
   ouvre pas l'écran BOARD : leur planche est fixe (hub MAIN_SEL 0x8005B448 `slti v0, v0, 5` : rider 5 ou 6 -> son 6 de
