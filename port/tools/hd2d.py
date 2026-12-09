@@ -155,6 +155,10 @@ CATALOGUE = [
     ('KELLY', 'marker', (384, 256, 0, 880, 465, 0, 176, 48, 12), 0xbb002839, 'bandeau12'),
     ('CINDY', 'marker', (384, 256, 0, 880, 465, 48, 176, 40, 12), 0x91b43993, 'bandeau12'),
     ('BOSS', 'marker', (384, 256, 0, 880, 465, 88, 176, 40, 12), 0x29352bd1, 'bandeau12'),
+    # GRAY et SNOWMAN : autre dessin (bâton gras, plus bas sur la feuille) ; Archivo Black (0,77 / 0,65, la meilleure en
+    # moyenne des polices libres essayées)
+    ('GRAY', 'archivo', (384, 256, 0, 880, 465, 188, 239, 38, 12), 0xff3afb6f, 'nom_gs'),
+    ('SNOWMAN', 'archivo', (384, 256, 0, 880, 465, 120, 239, 61, 12), 0xa666ae26, 'nom_gs'),
     ('RECORD', 'marker', (384, 256, 0, 944, 460, 144, 0, 48, 12), 0x9d59b943, 'etiq'),
     ('HALFPIPE', 'changa', (512, 0, 0, 768, 452, 0, 176, 112, 24), 0x6e6dc0ae, 'titres'),
     ('FREE STYLE', 'changa', (512, 256, 0, 768, 451, 0, 0, 128, 24), 0xed9a08a6, 'titres'),
