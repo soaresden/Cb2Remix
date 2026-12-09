@@ -146,6 +146,126 @@ def _place(blocks, caves, ext=None):
     return words, labels
 
 
+# v132 : les trois limites de la v131 levées.
+# (a) 2e tenue de l'alias au Boarder Cross (`rcl`) : le joueur alias a le modèle simple de sa place q, qui lit les
+#     palettes de la zone de q en VRAM : lignes 503 + 2 k et 504 + 2 k (k = alias - 1, x 768..1023 ; celles
+#     d'ENEMY1.FBD, envoyées par UPLOAD_IMAGE2, puis 864..895 de la 2e ligne par sbc2_upload_rider_tex 0x80066A38 :
+#     ses deux TIM du paquet). sbc2_loadRaceData 0x80064C9C, après les textures des 8 places : 0x80064E20
+#     `jal FREE` (a0 = le paquet, chargé juste avant) -> `jal rcl` : alias actif (`ali`) et veste impaire (g_jacket & 1,
+#     comme les chargeurs de crew) : StoreImage des 2 lignes sur la pile, chaque couleur passée par la règle de
+#     crew.RECOLOR[k] (celle de modular.recolor : tests, matrice >> 4 bornée à 0..31, noir gardé, noir obtenu -> 0x421,
+#     bit 15 gardé ; palettes 22 et 23 sautées, comme modular.crew_tex), LoadImage ; puis `j FREE`. Vérifié en
+#     modifiant la VRAM d'un état : seules ces deux lignes colorent le joueur. Caves : deux fonctions mortes de SBC2
+#     de plus, 0x8007921C..0x80079374 (code) et 0x800865B8..0x800866E8 (code, puis les règles : 24 octets par alias,
+#     3 tests [a, b, c, t] (tests absents : [0, 0, 0, 1]) + matrice 3 x 3, en octets signés) ; aucun appel, saut,
+#     branche ni pointeur vers elles (SBC2, exe), aucune op du paquet.
+# (b) l'alias gardé dans la sauvegarde de Compétition : le bloc de 0xC4 octets est plein ; le rider (+6, s16, 0..6)
+#     prend l'alias dans son octet haut : rider | (k << 8). Remplissage SBC2 0x80086140 (toutes les cases du mod saves
+#     y passent) : ses 28 mots 0x80086158..0x800861C4 réécrits sans les `nop` de chargement (mêmes champs, mêmes
+#     registres à la sortie : t1 = 0, t0 = a0) ; l'octet haut n'est posé que si crew est actif et ALIASV = g_rider + 1.
+#     Lecture exe 0x800197EC (LOAD de toutes les cases) : 0x80019844..0x800198A8 réécrits : g_rider = octet bas,
+#     ALIASV = octet haut (0 : pas d'alias ; ALIASV est dans une fonction morte de l'exe sans crew). Cette lecture
+#     est dans le correctif `bear` (appliqué avec n'importe quel mod) : un Remix sans `riders` relit quand même une
+#     sauvegarde d'alias sans planter (le jeu d'origine, lui, lirait un rider 256 + base).
+# (c) podium : ENDING 0x8005B984 fait tourner les images de la tenue de la colonne de fin de g_rider g_jacket fois
+#     (StoreImage / MoveImage) : le rider de base de l'ordinateur portait la veste du joueur. 0x8005B9DC
+#     `lui s4, 0x8005 / lhu s4, 0x740C(s4)` -> `jal jk / nop` : s4 = g_jacket, ou 0 avec un alias (sa tenue de
+#     course, la 1re). Cave : fonction morte d'ENDING 0x800626F0..0x8006278C (aucun appel, saut ni pointeur).
+RCL_SITE, FREE = 0x80064E20, 0x8001F448
+STOREIMAGE, LOADIMAGE, DRAWSYNC = 0x80029BE0, 0x80029B7C, 0x800298B8
+C2D, C2E = (0x8007921C, 0x80079374), (0x800865B8, 0x800866E8)
+C2D_HEAD, C2E_HEAD = 0x27BDFFB8, 0x27BDFEF0
+RULES = C2E[1] - 72                                       # 3 x 24 octets, fin de C2E
+FILL = (0x80086158, 0x800861C8)                           # SBC2 : 28 mots du remplissage du bloc
+LOADX = (0x80019844, 0x800198AC)                          # exe : 26 mots de la lecture du bloc
+JK_SITE, ENC, ENC_HEAD = 0x8005B9DC, (0x800626F0, 0x8006278C), 0x27BDFFE8   # ENDING
+
+
+def _rules():
+    from crew import RECOLOR
+    out = b''
+    for r in RECOLOR:
+        t = [list(x) for x in r['test']] + [[0, 0, 0, 1]] * (3 - len(r['test']))
+        out += bytes(v & 0xff for row in t for v in row) + bytes(v & 0xff for row in r['mat'] for v in row) + bytes(3)
+    assert len(out) == 72
+    return out
+
+
+def _rcl():
+    """2e tenue de l'alias au Boarder Cross (voir (a)) ; a0 (le paquet) rendu tel quel à FREE"""
+    F = 0x430   # cadre : sp + 0x10 tampon (2 x 256 couleurs), + 0x410 rectangle, + 0x41C.. registres
+    rcl = ['rcl:', f'addiu sp, sp, -{F:#x}', 'sw ra, 0x428(sp)', 'sw a0, 0x424(sp)', 'sw s0, 0x420(sp)', 'sw s1, 0x41c(sp)',
+           'jal ali', 'nop', 'beqz t1, rcx', 'lui at, 0x8005', 'lh t0, 0x740c(at)', 'nop', 'andi t0, t0, 1', 'beqz t0, rcx',
+           'addiu s0, t1, -4',                                                    # k = 0..2
+           'sll t0, s0, 1', 'addiu t0, t0, 503', 'addiu t2, zero, 768', 'sh t2, 0x410(sp)', 'sh t0, 0x412(sp)',
+           'addiu t2, zero, 256', 'sh t2, 0x414(sp)', 'addiu t2, zero, 2', 'sh t2, 0x416(sp)',
+           'addiu a0, sp, 0x410', f'jal {STOREIMAGE:#x}', 'addiu a1, sp, 0x10', f'jal {DRAWSYNC:#x}', 'move a0, zero',
+           'sll t0, s0, 3', 'sll t1, s0, 4', 'addu t0, t0, t1', f'lui s1, {H(RULES):#x}', f'addiu s1, s1, {L(RULES)}', 'addu s1, s1, t0',
+           'addiu s0, sp, 0x10', 'addiu t9, sp, 0x410',
+           'rc1:', 'lhu t8, 0(s0)', 'subu t0, s0, sp', f'addiu t0, t0, {-(0x10 + 2 * 352)}', 'sltiu t0, t0, 64',   # palettes 22, 23
+           'bnez t0, rc8', 'nop', 'jal rco', 'nop', 'sh t8, 0(s0)',
+           'rc8:', 'addiu s0, s0, 2', 'bne s0, t9, rc1', 'nop',
+           'addiu a0, sp, 0x410', f'jal {LOADIMAGE:#x}', 'addiu a1, sp, 0x10', f'jal {DRAWSYNC:#x}', 'move a0, zero',
+           'rcx:', 'lw ra, 0x428(sp)', 'lw a0, 0x424(sp)', 'lw s0, 0x420(sp)', 'lw s1, 0x41c(sp)', f'j {FREE:#x}', f'addiu sp, sp, {F:#x}']
+    # rco : t8 = la couleur t8 passée par la règle s1 (modular.recolor) ; ra gardé dans a1 (dot ne s'en sert pas)
+    rco = ['rco:', 'move a1, ra', 'andi t0, t8, 0x7fff', 'beqz t0, ro9', 'andi t5, t8, 31',
+           'srl t6, t8, 5', 'andi t6, t6, 31', 'srl t7, t8, 10', 'andi t7, t7, 31',
+           'move t4, s1', 'addiu t3, s1, 12',
+           'ro2:', 'jal dot', 'nop', 'lb t0, 3(t4)', 'nop', 'addu v0, v0, t0', 'blez v0, ro9', 'addiu t4, t4, 4', 'bne t4, t3, ro2', 'nop',
+           'move a3, zero', 'move v1, zero',
+           'ro3:', 'jal dot', 'nop', 'sra v0, v0, 4', 'bltz v0, ro4', 'slti t0, v0, 32', 'bnez t0, ro5', 'nop', 'b ro5', 'addiu v0, zero, 31',
+           'ro4:', 'move v0, zero',
+           'ro5:', 'sllv v0, v0, v1', 'or a3, a3, v0', 'addiu v1, v1, 5', 'slti t0, v1, 15', 'bnez t0, ro3', 'addiu t4, t4, 3',
+           'bnez a3, ro6', 'andi t8, t8, 0x8000', 'addiu a3, zero, 0x421',
+           'ro6:', 'or t8, t8, a3',
+           'ro9:', 'jr a1', 'nop']
+    # dot : v0 = a r + b g + c b (octets signés en t4 ; r g b = t5 t6 t7 ; t0..t2, a2) ; deux instructions entre mflo et mult
+    dot = ['dot:', 'lb t0, 0(t4)', 'lb t1, 1(t4)', 'lb t2, 2(t4)', 'mult t0, t5', 'mflo v0', 'nop', 'nop', 'mult t1, t6', 'mflo a2',
+           'addu v0, v0, a2', 'nop', 'mult t2, t7', 'mflo a2', 'jr ra', 'addu v0, v0, a2']
+    return rcl, rco, dot
+
+
+def fill_words():
+    """SBC2 0x80086158..0x800861C4 : le remplissage du bloc de Compétition, rider | (alias << 8) (voir (b))"""
+    c = ['lui v1, 0x8005', 'lhu v0, 0x742c(v1)', 'lhu t0, 0x742e(v1)', 'sh v0, 0x10(a0)', 'sh t0, 0x12(a0)',
+         'lhu v0, 0x740a(v1)', 'lhu t0, 0x740c(v1)', 'sh v0, 8(a0)', 'sh t0, 0xa(a0)',
+         'lhu v0, 0x740e(v1)', 'lhu t0, 0x7410(v1)', 'sh v0, 0xc(a0)', 'sh t0, 0xe(a0)',
+         'lhu v0, 0x7408(v1)', f'lui t0, {H(ALIASV):#x}', f'lw t0, {L(ALIASV)}(t0)', 'addiu t1, v0, 1', 'bne t0, t1, sv',
+         f'lui t1, {H(CREW_SITE):#x}', f'lw t1, {L(CREW_SITE)}(t1)', f'lui a2, {CREW_OLD >> 16:#x}', f'ori a2, a2, {CREW_OLD & 0xffff:#x}',
+         'beq t1, a2, sv', 'sll t0, t0, 8', 'or v0, v0, t0',
+         'sv:', 'sh v0, 6(a0)', 'move t1, zero', 'move t0, a0']
+    out = asm(c, FILL[0])[0]
+    assert len(out) == (FILL[1] - FILL[0]) // 4
+    return out
+
+
+def load_words():
+    """exe 0x80019844..0x800198A8 : lecture du bloc, g_rider = octet bas, ALIASV = octet haut (voir (b))"""
+    c = ['lhu v0, 0x10(s0)', 'lhu t0, 0x12(s0)', 'lui at, 0x8005', 'sh v0, 0x742c(at)', 'sh t0, 0x742e(at)',
+         'lhu v0, 8(s0)', 'lhu t0, 0xa(s0)', 'lhu t1, 0xc(s0)', 'sh v0, 0x740a(at)', 'sh t0, 0x740c(at)', 'sh t1, 0x740e(at)',
+         'lhu v0, 0xe(s0)', 'lbu t0, 6(s0)', 'lbu t1, 7(s0)', 'sh v0, 0x7410(at)', 'sh t0, 0x7408(at)',
+         f'lui at, {H(ALIASV):#x}', f'sw t1, {L(ALIASV)}(at)',
+         'addiu v1, v1, 0xa0', 'move a0, s0', 'move a1, s0', 'move t1, zero', 'move t2, zero', 'nop', 'nop', 'nop']
+    out = asm(c, LOADX[0])[0]
+    assert len(out) == (LOADX[1] - LOADX[0]) // 4
+    return out
+
+
+def load_ops(disc):
+    """ops du correctif `bear` (avec n'importe quel mod) : la lecture du rider et de l'alias (voir (b))"""
+    d = disc.read_file('/SCES_009.92'); w = lambda a: struct.unpack_from('<I', d, a - EXE_BASE)[0]
+    assert w(0x8001985C) == 0x96020006 and w(0x800198A8) == 0xA4227410 and w(LOADX[1]) == 0x00004021
+    return [['w', '/SCES_009.92', a - EXE_BASE, w(a), x] for a, x in load_words()]
+
+
+def _jk():
+    return ['jk:', 'lui s4, 0x8005', 'lhu s4, 0x740c(s4)', f'lui t0, {H(CREW_SITE):#x}', f'lw t0, {L(CREW_SITE)}(t0)',
+            f'lui t1, {CREW_OLD >> 16:#x}', f'ori t1, t1, {CREW_OLD & 0xffff:#x}', 'beq t0, t1, jk9', f'lui t0, {H(ALIASV):#x}',
+            f'lw t0, {L(ALIASV)}(t0)', 'lui t1, 0x8005', 'lh t1, 0x7408(t1)', 'nop', 'addiu t1, t1, 1', 'bne t0, t1, jk9', 'nop',
+            'move s4, zero',
+            'jk9:', 'jr ra', 'nop']
+
+
 def code_sbc2():
     eff = ['eff:', 'move t2, ra', 'jal ali', 'nop', 'move ra, t2', 'beqz t1, efb', 'move t2, s5',
            'bne s5, t1, ef1', 'addiu at, t1, -4', 'j ef9', 'move t1, at',                       # CPU q -> b
@@ -171,7 +291,10 @@ def code_sbc2():
              'en2:', 'xori t0, t0, 3', 'sh t0, 0(a1)',
              'en3:', 'addiu a1, a1, 2', 'bne a1, t2, en1', 'nop', 'addiu a1, a1, -6',
              'en9:', f'j {END_LOAD:#x}', 'nop']
-    c, l = _place([eff, sl2, endsw, _ali(), bp2], [(C2[0], CAVE_GRAYBX), C2B, C2C])
+    rcl, rco, dot = _rcl()
+    c, l = _place([eff, sl2, endsw, _ali(), bp2, rcl, rco, dot], [(C2[0], CAVE_GRAYBX), C2B, C2C, C2D, (C2E[0], RULES)])
+    rd = _rules()
+    c += [(RULES + i, struct.unpack_from('<I', rd, i)[0]) for i in range(0, len(rd), 4)]
     return c, l
 
 
@@ -189,10 +312,11 @@ def code_sbc1():
 def ops(disc):
     out = []
     for f, (c, l), caves, sites in (
-            ('/SBC2.BIN', code_sbc2(), [(C2, C2_HEAD), (C2B, C2B_HEAD), (C2C, C2C_HEAD)],
+            ('/SBC2.BIN', code_sbc2(), [(C2, C2_HEAD), (C2B, C2B_HEAD), (C2C, C2C_HEAD), (C2D, C2D_HEAD), (C2E, C2E_HEAD)],
              [(EFF_SITE, 0x00153840, 'eff'), (SPEED_SITE, 0x00151880, asm(['sll v1, t1, 2'], 0)[0][0][1]),
               (START_SITE, 0x3C038009, asm(['move v1, t2'], 0)[0][0][1]),
-              (SL_SITE, 0x00C23021, 'sl2'), (PL2_SITE, 0x3C058009, 'bp2'), (END_SITE, J(3, END_LOAD), 'endsw')]),
+              (SL_SITE, 0x00C23021, 'sl2'), (PL2_SITE, 0x3C058009, 'bp2'), (END_SITE, J(3, END_LOAD), 'endsw'),
+              (RCL_SITE, J(3, FREE), 'rcl')]),
             ('/SBC1.BIN', code_sbc1(), [(C1, C1_HEAD), (C1B, C1B_HEAD)], [(OPP_SITE, 0x00A0A021, 'c1'), (PL1_SITE, 0x3C058009, 'bp1')])):
         d = disc.read_file(f); w = lambda a: struct.unpack_from('<I', d, a - OVL)[0]
         for cave, head in caves:
@@ -202,9 +326,20 @@ def ops(disc):
         out += [['w', f, a - OVL, w(a), x] for a, x in c]
         for a, old, new in sites:
             assert w(a) == old, (f, hex(a), hex(w(a)))
-            if isinstance(new, str): new = J(3 if a in (EFF_SITE, SL_SITE, END_SITE) else 2, l[new])   # jal / j
+            if isinstance(new, str): new = J(3 if a in (EFF_SITE, SL_SITE, END_SITE, RCL_SITE) else 2, l[new])   # jal / j
             out.append(['w', f, a - OVL, old, new])
             if a == SL_SITE: out.append(['w', f, a + 4 - OVL, w(a + 4), 0])           # lw a2, 0(a2) : dans sl2
+        if f == '/SBC2.BIN':
+            assert w(FILL[0]) == 0x3C028005 and w(FILL[1] - 4) == 0xA482000E and w(FILL[1]) == 0x00003821
+            out += [['w', f, a - OVL, w(a), x] for a, x in fill_words()]
+    # ENDING : la tenue du rider de base sur le podium (c)
+    d = disc.read_file('/ENDING.BIN'); w = lambda a: struct.unpack_from('<I', d, a - OVL)[0]
+    assert w(ENC[0]) == ENC_HEAD and w(ENC[0] - 8) == 0x03E00008 and w(ENC[1] - 8) == 0x03E00008
+    assert w(JK_SITE) == 0x3C148005 and w(JK_SITE + 4) == 0x9694740C
+    c, l = asm(_jk(), ENC[0])
+    assert c[-1][0] < ENC[1]
+    out += [['w', '/ENDING.BIN', a - OVL, w(a), x] for a, x in c]
+    out += [['w', '/ENDING.BIN', JK_SITE - OVL, w(JK_SITE), J(3, l['jk'])], ['w', '/ENDING.BIN', JK_SITE + 4 - OVL, w(JK_SITE + 4), 0]]
     return out
 
 
@@ -212,6 +347,8 @@ def _mine(op):
     if op[0] == 'bs' and op[1] == ENEMY1: return True                                # l'ancien échange fixe des palettes
     if op[0] == 'w' and op[1] == '/SCES_009.92' and OLD_SL[0] <= op[2] + EXE_BASE < OLD_SL[1]: return True
     if op[0] == 'w' and op[1] == '/SBC2.BIN' and (C2[0] <= op[2] + OVL < C2[1] or C2B[0] <= op[2] + OVL < C2B[1] or C2C[0] <= op[2] + OVL < C2C[1] or op[2] + OVL in (EFF_SITE, SPEED_SITE, START_SITE, SL_SITE, SL_SITE + 4, PL2_SITE, END_SITE)): return True
+    if op[0] == 'w' and op[1] == '/SBC2.BIN' and (C2D[0] <= op[2] + OVL < C2D[1] or C2E[0] <= op[2] + OVL < C2E[1] or FILL[0] <= op[2] + OVL < FILL[1] or op[2] + OVL == RCL_SITE): return True
+    if op[0] == 'w' and op[1] == '/ENDING.BIN' and (ENC[0] <= op[2] + OVL < ENC[1] or op[2] + OVL in (JK_SITE, JK_SITE + 4)): return True
     if op[0] == 'w' and op[1] == '/SBC1.BIN' and (C1[0] <= op[2] + OVL < C1[1] or C1B[0] <= op[2] + OVL < C1B[1] or op[2] + OVL in (OPP_SITE, PL1_SITE)): return True
     return False
 

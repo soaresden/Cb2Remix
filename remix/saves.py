@@ -75,6 +75,7 @@ NAME, SIG = 0x80010514, 0x8001052C            # "bu00:BESCES-00992SAVE0", "CB2AS
 HDR_CHECK, COMP_LOAD = 0x80019724, 0x800197EC
 POINTS = 0x80010CD4                            # s16[8] : points selon la place
 G_RIDER, G_HARD, G_MIRROR = 0x80057408, 0x8005742C, 0x8005742E
+ALIASV = 0x8001FBC4                             # crew.ALIASV (v132 : alias gardé dans la sauvegarde, remix/bosscpu.py)
 CLUT = 0x733E
 # fichier
 SLOTS = 4
@@ -111,7 +112,7 @@ GEOM = {MS: (0, 4), SB: (160, 124)}
 MOVE_SND = {MS: (3, 0x7F), SB: (0, 0x80)}      # bip du curseur de chaque écran
 BAND = 0x2ADDBF85                               # POLY_F4 semi-transparent, la couleur de la bande du dialogue du jeu
 HILITE = 0x2A602810                             # la case du curseur, plus sombre
-RIDERS = ['YAGGI', 'JIN', 'CINDY', 'IRIN', 'BOSS', 'GRAY', 'SNOWMAN', 'JICCHI']
+RIDERS = ['YAGGI', 'JIN', 'CINDY', 'IRIN', 'BOSS', 'GRAY', 'SNOWMAN', 'JICCHI', 'NICK', 'KELLY']   # v132 : 7 + k = l'alias k (octet haut du rider, remix/bosscpu.py)
 TITLES = {'tload': 'Choose a save to load', 'tsave': 'Choose a slot to save'}
 HELP = ('Ok', 'Cancel')                         # aide : [Croix] Ok   [Rond] Cancel
 # Les touches de l'aide sont les signes des questions de carte de chaque écran, dessinés par les fonctions de l'exe
@@ -201,8 +202,10 @@ def source(f, V):
     B.append(c)
     # fill(a0 = bloc, a1 = case du résumé) : rider, type, « Round n/N », « p Pts »
     c = ['fill:', 'addiu sp, sp, -0x28', 'sw ra, 0x20(sp)', 'sw s0, 0x18(sp)', 'sw s1, 0x1c(sp)', 'move s0, a0', 'move s1, a1',
-         'addiu t0, zero, 1', 'sb t0, 0(s1)', 'lh t0, 6(s0)', 'nop', f'sltiu t1, t0, {len(RIDERS)}', 'bnez t1, fi1', 'nop', 'move t0, zero',
-         'fi1:', 'sb t0, 1(s1)', 'sll t1, t0, 4', 'sll t2, t0, 2', 'addu t1, t1, t2', 'addu t1, t1, s0', 'addiu t1, t1, 0x24',
+         'addiu t0, zero, 1', 'sb t0, 0(s1)', 'lbu t0, 6(s0)', 'lbu t9, 7(s0)', 'sltiu t1, t0, 8', 'bnez t1, fi1', 'nop', 'move t0, zero',
+         # v132 : octet haut = alias k (1..3) de Jicchi / Nick / Kelly : son nom (6 + k) ; l'équipe reste celle de la base (t0)
+         'fi1:', 'addiu t1, t9, -1', 'sltiu t1, t1, 3', 'beqz t1, fi0', 'move t1, t0', 'addiu t1, t9, 6',
+         'fi0:', 'sb t1, 1(s1)', 'sll t1, t0, 4', 'sll t2, t0, 2', 'addu t1, t1, t2', 'addu t1, t1, s0', 'addiu t1, t1, 0x24',
          'move t3, zero', 'addiu t4, zero, 10', *la('t6', POINTS),
          'fi2:', 'lh t2, 0(t1)', 'nop', 'sltiu t5, t2, 8', 'beqz t5, fi3', 'sll t2, t2, 1', 'addu t2, t2, t6', 'lh t2, 0(t2)', 'nop', 'addu t3, t3, t2',
          'fi3:', 'addiu t4, t4, -1', 'bnez t4, fi2', 'addiu t1, t1, 2', 'sw t3, 0x10(sp)',
@@ -313,6 +316,9 @@ def source(f, V):
                   'jal card', 'move a0, zero', 'bltz v0, sie', 'nop',
                   # curseur : la case de ce rider et de ce type, sinon la 1re vide, sinon la 1
                   'lui t0, 0x8005', f'lh t3, {L(G_RIDER)}(t0)', f'lh t4, {L(G_HARD)}(t0)', f'lh t5, {L(G_MIRROR)}(t0)',
+                  # v132 : l'alias de crew (ALIASV = g_rider + 1) : le nom de la case est 6 + k
+                  f'lui t6, {H(ALIASV)}', f'lw t6, {L(ALIASV)}(t6)', 'addiu t7, t3, 1', 'bne t6, t7, sdx', 'nop', 'addiu t3, t6, 6',
+                  'sdx:',
                   'sltu t4, zero, t4', 'sltu t5, zero, t5', *la('t0', V['sum']), 'move t1, zero',
                   'sd1:', 'lbu t2, 0(t0)', 'lbu t7, 1(t0)', 'beqz t2, sd2', 'lbu t8, 2(t0)', 'bne t7, t3, sd2', 'lbu t9, 3(t0)',
                   'bne t8, t4, sd2', 'nop', 'bne t9, t5, sd2', 'nop', 'b sdf', 'nop',

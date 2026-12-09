@@ -50,7 +50,7 @@ Bloc de Compétition (rempli par SBC2 0x80086140(a0 = bloc, a1 = 0x80057458), re
 |---|---|
 | +0x00 | taille 0xC4 (u32) |
 | +0x04 | manche à reprendre (manche courante 0x80057458 + 1) |
-| +0x06 | rider (0x80057408) ; +0x08 0x8005740A ; +0x0A tenue 0x8005740C ; +0x0C 0x8005740E ; +0x0E 0x80057410 |
+| +0x06 | rider (0x80057408) ; Remix v132 (mod `riders` avec `crew`) : octet haut = alias de crew k (1 Jicchi, 2 Nick, 3 Kelly ; 0 = aucun), écrit par SBC2 0x80086158, relu au LOAD par l'exe 0x80019844 dans ALIASV 0x8001FBC4 ; +0x08 0x8005740A ; +0x0A tenue 0x8005740C ; +0x0C 0x8005740E ; +0x0E 0x80057410 |
 | +0x10 / +0x12 | **HARD** (0x8005742C) / **MIRROR** (0x8005742E) |
 | +0x14 + 2·i | équipe : rider i (0x80057464 + 0xA8·i), i = 0..7 |
 | +0x24 + 0x14·i | places du rider i, 10 manches (équipe +0x94 = 0x800574F8 + 0xA8·i) |

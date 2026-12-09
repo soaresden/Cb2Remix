@@ -261,7 +261,12 @@ def routines(race_regs):
           f'addiu a0, t0, {(ENTO - G_FILES) // 8 - 1}', 'lqx:', 'j ld9', 'nop']
     # v130, Competition (func_8001CCE0: ctx s2, stage s3; s1 is free there): model (1st stage) / texture (not in the
     # Boarder Cross, s3 = 2), t9 = g_jacket (0x8005740C) & 1 like bossout's bt hooks (2nd outfit)
-    S += ['ldct:', 'addiu at, zero, 2', 'beq s3, at, ldc9', 'lui t9, 0x8005', 'lh t9, 0x740c(t9)', 'nop', 'andi t9, t9, 1', 'ldcm:', 'move s1, s2', 'j ld', 'addiu t7, s2, 0x24', 'ldc9:', f'j {ENQ}', 'nop']
+    # v132: in the Boarder Cross the texture loaded for the player (FR/FBD file 0xB4 + 9 rider + 3 jacket + pants, the
+    # base rider's) dresses the CPU of the alias's place (remix/bosscpu.py, sl2): with an alias it is the base rider's
+    # 1st outfit (0xB4 + 9 rider), the CPU's own, whatever the player's jacket (s4 = the rider, 0x8001CD30)
+    S += ['ldct:', 'addiu at, zero, 2', 'beq s3, at, ldc9', 'lui t9, 0x8005', 'lh t9, 0x740c(t9)', 'nop', 'andi t9, t9, 1', 'ldcm:', 'move s1, s2', 'j ld', 'addiu t7, s2, 0x24',
+          'ldc9:', f'lui t9, {H(ALIASV)}', f'lw t9, {L(ALIASV)}(t9)', 'addiu at, s4, 1', 'bne t9, at, ldc8', 'sll t9, s4, 3', 'addu t9, t9, s4', 'addiu a0, t9, 0xb4',
+          'ldc8:', f'j {ENQ}', 'nop']
     # Cindy (rider 2) in her ending outfit (hidden outfit flag, jacket 3; v58): its own model / texture files
     S += ['ldg:', 'j ld9', 'nop'] if not bossout.CG_ON else ['ldg:', 'lui at, 0x8005', 'lh t0, 0x7408(at)', 'lh t1, 0x742A(at)', 'lh t2, 0x740C(at)', 'addiu t0, t0, -2', 'bnez t0, lgx',
           'addiu t2, t2, -3', 'beqz t1, lgx', 'nop', 'bnez t2, lgx', 'addiu t1, s1, 0x10', 'bne a2, t1, lg1', 'nop',

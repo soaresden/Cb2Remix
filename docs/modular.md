@@ -1969,6 +1969,38 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
 
+v132 : **Jicchi, Nick et Kelly en Compétition sans limites : sauvegarde, 2e tenue au Boarder Cross, podium**
+(`riders` avec `crew` : `remix/bosscpu.py`, `remix/crew.py`, `remix/saves.py` ; lecture de la sauvegarde dans le
+correctif `bear`, avec n'importe quel mod)
+- Demande (le propriétaire, par la session principale : « je veux que ce soit nickel ») : lever les trois limites de
+  la v131. Détail du mécanisme dans l'en-tête v132 de `remix/bosscpu.py`.
+- Sauvegarde : le bloc de 0xC4 octets est plein ; le rider (+6) prend l'alias dans son octet haut (rider | k << 8).
+  Remplissage SBC2 0x80086140 (28 mots réécrits, toutes les cases du mod `saves`) ; lecture exe 0x800197EC (26 mots :
+  g_rider = octet bas, ALIASV = octet haut), mise dans le correctif `bear` pour que tout Remix v132 relise une telle
+  sauvegarde sans planter. `saves` : la case affiche JICCHI, NICK ou KELLY (noms 7..9) et le curseur suit l'alias.
+  Une sauvegarde d'alias lue par le jeu d'origine ou un Remix plus ancien donnerait un rider 256 + base : à éviter.
+- 2e tenue au Boarder Cross (`rcl`, 0x80064E20 de sbc2_loadRaceData) : alias et veste impaire → StoreImage des deux
+  lignes de palettes du modèle simple de sa place (503 + 2k, 504 + 2k), chaque couleur passée par la règle de
+  `crew.RECOLOR[k]` (même calcul que modular.recolor ; palettes 22 et 23 sautées), LoadImage. Deux fonctions mortes
+  de SBC2 de plus (0x8007921C.., 0x800865B8.. avec les règles à la fin).
+- Le rider de base garde sa tenue : au Boarder Cross, le chargeur de crew (`ldct`, nouveau test `ldc9`) prend pour le
+  CPU de base le fichier 0xB4 + 9·rider (sa tenue 1) au lieu de la tenue choisie par le joueur ; sur le podium, ENDING
+  0x8005B9DC `jal jk` : s4 = 0 au lieu de g_jacket quand un alias est actif (le jeu tournait les images de tenue de la
+  colonne de g_rider g_jacket fois). Piège de lecture : sur le disque, le fichier 0xB4 s'appelle FRM1_11.FBD (et 0xB8
+  FRM1_00) : les noms ne suivent pas l'ordre tenue / pantalon, la comparaison VRAM « FRM1_11 » était donc juste.
+- Paquet : `bear`, `riders`, `saves`, `options` et le code de `crew` reconstruits sous Windows ; les ops `b` des
+  étiquettes de police de crew (MAIN_SEL.FBD), `max` et `hardmirror` gardées de v131 ; `sign` / `sign_r` refaits (v132).
+- Vérifié dans Beetle PSX (tous les mods, carte mémoire de test vierge) : Jicchi tenue 2 (vert) en 1re épreuve et au
+  Boarder Cross, CPU Yaggi dans sa propre tenue ; manche 1 finie (points demandés mis à 0 pour un test sans pilote),
+  SAVE en case 1 (« Save Successful »), EXIT, puis g_rider = 3 et alias = 0 posés en RAM, LOAD : la case affiche
+  JICCHI Round 2/9, g_rider = 0 et alias = 1 reviennent, hub BOARDER JICCHI, écran WEAR en vert, Big Air de la manche
+  2 avec Jicchi en vert ; dernière manche forcée jusqu'au podium : Jicchi 1er (modèle de fin), Yaggi 2e, puis
+  résultats, CONGRATULATIONS et générique. Nick (tenue 2, rouge) et Kelly (tenue 2, violet) : dernière manche forcée,
+  Boarder Cross avec la bonne couleur, NICK / KELLY dans les résultats et le classement, podium Nick 1er puis Kelly 1re
+  avec leur modèle (Cindy, CPU de base, 3e avec sa propre tenue). JS = Python identiques ; écran titre « v132 ».
+- Non vérifiés : Batocera (pcsx_rearmed), Remix US, une vraie course gagnée à la manette avant la sauvegarde (le test
+  a mis à 0 les points demandés de la manche 1 ; le SAVE et le LOAD sont ceux du jeu).
+
 v131 : **Jicchi, Nick et Kelly jouables en Compétition** (`crew` + `riders` : `remix/crew.py`, `remix/bosscpu.py`,
 `remix/endvoice.py`)
 - Le propriétaire : « pourquoi Jicchi, Nick et l'autre ne sont pas utilisables en compétition ? ». `crew.MODES` ne les
@@ -2006,7 +2038,7 @@ v131 : **Jicchi, Nick et Kelly jouables en Compétition** (`crew` + `riders` : `
   8, places des 8 manches précédentes posées) : podium Jicchi 1er (son modèle de fin), Yaggi 2e, Kelly 3e, résultats,
   CONGRATULATIONS, générique sans plantage ; « great » joué à la place du nom (adresse de retour 0x8005C658 gardée
   par `exp`). Nick et Kelly : modèle et plaque en 1re épreuve.
-- Limites : l'alias n'est pas dans la sauvegarde de la Compétition (bloc de 0xC4 octets plein) : après un LOAD, on
+- Limites (levées en v132) : l'alias n'est pas dans la sauvegarde de la Compétition (bloc de 0xC4 octets plein) : après un LOAD, on
   continue avec le rider de base (ou avec l'alias choisi plus tôt dans la session, si sa base est le rider
   sauvegardé). Au Boarder Cross la 2e tenue de l'alias n'est pas montrée (modèle simple, couleurs d'ENEMY1). Sur le
   podium, le CPU du rider de base porte la tenue g_jacket du joueur (palettes de fin choisies par g_rider). Non
