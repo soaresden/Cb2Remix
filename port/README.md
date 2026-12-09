@@ -315,6 +315,14 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   stick tout seul, même GPS caché (bande-annonce) ; `GPS_TRACE=fichier` écrit à chaque image segment, position, caps, présence sur le sol dessiné et
   largeur de piste à droite / à gauche, adversaires du cadre, ceux sur le sol dessiné et les têtes cachées ; `GPS_DUMP=fichier` les
   segments, les couloirs, les triangles du sol et les bords ;
+- **assistant du Half-pipe** (onglet JEU, affiché par défaut, clé `assistant_half_pipe`) : pendant la pause du Half Pipe
+  (START), un panneau en bas de l'image donne les cinq notes des juges avec leur règle de calcul (STANDARD = points des
+  sauts sans vrille / 20, AMPLITUDE = hauteur des sauts notés / 8, RÉCEPTION = +1,0 par saut noté moins les réceptions
+  de travers, ROTATION = vrilles et saltos / 95, TECHNIQUE = moyenne des quatre autres moins 0,3 par saut de la même
+  sorte que le précédent), ce qui manque pour 37,6 (Gray), et conseille le prochain saut : avec ou sans vrille (en
+  alternant), les deux figures qui rapportent le plus autres que la dernière, avec leurs touches. Un saut n'est noté
+  que s'il passe en l'air au-dessus d'un tronçon du bord de la paroi pas encore franchi (`hp_zone_jump_entry`). Noms,
+  points et touches lus dans le jeu ; rien ne change dans le jeu (`--hash` inchangé ; `src/assistant_hp.c`) ;
 - **passer l'intro** (onglet JEU, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
   l'écran titre, sans l'écran d'avertissement (carte mémoire, copie), la présentation (« presents », logo UEP) ni le
   film d'ouverture. Les trois appels (INIT 0x8005AF54 et 0x8005BA0C, MODE_SEL 0x800687B0 film 0) sont reconnus quand le
