@@ -166,3 +166,34 @@ def fix_down(ops):
     for a, w in new_go + tail: ops[exe[a]][4] = w
     ops[exe[n0 + 36]][4] = sw                                            # delay slot of j bm_mask: sw t4, FL(at)
     return 1
+
+
+# v125: Gray and Snowman. The races give places 5 and 6 the rows 12 and 13 of the board table, whatever the board in
+# 0x8005740A (free_initRacers & co.); ovh wrote the MAX row at the row of 0x8005740A. Now, when the rider (0x80057408)
+# is 5 or 6, ovh writes it at row 12 or 13. ovh+0x14 (`addiu t1, at, TBL`) becomes `j tramp` (its delay slot, the
+# `sltiu t2, t3, 14` that follows, is done again by tramp); tramp sits in the free words after ovh's data (func_8002815C,
+# dead: TRAMP .. 0x80028414) and goes back to ovh+0x1C.
+OVH = 0x8002815C; TRAMP = 0x8002835C; TRAMP_END = 0x80028414
+
+
+def fix_gray(ops, exe):
+    """the 'max' ops: ovh aims at rows 12 / 13 for Gray / Snowman (in place; idempotent) -> number of words set"""
+    idx = {op[2] + 0x8000F800: i for i, op in enumerate(ops) if op[0] == 'w' and op[1] == '/SCES_009.92'}
+    val = lambda a: ops[idx[a]][4] if a in idx else None
+    site = OVH + 0x14
+    assert val(OVH + 4) >> 16 == 0x8C28 and val(OVH + 0x10) == 0x856B740A and val(OVH + 0x18) == 0x2D6A000E, 'ovh?'
+    old = val(site)
+    if old >> 26 == 2:                                                  # already done: the original word is in tramp
+        old = val(((old & 0x3FFFFFF) << 2 | 0x80000000) + 0x28)
+    assert old >> 16 == 0x2429, hex(old)                                 # addiu t1, at, TBL
+    code, _ = asm(['tramp:', 'lui t4, 0x8005', 'lh t4, 0x7408(t4)', 'addiu t5, zero, 5', 'beq t4, t5, tr5', 'addiu t5, zero, 6',
+                   'bne t4, t5, tr9', 'nop', 'j tr9', 'addiu t3, zero, 13',
+                   'tr5:', 'addiu t3, zero, 12',
+                   'tr9:', f'addiu t1, at, {(old & 0xFFFF) - ((old & 0x8000) << 1)}', f'j {OVH + 0x1C:#x}', 'sltiu t2, t3, 14'], TRAMP)
+    assert code[-1][0] < TRAMP_END and code[10][1] == old
+    n = 0
+    for a, w in code + [(site, (2 << 26) | ((TRAMP >> 2) & 0x3FFFFFF))]:
+        if a in idx: ops[idx[a]][4] = w
+        else: ops.append(['w', '/SCES_009.92', a - 0x8000F800, struct.unpack_from('<I', exe, a - 0x8000F800)[0], w])
+        n += 1
+    return n

@@ -1967,6 +1967,30 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
 
+v125 : **planche MAX pour Gray et Snowman** (`boardlist` + `max`, `remix/boardlist.py`, `boardmax.fix_gray`)
+- Le propriétaire : « c'est possible pour gray et snowman qu'on leur propose aussi une planche max ? ». Le jeu ne leur
+  ouvre pas l'écran BOARD : leur planche est fixe (hub MAIN_SEL 0x8005B448 `slti v0, v0, 5` : rider 5 ou 6 -> son 6 de
+  refus) et, en course, les places 5 et 6 prennent les lignes 12 et 13 de la table des planches (117/110/125, 100/110/80,
+  80/80/80 et 165/157/196, 95/95/70, 48/52/40), quel que soit 0x8005740A. Le crochet de course du mod max (`ovh`)
+  écrivait la ligne MAX à la ligne de 0x8005740A : rien ne changeait pour eux.
+- Hub : 0x8005B440 (`lh v0, 0x7408(at)`, le rider du joueur du hub) -> `jal hubok` : v0 = 0 (laissé passer) pour
+  Gray / Snowman du joueur 1 quand la ligne MAX existe (mod max en place et actif : mêmes tests que blist), sinon le
+  rider (refus comme avant, aussi au joueur 2 et sans le mod max).
+- Écran BOARD en « mode Gray » (pile K = adresse de leurs stats) : une colonne au milieu, sans bannière de style, leur
+  nom (GRAY / SNOWMAN) à la place des en-têtes, deux cases : leur planche sur la ligne SPECIAL (le hub l'appelle « SP »)
+  avec ses stats et la case MAX ; Haut / Bas, X valide sans mosaïque : seul le drapeau FLAGB change (1 sur MAX, 0 sur
+  leur planche), planche et motif restent ceux du joueur. Leurs stats 0..10 (MAXSPEED, RESPONSE, STABILITY) : Gray
+  3 / 10 / 10, Snowman 10 / 8 / 4, estimées en plaçant leurs lignes 12 / 13 parmi les 12 planches du jeu.
+- Course : `ovh` + 0x14 (`addiu t1, at, TBL`) -> `j tramp` ; tramp (13 mots dans les mots libres après les données
+  d'ovh, 0x8002835C, func_8002815C morte) met la ligne 12 / 13 quand 0x80057408 vaut 5 / 6, puis revient.
+- Vérifié dans Beetle (Free Style, 1 joueur) : Gray et Snowman ouvrent l'écran BOARD (4 images consécutives stables :
+  leur case, puis MAX après Bas) ; X sur MAX -> FLAGB = 1, 0x8005740A / 0x80057410 inchangés ; X sur leur planche ->
+  FLAGB = 0. En course : ligne 12 = valeurs MAX et vitesse max de Gray 94 749 -> 133 621 ; Snowman : ligne 13 = MAX,
+  accélération 21 -> 22 ; ligne 0 intacte. Boss : écran normal, MAX sur sa ligne 3, lignes 12 / 13 intactes. Mod max
+  coupé (mot d'origine remis en 0x8006B68C) : Gray reste refusé. Paquet : `boardlist`, `sign`, `sign_r` repris de la
+  reconstruction sous Windows ; `max` = celui de v124 + `fix_gray` (14 mots) ; `crew` gardé. Non vérifié : Batocera,
+  Compétition et autres modes (mêmes lignes 12 / 13 dans FREE, HP, BP, OMT : free_b.c, hp_a.c, bp_a.c, omt_a.c).
+
 v124 : **cris de Gray et Snowman en Compétition** (correctif `cris`, avec n'importe quel mod, comme `typo` ; pas de ligne
   sur le site)
 - Le propriétaire : « gray fait aucun son en l'air quand je fais des figures en championnat (alors qu'en freestyle si) ».

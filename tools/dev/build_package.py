@@ -20,6 +20,7 @@ import bamstop; pkg['ops']['bam'] = bamstop.merge(O, pkg['ops']['bam']); print('
 import bamlive; pkg['ops']['bam'] = bamlive.merge(O, pkg['ops']['bam']); print('bamlive ok')
 import bamjump; pkg['ops']['bam'] = bamjump.merge(O, pkg['ops']['bam']); print('bamjump ok')
 import maxlabel; pkg['ops']['max'] = maxlabel.merge(O, pkg['ops']['max']); print('maxlabel ok')
+print('maxgray', boardmax.fix_gray(pkg['ops']['max'], O.read_file('/SCES_009.92')))   # v125: MAX row 12 / 13 for Gray / Snowman
 import skipq
 pkg['ops']['skipq'] = [op for op in pkg['ops']['skipq'] if not (op[0] == 'w' and ((op[1] == '/SCES_009.92' and skipq.SK <= op[2] + 0x8000F800 < skipq.SK_END) or (op[1] == '/SBC1.BIN' and op[2] + 0x8005AEA8 == skipq.HOOK)))] + skipq.skip_ops(O.read_file('/SCES_009.92'), O.read_file('/SBC1.BIN'))   # v98
 pkg['ops']['skipq'] = [op for op in pkg['ops']['skipq'] if not (op[0]=='w' and op[2]+0x8000F800 in skipq.SELECT_SITES)] + skipq.select_ops(O.read_file('/SCES_009.92'))

@@ -122,7 +122,21 @@ HEADS = [b'FREESTYLE', b'ALL AROUND', b'ALPINE']
 # et « _ » (trait du milieu) n'a pas de dessin HD dans le portage (hd2d), qui le décale après le chiffre
 LABELS = [b'TYPE 1', b'TYPE 2', b'TYPE 3', b'SPECIAL']
 STRS = [('s_h0', HEADS[0]), ('s_h1', HEADS[1]), ('s_h2', HEADS[2]), ('s_lock', b'LOCKED'), ('s_max', b'MAX')] + \
-       [(f's_l{g}', s) for g, s in enumerate(LABELS)]
+       [(f's_l{g}', s) for g, s in enumerate(LABELS)] + [('s_gray', b'GRAY'), ('s_snow', b'SNOWMAN')]
+# ---- Gray et Snowman (v125, demande du propriétaire : « c'est possible pour gray et snowman qu'on leur propose aussi
+# une planche max ? »). Le jeu ne leur ouvre pas l'écran BOARD : leur planche est fixe (MAIN_SEL 0x8005B448
+# `slti v0, v0, 5` : rider 5 ou 6 -> son 6 de refus ; en course, les places 5 et 6 prennent les lignes 12 et 13 de la
+# table des planches, quel que soit 0x8005740A). Ici : le hub les laisse entrer (crochet `hubok` en 0x8005B440, à la
+# place de `lh v0, 0x7408(at)`) si c'est le joueur 1 et que la ligne MAX existe (mod max en place et actif, mêmes tests
+# que FLB) ; blist passe alors en « mode Gray » (GM, pile K = adresse de leurs stats) : une colonne (celle du milieu,
+# sans bannière), leur nom à la place des en-têtes, deux cases : leur planche (ligne SPECIAL, comme « SP » au hub) et
+# MAX ; X écrit seulement le drapeau FLAGB (pas de mosaïque : leur planche et leur motif ne changent pas). Le crochet
+# de course du mod max vise alors leur ligne 12 / 13 (boardmax.fix_gray).
+# Leurs stats sur l'échelle 0..10 de l'écran (MAXSPEED, RESPONSE, STABILITY) : estimées depuis leurs lignes 12 / 13 de
+# la table de course (vitesse 117 / 165, réactivité 100 / 95, stabilité 80 / 48) en les plaçant parmi les 12 planches
+# du jeu (vitesse 113 -> 2, 119 -> 3, 157 -> 9 ; réactivité 94 -> 8, 100 -> 10 ; stabilité 48 -> 4, 80 -> 10).
+GST = {5: (3, 10, 10), 6: (10, 8, 4)}
+HUB_SITE, HUB_ORIG = 0x8005B440, 0x84227408     # lh v0, 0x7408(at) (rider du joueur du hub ; at = 0x80050000 + 10 j)
 # pile de blist
 FR = 0xB0
 ROWS = 0x20                     # 6 octets : genre de chaque ligne de la colonne (0 perso, 1..4 type 0..3, 5 MAX)
@@ -235,6 +249,8 @@ def data():
         b += bytes(-len(b) % 4)
     lab['cos'] = DATA + len(b); b += bytes(round(64 * math.cos(2 * math.pi * k / 128)) for k in range(33))
     b += bytes(-len(b) % 4)
+    for r, st in GST.items():
+        lab[f'gst{r}'] = DATA + len(b); b += struct.pack('<3h', *st) + bytes(2)
     return bytes(b), lab
 
 
@@ -276,11 +292,13 @@ def colx(dst):
     return [f'addiu t3, zero, {CXP}', 'mult s6, t3', f'mflo {dst}', f'addiu {dst}, {dst}, {CX0}']
 
 
-def statp(g):
-    """t5 = 0x8007D050 + s6 x 24 + type x 6 (stats du jeu) ; type = CTY pour la planche perso, sinon g - 1"""
-    return [f'lw t1, {CTY}(sp)', 'nop', f'beqz {g}, 1f', 'nop', f'addiu t1, {g}, -1',
-            '1:', 'sll t2, t1, 1', 'addu t1, t1, t2', 'sll t1, t1, 1', 'sll t2, s6, 3', 'sll t3, s6, 4', 'addu t2, t2, t3',
-            'addu t1, t1, t2', 'lui t5, 0x8008', 'addiu t5, t5, -12208', 'addu t5, t5, t1']
+def statp(g, tg):
+    """t5 = 0x8007D050 + s6 x 24 + type x 6 (stats du jeu) ; type = CTY pour la planche perso, sinon g - 1 ;
+    mode Gray (v125) : genre 4 (leur planche) -> leurs stats (pile K) ; tg : préfixe des étiquettes"""
+    return [f'lw t5, {K}(sp)', f'xori t1, {g}, 4', f'beqz t5, {tg}n', 'nop', f'beqz t1, {tg}9', 'nop',
+            f'{tg}n:', f'lw t1, {CTY}(sp)', 'nop', f'beqz {g}, {tg}1', 'nop', f'addiu t1, {g}, -1',
+            f'{tg}1:', 'sll t2, t1, 1', 'addu t1, t1, t2', 'sll t1, t1, 1', 'sll t2, s6, 3', 'sll t3, s6, 4', 'addu t2, t2, t3',
+            'addu t1, t1, t2', 'lui t5, 0x8008', 'addiu t5, t5, -12208', 'addu t5, t5, t1', f'{tg}9:']
 
 
 def sticker(name, w, h, v0, deg):
@@ -321,7 +339,15 @@ def source(lab):
           f'lw t1, {OVH_LW - 0x80030000}(t0)', 'ori t3, zero, 0x8C28', 'srl t2, t1, 16', 'bne t2, t3, e2', 'sll t1, t1, 16',
           'sra t1, t1, 16', 'addu t1, t1, t0', f'sw t1, {FLB}(sp)',
           # colonnes : styles LO .. HI - 1 (mode 7 : celui de la planche)
-          'e2:', 'lh t3, 0(s4)', f'sw zero, {LO}(sp)', 'sra s6, t3, 2', 'addiu t1, zero, 3', f'sw t1, {HI}(sp)', 'addiu t1, zero, 7',
+          # mode Gray (v125) : rider 5 / 6 -> K = leurs stats, une colonne (1), SPECIAL « permise » (leur planche) ;
+          # sans ligne MAX (le hub ne les laisse pas entrer), rien à choisir : retour aussitôt (annulé)
+          'e2:', f'sw zero, {K}(sp)', 'sll t0, s1, 2', 'addu t0, t0, s1', 'sll t0, t0, 1', 'lui t1, 0x8005', 'addu t1, t1, t0',
+          'lh t1, 0x7408(t1)', 'addiu t2, zero, 5', 'beq t1, t2, g5', 'addiu t2, zero, 6', 'bne t1, t2, e2n', 'nop',
+          f'lui t3, {H(lab["gst6"])}', 'j g7', f'addiu t3, t3, {L(lab["gst6"])}',
+          'g5:', f'lui t3, {H(lab["gst5"])}', f'addiu t3, t3, {L(lab["gst5"])}',
+          'g7:', f'lw t1, {FLB}(sp)', 'nop', 'beqz t1, out0', 'nop', f'sw t3, {K}(sp)', 'addiu fp, zero, 7', 'addiu s6, zero, 1',
+          'addiu t1, zero, 1', f'sw t1, {LO}(sp)', 'addiu t1, zero, 2', 'j e3', f'sw t1, {HI}(sp)',
+          'e2n:', 'lh t3, 0(s4)', f'sw zero, {LO}(sp)', 'sra s6, t3, 2', 'addiu t1, zero, 3', f'sw t1, {HI}(sp)', 'addiu t1, zero, 7',
           'bne t9, t1, e3', 'addiu t1, s6, 1', f'sw s6, {LO}(sp)', f'sw t1, {HI}(sp)',
           # planche perso (ligne ORIGINAL) : jamais (v108, plus d'éditeur BDEDIT) : CST = CTY = -1
           'e3:', 'addiu t1, zero, -1', f'sw t1, {CST}(sp)', f'sw t1, {CTY}(sp)',
@@ -346,7 +372,9 @@ def source(lab):
           # étape 1 (tableau) ; RO = 1 sans planche perso (sa ligne n'est pas dessinée)
           f'sw zero, {PH}(sp)', f'lw t1, {CST}(sp)', 'nop', 'slti t1, t1, 0', 'j frame', f'sw t1, {RO}(sp)']
     # ---- genres permis dans la colonne s6 -> octets ROWS, s3 = nombre
-    S += ['mkrows:', f'addiu t0, sp, {ROWS}', 'move s3, zero', f'lw t1, {CST}(sp)', 'nop', 'bne t1, s6, mk1', 'nop',
+    S += ['mkrows:', f'lw t1, {K}(sp)', f'addiu t0, sp, {ROWS}', 'beqz t1, mkn', 'addiu t1, zero, 4',
+          'sb t1, 0(t0)', 'addiu t1, zero, 5', 'sb t1, 1(t0)', 'jr ra', 'addiu s3, zero, 2',      # mode Gray : SPECIAL, MAX
+          'mkn:', 'move s3, zero', f'lw t1, {CST}(sp)', 'nop', 'bne t1, s6, mk1', 'nop',
           'sb zero, 0(t0)', 'addiu t0, t0, 1', 'addiu s3, s3, 1',
           'mk1:', 'addiu t1, zero, 1', 'sb t1, 0(t0)', 'addiu t1, zero, 2', 'sb t1, 1(t0)', 'addiu t1, zero, 3', 'sb t1, 2(t0)',
           'addiu t0, t0, 3', 'addiu s3, s3, 3', 'srlv t1, fp, s6', 'andi t1, t1, 1', 'beqz t1, mk2', 'addiu t1, zero, 4',
@@ -405,10 +433,10 @@ def source(lab):
           'move a1, s7', 'addiu a2, zero, 16', 'addiu a3, zero, 32', 'addiu t0, zero, 10', 'sw t0, 0x10(sp)', 'sw s1, 0x14(sp)',
           'addiu t0, zero, 1', 'jal 0x8005CEF8', 'sw t0, 0x18(sp)', 'move s7, v0',
           # bannière du style de la case
-          'f1:', 'move a0, s0', 'move a1, s7', f'addiu a2, zero, {BNX}', f'addiu a3, zero, {BNY}', 'addiu t0, zero, 10', 'sw t0, 0x10(sp)',
+          'f1:', f'lw t1, {K}(sp)', 'nop', 'bnez t1, f1b', 'move a0, s0', 'move a1, s7', f'addiu a2, zero, {BNX}', f'addiu a3, zero, {BNY}', 'addiu t0, zero, 10', 'sw t0, 0x10(sp)',
           'jal 0x80070450', 'sw s6, 0x14(sp)', 'move s7, v0',
           # entrée 10 de l'OT courante : *(ots + 20 i + 4) + 40
-          'jal 0x8002E228', 'nop', 'sll t0, v0, 2', 'addu t0, t0, v0', 'sll t0, t0, 2', 'addu t0, t0, s0', 'lw t0, 4(t0)', 'nop',
+          'f1b:', 'jal 0x8002E228', 'nop', 'sll t0, v0, 2', 'addu t0, t0, v0', 'sll t0, t0, 2', 'addu t0, t0, s0', 'lw t0, 4(t0)', 'nop',
           'addiu t0, t0, 40', f'sw t0, {LOT}(sp)',
           # temps (VSync(-1)) ; genre de la case (DG) et son étiquette en haut à droite
           'jal 0x8003BE30', 'addiu a0, zero, -1', f'sw v0, {TT}(sp)',
@@ -418,13 +446,20 @@ def source(lab):
     # ==== étape 1 : le tableau
     # en-têtes des colonnes : couleur 1 (blanc 127) pour la colonne du curseur, 0 (gris 76) pour les autres ; même chose
     # pour les étiquettes des lignes et la case MAX (v109)
+    S += [f'lw t1, {K}(sp)', 'nop', 'bnez t1, hdg', 'nop']
     for s, h in enumerate(HEADS):
         x = CX0 + CXP * s - 4 * len(h)
         S += [f'xori t1, s6, {s}', 'sltiu t1, t1, 1'] + text(lab[f's_h{s}'], x, HY, 't1')
+    # mode Gray : leur nom au-dessus de la colonne du milieu, en blanc
+    S += ['j hd9', 'nop', 'hdg:', f'lui t2, {H(lab["gst6"])}', f'addiu t2, t2, {L(lab["gst6"])}', 'bne t1, t2, hg5', 'addiu t1, zero, 1']
+    S += text(lab['s_snow'], CX0 + CXP - 4 * 7, HY, 't1') + ['j hd9', 'nop', 'hg5:']
+    S += text(lab['s_gray'], CX0 + CXP - 4 * 4, HY, 't1') + ['hd9:']
     # étiquettes des lignes TYPE-1..3, SPECIAL : police 1, comme les en-têtes (v109 ; avant : les images du jeu, plus
     # grosses et orange). RO vaut toujours 1 (plus de ligne perso depuis v108) : y fixes. La ligne MAX n'a pas
     # d'étiquette : sa case unique, au milieu, porte « MAX ».
     for g in range(1, 5):
+        if g == 1: S += [f'lw t1, {K}(sp)', 'nop', 'bnez t1, rl4', 'nop']
+        if g == 4: S += ['rl4:']
         S += [f'lw t1, {DG}(sp)', 'nop', f'xori t1, t1, {g}', 'sltiu t1, t1, 1'] + text(lab[f's_l{g - 1}'], LX, Y0 + RH * (g - 1) + LTY, 't1')
     # cases : boucle des colonnes (styles LO .. HI - 1), puis retour à celle du curseur
     S += [f'sw s6, {CUR}(sp)', f'lw t0, {LO}(sp)', 'nop', f'sw t0, {COL}(sp)',
@@ -449,7 +484,7 @@ def source(lab):
           'addiu t0, zero, 5', 'beq t7, t0, rnx', 'nop',
           f'sw t7, {LK}(sp)'] + rowy('t2', 't7') + [f'sw t2, {LY}(sp)',
           f'lw t1, {CUR}(sp)', 'move t0, zero', 'bne s6, t1, rs1', 'nop', 'bne t9, s2, rs1', 'nop', 'addiu t0, zero, 1',
-          'rs1:', f'sw t0, {SEL}(sp)'] + local(statp('t7')) + [f'sw t5, {PT}(sp)']
+          'rs1:', f'sw t0, {SEL}(sp)'] + statp('t7', 'spr') + [f'sw t5, {PT}(sp)']
     for n in range(3):
         S += [f'lw t5, {PT}(sp)', 'nop', f'lh t1, {2 * n}(t5)', 'nop',
               'sll a2, t1, 3', 'subu a2, a2, t1',
@@ -465,7 +500,7 @@ def source(lab):
           'cu1:', f'sw t1, {CXS}(sp)'] + rowy('t2', 't7') + [f'sw t2, {LY}(sp)']
     S += box(FRAME)
     # stats de la case en grand : étiquette du jeu + barre en dégradé (9 x valeur ; MAX : 10)
-    S += ['stats:', f'lw t7, {DG}(sp)', 'nop'] + local(statp('t7')) + [f'sw t5, {PT}(sp)', f'sw zero, {LI}(sp)',
+    S += ['stats:', f'lw t7, {DG}(sp)', 'nop'] + statp('t7', 'sps') + [f'sw t5, {PT}(sp)', f'sw zero, {LI}(sp)',
           'st2:', f'lw t9, {LI}(sp)', f'addiu t0, zero, {SBP}', 'mult t9, t0', 'mflo a2', 'lui t8, 0x8008', 'sll t0, t9, 1', 'addu t0, t0, t8',
           'lh t0, -12216(t0)', f'addiu a2, a2, {SBX}', f'addiu a3, zero, {SBY}', 'move a0, s0', 'move a1, s7', 'jal 0x8005CC78', 'sw t0, 0x10(sp)',
           'move s7, v0',
@@ -518,7 +553,7 @@ def source(lab):
           'andi t1, s7, 0x40', 'bnez t8, dpad', 'nop',
           # tableau : X -> la mosaïque des 21 places (toutes les planches posées, quel que soit leur style ; v109),
           # curseur DI = motif actuel
-          'beqz t1, pd2', 'andi t1, s7, 0x30',
+          'beqz t1, pd2', 'andi t1, s7, 0x30', f'lw t0, {K}(sp)', 'nop', 'bnez t0, pxg', 'nop',
           f'lw t4, {M}(sp)', 'addiu t0, zero, 1', f'sw t4, {DI}(sp)', f'sw t0, {PH}(sp)'] + sound(4) + ['j frame', 'nop',
           'pd2:', 'beqz t1, pd3', 'nop'] + sound(5) + ['j out', 'move v0, zero',
           # Haut / Bas (répétition) : ligne
@@ -552,11 +587,22 @@ def source(lab):
           'px2:', 'addu t1, t1, t7', 'addiu t1, t1, -1',
           'pxw:', f'lw t2, {M}(sp)', 'sh t1, 0(s4)', 'sh t2, 0(s5)', f'lw t0, {FLB}(sp)', 'xori t1, t7, 5', 'beqz t0, px9', 'sltiu t1, t1, 1', 'sw t1, 0(t0)',
           'px9:'] + sound(4) + ['j out', 'addiu v0, zero, 1',
+          # mode Gray : X écrit seulement le drapeau MAX (1 sur MAX, 0 sur leur planche)
+          'pxg:', f'lw t0, {FLB}(sp)', 'xori t1, t7, 5', 'sltiu t1, t1, 1', 'beqz t0, px9', 'nop', 'j px9', 'sw t1, 0(t0)',
           # ra d'abord : `jr ra` juste après `lw ra` lirait l'ancien ra (délai de chargement du R3000)
           # zone RTEX rendue telle qu'elle était (v110 ; v0 gardé dans CMK le temps des appels)
           'out:', f'sw v0, {CMK}(sp)', f'lui a0, {H(lab["rtex"])}', f'addiu a0, a0, {L(lab["rtex"])}', f'lui a1, {H(SAVEBUF)}',
           'jal 0x80029B7C', f'addiu a1, a1, {L(SAVEBUF)}', 'jal 0x800298B8', 'move a0, zero', f'lw v0, {CMK}(sp)',
           f'lw ra, {SAVE + 36}(sp)'] + [f'lw {r}, {SAVE + 4 * i}(sp)' for i, r in enumerate('s0 s1 s2 s3 s4 s5 s6 s7 fp'.split())] + ['jr ra', f'addiu sp, sp, {FR}']
+    S += ['out0:', 'move v0, zero', f'lw ra, {SAVE + 36}(sp)'] + [f'lw {r}, {SAVE + 4 * i}(sp)' for i, r in enumerate('s0 s1 s2 s3 s4 s5 s6 s7 fp'.split())] + \
+         ['jr ra', f'addiu sp, sp, {FR}']
+    # ---- hub (v125), à la place de `lh v0, 0x7408(at)` (0x8005B440) : v0 = rider du joueur, sauf Gray / Snowman du
+    # joueur 1 avec la ligne MAX (mêmes tests que FLB) : 0, que le `slti v0, v0, 5` du jeu laisse passer
+    S += ['hubok:', 'lh v0, 0x7408(at)', 'lui t0, 0x8005', 'bne at, t0, hk9', 'addiu t1, v0, -5', 'sltiu t1, t1, 2', 'beqz t1, hk9',
+          f'lui t0, {H(MAXB_SITE)}', f'lw t1, {L(MAXB_SITE)}(t0)', f'lui t2, {MAXB_ORIG >> 16:#x}', f'ori t2, t2, {MAXB_ORIG & 0xffff:#x}',
+          'beq t1, t2, hk9', 'lui t0, 0x8003', f'lw t1, {OVH_LW - 0x80030000}(t0)', 'ori t3, zero, 0x8C28', 'srl t2, t1, 16',
+          'bne t2, t3, hk9', 'nop', 'move v0, zero',
+          'hk9:', 'jr ra', 'nop']
     return S
 
 
@@ -671,6 +717,8 @@ def ops(disc):
     out += [['w', MS, TEXBUF + i - OVL, w(TEXBUF + i), struct.unpack_from('<I', tx, i)[0]] for i in range(0, len(tx), 4)]
     out.append(['w', MS, CALL1 - OVL, CALL1_ORIG, (3 << 26) | ((l['blist'] >> 2) & 0x3ffffff)])
     out.append(['w', MS, CALL2 - OVL, CALL2_ORIG, 0x24020001])
+    assert w(HUB_SITE) == HUB_ORIG and w(HUB_SITE + 4) == 0 and w(HUB_SITE + 8) == 0x28420005   # lh ; nop ; slti v0, v0, 5
+    out.append(['w', MS, HUB_SITE - OVL, HUB_ORIG, (3 << 26) | ((l['hubok'] >> 2) & 0x3ffffff)])   # v125 : Gray, Snowman
     return out + options_ops(disc)
 
 
