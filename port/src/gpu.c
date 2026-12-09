@@ -1061,7 +1061,11 @@ static void hd_tableau8(Prim *list, int n, Glyphe *gl, int ngl) {
  *    cadre (bords d'un point, mot, chiffre) bouge avec elle ; bord droit = son cadre ;
  *  - élément texturé seul (bouton START) : bord droit = sa dernière colonne opaque ;
  *  - ligne de la petite police (nom du parcours) : bord droit = l'encre de sa dernière lettre (après hd_chasse).
- * Les plaques de gauche (1st STAGE RESULT, CLEAR RANK, 1stTRY, RANKING...) partent déjà du bord gauche du tableau. */
+ * Les plaques de gauche (1st STAGE RESULT, CLEAR RANK, 1stTRY, RANKING...) partent déjà du bord gauche du tableau.
+ * Lignes et en-têtes comparés dans une même zone de dessin : les résultats de la Compétition sont dessinés tour à tour
+ * en haut et en bas de la mémoire vidéo, et un même lot peut porter les deux ; les lignes de l'autre zone, « au-dessus »
+ * de la plaque, la faisaient refuser une image sur deux (ROUND n et START restés au milieu, demande du propriétaire :
+ * « on avait pas dit qu'il fallait aligner ROUND 2 aussi »). */
 static void hd_boite(const Prim *q, int *x0, int *y0, int *x1, int *y1) {
     if (q->kind == 1) { *x0 = q->v[0].x; *y0 = q->v[0].y; *x1 = *x0 + q->w; *y1 = *y0 + q->h; }
     else { *x0 = q->minx; *y0 = q->miny; *x1 = q->maxx; *y1 = q->maxy; }
@@ -1069,13 +1073,13 @@ static void hd_boite(const Prim *q, int *x0, int *y0, int *x1, int *y1) {
 static int hd_3d(const Prim *q) { return q->kind == 0 && (q->v[0].z > 0 || q->v[1].z > 0 || q->v[2].z > 0); }
 #define ET_MAX 64
 static void hd_entete(Prim *list, int n, const Glyphe *gl, int ngl) {
-    struct { int x0, y0, x1, y1; } lg[ET_MAX]; int nl = 0;                          /* lignes des tableaux */
-    struct { int x0, y0, x1, y1, sorte, j, g0, g1; float droite; } c[ET_MAX]; int nc = 0;   /* sorte : 0 plaque, 1 élément, 2 ligne de texte */
+    struct { int x0, y0, x1, y1, za; } lg[ET_MAX]; int nl = 0;                      /* lignes des tableaux (za : zone de dessin) */
+    struct { int x0, y0, x1, y1, sorte, j, g0, g1, za; float droite; } c[ET_MAX]; int nc = 0;   /* sorte : 0 plaque, 1 élément, 2 ligne de texte */
     for (int j = 0; j < n && nl < ET_MAX; j++) {
         const Prim *q = &list[j]; int a, b, d, e;
         if (q->kind > 1 || q->textured || hd_3d(q)) continue;
         hd_boite(q, &a, &b, &d, &e);
-        if (d - a > 100 && e - b <= 40) { lg[nl].x0 = a; lg[nl].y0 = b; lg[nl].x1 = d; lg[nl].y1 = e; nl++; }
+        if (d - a > 100 && e - b <= 40) { lg[nl].x0 = a; lg[nl].y0 = b; lg[nl].x1 = d; lg[nl].y1 = e; lg[nl].za = q->st.cy1; nl++; }
     }
     if (!nl) return;
     u8 *pris = calloc((size_t)n + 1, 1); if (!pris) return;                       /* glyphes (lignes de texte) */
@@ -1096,7 +1100,7 @@ static void hd_entete(Prim *list, int n, const Glyphe *gl, int ngl) {
             if (r->textured) porte = 1; else if (rc > droite) droite = rc;
         }
         if (!porte) continue;
-        c[nc].x0 = a; c[nc].y0 = b; c[nc].x1 = d; c[nc].y1 = e; c[nc].sorte = 0; c[nc].j = j; c[nc].droite = (float)droite; nc++;
+        c[nc].x0 = a; c[nc].y0 = b; c[nc].x1 = d; c[nc].y1 = e; c[nc].sorte = 0; c[nc].j = j; c[nc].za = q->st.cy1; c[nc].droite = (float)droite; nc++;
     }
     int np = nc;
     for (int j = 0; j < n && nc < ET_MAX; j++) {                                  /* éléments texturés seuls */
@@ -1109,7 +1113,7 @@ static void hd_entete(Prim *list, int n, const Glyphe *gl, int ngl) {
         const RState *s = &q->st; int cx = s->pg_depth >= 2 ? 0 : s->clut_x, cy = s->pg_depth >= 2 ? 0 : s->clut_y, der = -1;
         for (int i = 0; i < q->w; i++) for (int jj = 0; jj < q->h; jj++)
             if (hd_texel(s->pg_x, s->pg_y, s->pg_depth, cx, cy, (q->v[0].u + i) & 255, (q->v[0].v + jj) & 255)) { der = i; break; }
-        c[nc].x0 = a; c[nc].y0 = b; c[nc].x1 = d; c[nc].y1 = e; c[nc].sorte = 1; c[nc].j = j; c[nc].droite = (float)(a + der + 1); nc++;
+        c[nc].x0 = a; c[nc].y0 = b; c[nc].x1 = d; c[nc].y1 = e; c[nc].sorte = 1; c[nc].j = j; c[nc].za = q->st.cy1; c[nc].droite = (float)(a + der + 1); nc++;
     }
     for (int g = 0; g < ngl && nc < ET_MAX;) {                                    /* lignes de texte (gl : triés par y puis x) */
         int h = g + 1;
@@ -1121,12 +1125,13 @@ static void hd_entete(Prim *list, int n, const Glyphe *gl, int ngl) {
             if (hd2d_chasse_encre(gl[k].rec, &l, &r) && x + r > dr) dr = x + r;
         }
         for (k = 0; k < np && !dans; k++) dans = a >= c[k].x0 - 2 && b >= c[k].y0 - 2 && d <= c[k].x1 + 2 && e <= c[k].y1 + 2;
-        if (!dans && dr > -1e8f) { c[nc].x0 = a; c[nc].y0 = b; c[nc].x1 = d; c[nc].y1 = e; c[nc].sorte = 2; c[nc].j = -1; c[nc].g0 = g; c[nc].g1 = h; c[nc].droite = dr; nc++; }
+        if (!dans && dr > -1e8f) { c[nc].x0 = a; c[nc].y0 = b; c[nc].x1 = d; c[nc].y1 = e; c[nc].sorte = 2; c[nc].j = -1; c[nc].g0 = g; c[nc].g1 = h; c[nc].za = q0->st.cy1; c[nc].droite = dr; nc++; }
         g = h;
     }
     for (int k = 0; k < nc; k++) {
         int tx0 = 1 << 30, tx1 = -1, ty0 = 1 << 30, ty1 = -1, ok = 1, nlg = 0;
         for (int l = 0; l < nl && ok; l++) {
+            if (lg[l].za != c[k].za) continue;
             if (lg[l].x0 < c[k].x1 && lg[l].x1 > c[k].x0 && lg[l].y0 < c[k].y1 && lg[l].y1 > c[k].y0) ok = 0;   /* sur une ligne */
             else if (lg[l].x0 < c[k].x1 && lg[l].x1 > c[k].x0 && lg[l].y0 < c[k].y0) ok = 0;                     /* sous une ligne */
             else if (lg[l].y0 >= c[k].y1 - 1 && lg[l].y0 < c[k].y1 + 200) {
