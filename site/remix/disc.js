@@ -667,6 +667,65 @@
       });
       return out;
     };
+    // ['endmdl', lba, ending archive, race pmd, p] (v129, remix/endpodium.py; = modular.end_podium): Gray / Snowman on the podium
+    d.endPodium = (archive, race, p) => {
+      const av = new DataView(archive.buffer, archive.byteOffset, archive.length), ne = archive[3], offs = [];
+      for (let e = 0; e < ne; e++) offs.push(av.getUint32(4 + 4 * e, true)); offs.push(archive.length >> 2);
+      const t = archive.subarray(offs[0] * 4, offs[1] * 4), tv = new DataView(t.buffer, t.byteOffset, t.length), nobj = tv.getUint32(8, true);
+      const rv = new DataView(race.buffer, race.byteOffset, race.length), nro = rv.getUint32(12, true), objs = []; let o = 16;
+      for (let i = 0; i < nro; i++) { const n = rv.getUint32(o, true), a = []; for (let k = 0; k < n; k++) a.push(rv.getUint32(o + 4 + 4 * k, true)); objs.push(a); o += 4 + 4 * n; }
+      const tris = (src) => {
+        const [ob, clut, side] = typeof src === 'number' ? [src, -1, 0] : src, out = [];
+        for (let q of objs[ob]) {
+          const n = rv.getUint16(q, true), ty = rv.getUint16(q + 2, true), [pk, nv] = { 0x12: [0x50, 3], 0x13: [0x68, 4], 0x11: [0x50, 3] }[ty]; q += 4;
+          for (let k = 0; k < n; k++) {
+            const V = [], uv = [];
+            for (let j = 0; j < nv; j++) { V.push([0, 2, 4].map((c) => rv.getInt16(q + pk + 8 * j + c, true))); uv.push(rv.getUint32(q + 12 + 12 * j, true) & 0xffff); }
+            const cba = rv.getUint32(q + 12, true) >>> 16;
+            if (clut < 0 || (cba === clut && side * (V[0][2] + V[1][2] + V[2][2]) > 0)) {
+              out.push([V.slice(0, 3), uv.slice(0, 3), cba]);
+              if (nv === 4) out.push([[V[1], V[3], V[2]], [uv[1], uv[3], uv[2]], cba]);
+            }
+            q += pk + 8 * nv;
+          }
+        }
+        return out;
+      };
+      const words = (ws) => { const b = new Uint8Array(4 * ws.length), v = new DataView(b.buffer); ws.forEach((w, k) => v.setUint32(4 * k, w >>> 0, true)); return b; };
+      const halves = (hs) => { const b = new Uint8Array(2 * hs.length), v = new DataView(b.buffer); hs.forEach((h, k) => v.setInt16(2 * k, h, true)); return b; };
+      const cat = (arr) => { const b = new Uint8Array(arr.reduce((a, x) => a + x.length, 0)); let k = 0; for (const x of arr) { b.set(x, k); k += x.length; } return b; };
+      const parts = new Array(nobj);
+      const vt = tv.getUint32(12, true), nv0 = tv.getUint32(16, true), nt = tv.getUint32(20, true), nn0 = tv.getUint32(24, true), pt = tv.getUint32(28, true), np0 = tv.getUint32(32, true);
+      let q = 12 + pt; for (let k = 0; k < np0; k++) q += 4 + 4 * t[q + 1];
+      parts[0] = [t.subarray(12 + vt, 12 + vt + 8 * nv0), t.subarray(12 + nt, 12 + nt + 8 * nn0), t.subarray(12 + pt, q), np0];
+      const src = {}; for (const [part, s, m] of p.parts) (src[part] = src[part] || []).push([s, m]);
+      for (let i = 1; i < nobj; i++) {
+        const vid = new Map(), verts = [], T = [];
+        for (const [s, m] of src[i] || []) for (const [V, uv, cba] of tris(s)) {
+          const idx = V.map((v) => { const w = [0, 1, 2].map((r) => ((m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2]) >> 12) + m[9 + r]), key = w.join(',');
+            if (!vid.has(key)) { vid.set(key, verts.length); verts.push(w); } return vid.get(key); });
+          T.push([idx, uv, cba]);
+        }
+        const acc = verts.map(() => [0, 0, 0]);
+        for (const [idx] of T) {
+          const [a, b, c] = idx.map((j) => verts[j]), ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+          const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+          for (const j of idx) for (let r = 0; r < 3; r++) acc[j][r] += n[r];
+        }
+        const N = acc.map(([fx, fy, fz]) => { const ln = Math.sqrt(fx * fx + fy * fy + fz * fz); return halves([...[fx, fy, fz].map((f) => ln ? Math.floor(-4096 * f / ln + 0.5) : 0), 0]); });
+        const P = T.map(([idx, uv, cba]) => words([0x34000609, ((uv[0] + p.du) & 0xffff) | ((cba + 64 * p.drow) << 16), ((uv[1] + p.du) & 0xffff) | (p.tsb << 16),
+          (uv[2] + p.du) & 0xffff, idx[0] * 0x10001, idx[1] * 0x10001, idx[2] * 0x10001]));
+        parts[i] = [cat(verts.map((v) => halves([...v, 0]))), cat(N), cat(P), T.length];
+      }
+      const hdr = 28 * nobj, body = [], table = []; let blen = 0;
+      for (const [V, N, P, n] of parts) {
+        const a = hdr + blen; body.push(V); blen += V.length; const b = hdr + blen; body.push(N); blen += N.length; const c = hdr + blen; body.push(P); blen += P.length;
+        table.push(a, V.length >> 3, b, N.length >> 3, c, n, 0);
+      }
+      const ents = [cat([words([0x41, 0, nobj, ...table]), ...body])]; for (let e = 1; e < ne; e++) ents.push(archive.subarray(offs[e] * 4, offs[e + 1] * 4));
+      const ptr = []; let pos = 4 + 4 * ne; for (const e of ents) { ptr.push(pos >> 2); pos += e.length; }
+      return cat([archive.subarray(0, 4), words(ptr), ...ents]);
+    };
     d.cgPmd = (archive, race, p) => {
       const parts = d.cgParts(archive, p.dec), [, group] = d.cgLayout(parts), rv = new DataView(race.buffer, race.byteOffset, race.length);
       const nobj = rv.getUint32(12, true), objs = []; let o = 16;
@@ -766,8 +825,9 @@
         else if (op[0] === 'sec') secs[op[1]] = [hex(op[2]), op[3]];
         else if (op[0] === 'icons') d.iconsOp(await buf(op[1]), op);
         else if (op[0] === 'fcopy') { const sb = await buf(op[1]), db = await buf(op[2]); for (const [so, dO, n] of op[3]) db.set(sb.subarray(so, so + n), dO); }
-        else if (op[0] === 'crewmenu' || op[0] === 'cgpmd' || op[0] === 'cgfbd' || op[0] === 'crewtex') {
+        else if (op[0] === 'crewmenu' || op[0] === 'cgpmd' || op[0] === 'cgfbd' || op[0] === 'crewtex' || op[0] === 'endmdl') {
           const ch = op[0] === 'crewmenu' ? d.crewMenuChunk(await orig(op[2]), await orig(op[3]), op[4], op[4].head ? await orig(op[4].head[0]) : null) : op[0] === 'cgpmd' ? d.cgPmd(await orig(op[2]), await orig(op[3]), op[4])
+            : op[0] === 'endmdl' ? d.endPodium(await orig(op[2]), await orig(op[3]), op[4])
             : op[0] === 'crewtex' ? d.crewTex(await orig(op[2]), await orig(op[3]), await orig(op[4]), op[5])
             : d.cgFbd(await orig(op[2]), await orig(op[3]), await orig(op[4]), op[5]), nch = Math.ceil(ch.length / 2048);
           const hx = (u) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('');

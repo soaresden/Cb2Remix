@@ -33,6 +33,7 @@ import bosscpu; pkg['ops']['riders'] = bosscpu.merge(O, pkg['ops']['riders']); p
 c = crew.ops(O); print('crew ops', len(c))
 import bossout; pkg['ops']['riders'] = bossout.tex_merge(O, pkg['ops']['riders']); print('tex ok')
 import graybx; pkg['ops']['riders'] = graybx.merge(O, pkg['ops']['riders']); print('graybx', len(pkg['ops']['riders']))   # v126: Gray's saucer in the Boarder Cross
+import endpodium; pkg['ops']['riders'] = endpodium.merge(O, pkg['ops']['riders']); print('endpodium', len(pkg['ops']['riders']))   # v129: Gray / Snowman on the ending podium
 pkg['ops']['crew'] = c
 pkg['ops']['rear'] = rear.ops(O)
 import news; pkg['ops']['news'] = news.ops(O); print('news', len(pkg['ops']['news']))

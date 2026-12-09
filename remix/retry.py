@@ -82,7 +82,7 @@ NAME, HDR_CHECK, COMP_LOAD = 0x80010514, 0x80019724, 0x800197EC
 SITES = {
     '/SBC1.BIN': dict(mode=0, cave=(0x80073D70, 0x80073F20), menu=0x800911B8, msite=0x8005CB34, mfn=0x80074280,
                       rsite=0x8005D494, rfn=0x8005FBB4, code=0x8008EA54),
-    '/SBC2.BIN': dict(mode=1, cave=(0x80077CE4, 0x80077ED0), menu=0x8009BD80, msite=0x8005D0D0, mfn=0x800752A8,
+    '/SBC2.BIN': dict(mode=1, cave=(0x80077CE4, 0x80077E60), menu=0x8009BD80, msite=0x8005D0D0, mfn=0x800752A8,
                       rsite=0x8005DA3C, rfn=0x80061914, code=0x80091450,
                       table=0x8008D414, retire=0x8005B95C, back=0x8005D198, retire_fn=0x8005D10C, code2_fn=0x8005D160,
                       csite=SAVE_CSUM),

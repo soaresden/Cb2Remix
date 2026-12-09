@@ -403,9 +403,10 @@ def apply(disc, pkg, feats, log=lambda m: None):
             elif t == 'fcopy':     # ['fcopy', src, dst, [[src off, dst off, len]...]]: bytes of a file as patched so far
                 sb, db = buf(op[1]), buf(op[2])
                 for so, do, n in op[3]: db[do:do + n] = sb[so:so + n]
-            elif t in ('crewmenu', 'cgpmd', 'cgfbd', 'crewtex'):
+            elif t in ('crewmenu', 'cgpmd', 'cgfbd', 'crewtex', 'endmdl'):
                 if t == 'crewmenu': ch = crew_menu_chunk(orig(op[2]), orig(op[3]), op[4], orig(op[4]['head'][0]) if 'head' in op[4] else None)
                 elif t == 'cgpmd': ch = cg_pmd(orig(op[2]), orig(op[3]), op[4])
+                elif t == 'endmdl': ch = end_podium(orig(op[2]), orig(op[3]), op[4])
                 elif t == 'crewtex': ch = crew_tex(orig(op[2]), orig(op[3]), orig(op[4]), op[5])
                 else: ch = cg_fbd(orig(op[2]), orig(op[3]), orig(op[4]), op[5])
                 nch = -(-len(ch) // 2048); ch += bytes(nch * 2048 - len(ch))
@@ -1155,6 +1156,74 @@ def cg_pmd(archive, race, p):
         tab += struct.pack('<I', len(bl))
         for b in bl: tab += struct.pack('<I', head + len(body)); body += b
     return struct.pack('<4I', 0x42, head, 0, nobj) + bytes(tab) + bytes(body)
+
+
+def end_podium(archive, race, p):
+    """['endmdl', lba, ending archive, race pmd, p] (v129, remix/endpodium.py): ending model of Gray / Snowman: the CHR
+    archive of the same step (TMD of 16 parts + TODs) with its part 0 (the trophy) and TODs kept, the other parts
+    emptied then filled from the race model: p['parts'] = [[part, src, [m00..m22 (x 4096), tx, ty, tz]]...], src = an
+    object, or [object, palette, side] (its triangles of that palette whose z sum has that sign); lit smooth triangles
+    (mode 0x34, normals computed here), palette rows moved by p['drow'], u by p['du'], texture page p['tsb']"""
+    ne = archive[3]; offs = [struct.unpack_from('<I', archive, 4 + 4 * e)[0] for e in range(ne)] + [len(archive) // 4]
+    t = archive[offs[0] * 4:offs[1] * 4]; nobj = struct.unpack_from('<I', t, 8)[0]
+    pp, vp, nro = struct.unpack_from('<3I', race, 4); o = 16; objs = []
+    for i in range(nro):
+        n = struct.unpack_from('<I', race, o)[0]; objs.append(list(struct.unpack_from('<%dI' % n, race, o + 4))); o += 4 + 4 * n
+    def tris(src):
+        ob, clut, side = (src, -1, 0) if isinstance(src, int) else src
+        out = []
+        for q in objs[ob]:
+            n, ty = struct.unpack_from('<HH', race, q); pk, nv = {0x12: (0x50, 3), 0x13: (0x68, 4), 0x11: (0x50, 3)}[ty]; q += 4
+            for _ in range(n):
+                V = [list(struct.unpack_from('<3h', race, q + pk + 8 * j)) for j in range(nv)]
+                uv = [struct.unpack_from('<I', race, q + 12 + 12 * j)[0] & 0xffff for j in range(nv)]
+                cba = struct.unpack_from('<I', race, q + 12)[0] >> 16
+                if clut < 0 or (cba == clut and side * (V[0][2] + V[1][2] + V[2][2]) > 0):
+                    out.append((V[:3], uv[:3], cba))
+                    if nv == 4: out.append(([V[1], V[3], V[2]], [uv[1], uv[3], uv[2]], cba))
+                q += pk + 8 * nv
+        return out
+    parts = [None] * nobj
+    vt, nv, nt, nn, pt, np_, sc = struct.unpack_from('<7I', t, 12); q = 12 + pt
+    for _ in range(np_): q += 4 + 4 * t[q + 1]
+    parts[0] = (t[12 + vt:12 + vt + 8 * nv], t[12 + nt:12 + nt + 8 * nn], t[12 + pt:q], np_)
+    src = {}
+    for part, s, m in p['parts']: src.setdefault(part, []).append((s, m))
+    for i in range(1, nobj):
+        vid = {}; verts = []; T = []
+        for s, m in src.get(i, []):
+            for V, uv, cba in tris(s):
+                idx = []
+                for v in V:
+                    w = tuple(((m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2]) >> 12) + m[9 + r] for r in range(3))
+                    if w not in vid: vid[w] = len(verts); verts.append(w)
+                    idx.append(vid[w])
+                T.append((idx, uv, cba))
+        acc = [[0, 0, 0] for _ in verts]
+        for idx, uv, cba in T:
+            a, b, c = (verts[j] for j in idx)
+            ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]; vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+            n = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+            for j in idx:
+                for r in range(3): acc[j][r] += n[r]
+        N = bytearray()
+        for a in acc:      # outward = minus the cross product (the game's winding); doubles, as disc.js
+            fx, fy, fz = float(a[0]), float(a[1]), float(a[2]); ln = math.sqrt(fx * fx + fy * fy + fz * fz)
+            N += struct.pack('<4h', *[int(math.floor(-4096.0 * f / ln + 0.5)) if ln else 0 for f in (fx, fy, fz)], 0)
+        P = bytearray(); du = p['du']; tsb = p['tsb']
+        for idx, uv, cba in T:
+            P += struct.pack('<7I', 0x34000609, ((uv[0] + du) & 0xffff) | ((cba + 64 * p['drow']) << 16), ((uv[1] + du) & 0xffff) | (tsb << 16),
+                             (uv[2] + du) & 0xffff, idx[0] * 0x10001, idx[1] * 0x10001, idx[2] * 0x10001)
+        parts[i] = (b''.join(struct.pack('<4h', *v, 0) for v in verts), bytes(N), bytes(P), len(T))
+    hdr = 28 * nobj; body = bytearray(); table = bytearray()
+    for V, N, P, n in parts:
+        a = hdr + len(body); body += V; b = hdr + len(body); body += N; c = hdr + len(body); body += P
+        table += struct.pack('<7I', a, len(V) // 8, b, len(N) // 8, c, n, 0)
+    ents = [struct.pack('<3I', 0x41, 0, nobj) + bytes(table) + bytes(body)] + [archive[offs[e] * 4:offs[e + 1] * 4] for e in range(1, ne)]
+    out = bytearray(archive[:4]); pos = 4 + 4 * ne
+    for e in ents: out += struct.pack('<I', pos // 4); pos += len(e)
+    for e in ents: out += e
+    return bytes(out)
 
 
 if __name__ == '__main__':

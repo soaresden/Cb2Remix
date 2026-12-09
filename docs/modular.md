@@ -9,7 +9,7 @@ près**.
 | `unlock` | Tout débloqué | INIT (valeurs de départ), MAIN_SEL 0x80063EA8 (riders sélectionnables avec une ancienne sauvegarde) |
 | `special` | Planches SPECIAL partout | MAIN_SEL 0x8005B0C4 + lectures de 0x80057442 |
 | `hardmirror` | Hard + Mirror | exe 0x8004F878–0x8004F89F, MODE_SEL (dont 0x800647DC : 3e ligne de la télé), étiquette « H+M L1+R1+X » dans `TITLE/MODE_SEL.FBD` ; v112 : mode écrit sur l'écran BOARDER (MAIN_SEL 0x800627B8, code 0x80079020–0x800790B8 et 0x8007A044–0x8007A074, `remix/hmlabel.py`) ; v128 : déblocage à la fin du HARD (ENDING 0x8005D32C–0x8005D37C, bit 4 de 0x80057446, `remix/hmorder.py`) |
-| `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py ; le vrai Boss de l'ordinateur, v116 : remix/bosscpu.py) | caves de l'exe, MAIN_SEL, SBC1/SBC2 (dont 0x800613CC et 0x80072FBC, v116), EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
+| `riders` | Boss, Gray et Snowman en championnat (Snowman avec ses animations et son squelette, v29 : remix/snowtod.py ; voix de Gray et Snowman en Boarder Cross, v32 : remix/voices.py ; le vrai Boss de l'ordinateur, v116 : remix/bosscpu.py ; Gray et Snowman sur le podium de fin, v129 : remix/endpodium.py) | caves de l'exe, MAIN_SEL, SBC1/SBC2 (dont 0x800613CC et 0x80072FBC, v116), EFCT_SBC (plaques), LOCTBL, paquets de modèles, voix de Boss (fin du film d'intro coupée) |
 | `outfits` | Tenues cachées de Cindy et Irin | MAIN_SEL (grandit : déplacé à la fin de SBCMOVE.STR, coupée), exe |
 | `max` | Stats MAX | MAIN_SEL + écrans de course |
 | `air` | Figures en l'air | overlays de course |
@@ -1720,7 +1720,8 @@ v116 : **le vrai Boss de l'ordinateur en Compétition** (`riders`, `remix/bosscp
   - Paquet : ops de `riders`, `air`, `options` (table des interrupteurs) et `radar` refaites ; `crew`, `max`,
     `sign`, `sign_r` gardés. JS = Python.
 - Non vérifié :
-  - la fin (podium) en jeu : `endsw` vérifié en simulation seulement ;
+  - la fin (podium) en jeu : `endsw` vérifié en simulation seulement (v129 : vérifié dans le portage, Boss en noir sur la
+    1re marche) ;
   - la ligne du radar : les têtes y restent groupées, la tête JICCHI n'est vue qu'au panneau ;
   - Gray et Snowman en course (rien ne change pour eux : le CPU 7 reste le Boss) ;
   - le Remix US : `riders` en Compétition n'y est pas porté.
@@ -1967,6 +1968,46 @@ v122 : **Jicchi, Nick et Kelly courent avec la planche choisie** (`crew`, `remix
   identiques au pixel près à celles du disque non corrigé (Jicchi, Nick, Kelly, planche perso sur les 21 places).
   Non vérifié : Batocera (pcsx_rearmed), Remix US, Big Air / Half-pipe / Board Park dans Beetle (vérifiés dans le
   portage).
+
+v129 : **Gray et Snowman sur le podium de fin de la Compétition, avec leur propre modèle** (`riders`,
+`remix/endpodium.py`, op calculée `endmdl`)
+- Le propriétaire : « j'ai gagné avec Gray et c'est pas Gray ! ». Sur le podium (overlay ENDING), la 1re marche montrait
+  le modèle bleu de Nick.
+- Cause : SBC2 appelle func_8001C490 (exe, 0x8005B0B8) avec la liste du podium (0x8009BBEC, s16[3] : un numéro de
+  place par marche). Le fichier de chaque marche vient de la table 0x80010C94 (rangées 1..3, une colonne par place) :
+  places 0..3 les humains (M_CHR), 4 Jicchi (ED_CHR51..53), 5 Nick (ED_CHR61..63), 6 Kelly (ED_CHR71..73), 7 Boss en
+  noir (ED_CHR41..43). Gray est à la place 5, Snowman à la place 6 : le jeu n'a pas de modèle de fin pour eux. (Le rider
+  noir et blanc que l'on voit parfois est le Boss de l'ordinateur, place 7 depuis la v116 : c'est voulu.)
+- Correctif : six archives de fin fabriquées par le patcheur depuis le disque du joueur (op `endmdl`,
+  `modular.end_podium` = `disc.js` `d.endPodium`) : l'archive CHR de Nick (Gray) ou de Kelly (Snowman) de la même
+  marche, dont le TMD (16 parties : trophée, tête, buste, hanches, bras, avant-bras, mains, cuisses, tibias, pieds)
+  garde le trophée et les animations (TOD), et reçoit la géométrie de course (GRAY.PMD, SNOW.PMD) :
+  - Gray : ses 12 objets sont ceux des humains ; pour chaque partie, la transformation qui pose l'objet d'un humain
+    (FRM1.PMD) sur la partie de Nick (demi-tour : le visage de course regarde vers -x, celui de la fin vers +z ; échelle
+    du corps ; pour les membres, axe et longueur) est appliquée à l'objet de Gray. Les bottes (objet 3, palette 0x7BB1)
+    vont aux pieds selon leur côté ; la soucoupe n'est pas reprise ; les mains restent dans les avant-bras ;
+  - Snowman (boules, rubans, bras en bâtons, petite planche, sans articulations) : d'un bloc sur les hanches de Kelly,
+    même échelle, le bas sur le sol ; il suit la marche et la montée sur le podium ;
+  - triangles éclairés lissés (TMD 0x34), normales calculées (en flottants dans les deux moteurs, mêmes octets) ;
+    archives plus petites que celles de Nick / Kelly (37 776 octets au lieu de 53 032 pour la 1re marche de Gray).
+- Textures : la tenue 0 (la seule en Compétition) de GRAY0.FBD / SNOW0.FBD copiée (`fcopy`) dans ENDING.FBD, zone
+  x 384..447, y 256..511 (jamais lue pendant toute la fin : relevé sur 29 images du podium et du générique), Gray en
+  x 384, Snowman en x 416 (page 0x16) ; palettes en x 768, lignes 492/493 et 494/495 (libres).
+- Disque : les 6 archives juste avant la voix de fin (`endvoice`) à la fin du générique STAFFE.STR, raccourci de 103
+  secteurs (le générique boucle comme avant). Entrées de fichier (MSF + taille) dans deux fonctions
+  mortes de l'exe, 0x8003C178 (Gray) et 0x8001ED20 (Snowman), retirées de `crew.CAVES` ; numéros de fichier
+  (adresse - 0x800583E8) / 8, négatifs mais dans un s16 (func_80013BD0 lit FILE_TABLE + 8 × n).
+- SBC2 : 0x8005B0B8 `jal endsw` (bosscpu) -> `jal endg` (0x80077E60, fin de la fonction morte de retry ;
+  `retry.SITES` s'arrête maintenant à 0x80077E60, son code finit à 0x80077DB8) : colonnes 5 et 6 des rangées 1..3 de la
+  table (dans l'exe : réécrite à chaque fin) = Gray / Snowman si c'est le joueur, sinon Nick / Kelly ; puis `j endsw`
+  (le joueur Boss garde son modèle).
+- Paquet : `riders` = v128 + 42 ops (6 `endmdl`, 2 `fcopy`, 12 mots de l'exe, 21 mots de SBC2, le `rec` de STAFFE),
+  2 retirées (l'ancien `rec` de STAFFE, l'op `w` de bosscpu sur 0x8005B0B8) ; `sign` / `sign_r` (v129) ; `crew` et `max` gardés.
+  `build_package.py` rejoue `endpodium.merge` après `graybx`. JS = Python (même empreinte que le disque testé).
+- Vérifié dans le portage (disque v129 avec les mods du propriétaire, fin de Boarder Cross, manche 9 forcée ; liste du
+  podium forcée en échangeant les points des places) : Gray 1er, 2e, 3e ; Snowman 1er, 2e ; Boss 1er (en noir) ;
+  8 images consécutives du podium sans clignotement ; générique jusqu'à 38 000 images sans plantage. Non vérifié :
+  Batocera ; Snowman en 3e marche (même code que la 2e) ; les skins perso du site ne s'appliquent pas au podium.
 
 v128 : **l'ordre des déblocages de la Compétition : le HARD MIRROR seulement après le HARD** (`hardmirror`,
 `remix/hmorder.py`)
