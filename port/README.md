@@ -310,7 +310,7 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   couloirs de l'ordinateur, et une tête hors de la route dessinée (loin du joueur) n'est pas montrée. Un raccourci est une branche
   que l'ordinateur ne prend jamais et qui rejoint la piste plus près de l'arrivée. Dessiné par l'exe, rien n'est écrit
   dans le jeu (`--hash` inchangé). Essais : `--gps-pilote 1` (suit l'ordinateur) / `2` (prend les raccourcis) tient le
-  stick tout seul ; `GPS_TRACE=fichier` écrit à chaque image segment, position, caps, présence sur le sol dessiné et
+  stick tout seul, même GPS caché (bande-annonce) ; `GPS_TRACE=fichier` écrit à chaque image segment, position, caps, présence sur le sol dessiné et
   largeur de piste à droite / à gauche, adversaires du cadre, ceux sur le sol dessiné et les têtes cachées ; `GPS_DUMP=fichier` les
   segments, les couloirs, les triangles du sol et les bords ;
 - **passer l'intro** (onglet JEU, coupé par défaut, clé `passer_intro`, au lancement suivant) : démarrage direct à
