@@ -538,6 +538,53 @@ static void find_trees(int ovl, u32 segs) {
     for (int t = 0; t < T.ntree; t++) journal("GPS : piste 2, sapin %d (bord %u) en %.0f %.0f", t, T.tree[t].face, T.tree[t].x, T.tree[t].z);
 }
 
+/* Les mêmes sapins colorés dans le niveau (le propriétaire, le 2026-12-09 : « tu as coloré les arbres dans le GPS mais
+ * pas dans le niveau ! »). Le Remix les colore lui-même en Free Style (remix/bearsecret.py, crochet de FREE.BIN) ; le
+ * Boarder Cross de la Compétition (SBC2) et un disque sans ce mod ne le font pas : l'exe fait ici la même chose, à
+ * chaque VBlank, avec les couleurs de la carte. Chaque sapin = 12 polygones sans éclairage (FT4 0x2D, couleur en +20,
+ * 32 octets ; FT3 0x25, couleur en +16, 28 octets) de la couche +36 d'un segment du décor (GsDOBJ2 -> +8 objet TMD
+ * -> +16 primitives), dessinés modulés par leur mot de couleur (0x808080 neutre) : la couleur écrite teint l'arbre
+ * d'origine comme l'arbre redessiné (arbres.c). Rien n'est touché si un des 12 polygones n'est pas celui attendu
+ * (code, couleur neutre ou l'une des nôtres) ; pas dans la démo de Free Style (sous-mode 8). Seuls ces mots de
+ * couleur changent dans la RAM, et seulement sur cette piste dans ces deux épreuves. */
+#define SAP_NORMAL 0x808080u
+#define SAP_BLUE   0xFF5030u                   /* r 0x30, g 0x50, b 0xFF (carte : 0x3050FF) */
+#define SAP_GREEN  0x14FF30u                   /* r 0x30, g 0xFF, b 0x14 (carte : 0x30FF14) */
+static const struct { u16 line, seg, off; } SAPINS[5] = {   /* bord 55, segment du décor, 1er polygone (remix/bearsecret.py) */
+    { 255, 14, 192 }, { 256, 64, 1184 }, { 257, 82, 128 }, { 258, 117, 896 }, { 351, 133, 184 },
+};
+void sapins_niveau(int ovl) {
+    if (cb2_version != CB2_EUROPE || (ovl != 1 && ovl != 2) || s16r(G_TRACK) != 2) return;
+    if (ovl == 2 && (sapins_mod_free() || s32r(0x8009E230u) == 8)) return;   /* FREE : le mod du Remix le fait ; démo */
+    u32 segs = r32(OVL[ovl].segs), r0 = r32(OVL[ovl].riders);
+    if (!ptr_ok(segs) || !ptr_ok(r0) || !ptr_ok(r32(segs + 32))) return;
+    int n = (int)r32(segs - 4); if (n < 2 || n > MAXSEG) return;
+    int mode = sapins_gps_mode(), done = sapins_secret_ok();
+    u32 sl = r0 + (ovl == 1 ? 2122u : 2114u);     /* bords 55 passés dans cette descente (s16[5]) puis leur nombre */
+    int ns = s16r(sl + 10); if (ns < 0 || ns > 5) ns = 0;
+    static u8 dit[5];
+    for (int t = 0; t < 5; t++) {
+        int crossed = 0; for (int i = 0; i < ns; i++) crossed |= r16(sl + 2u * (u32)i) == SAPINS[t].line;
+        u32 col = mode == 2 ? SAP_NORMAL : mode == 1 ? SAP_BLUE : done || crossed ? SAP_GREEN : SAP_BLUE;
+        if (SAPINS[t].seg >= n) continue;
+        u32 ob = r32(segs + 56u * SAPINS[t].seg + 36); if (!ptr_ok(ob)) continue;
+        u32 tmd = r32(ob + 8); if (!ptr_ok(tmd)) continue;
+        u32 pr = r32(tmd + 16); if (!ptr_ok(pr)) continue;
+        u32 at[12], a = pr + SAPINS[t].off; int ok = 1;
+        for (int k = 0; k < 12 && ok; k++) {
+            int code = r8(a + 3); u32 c;
+            if (code == 0x2D) { at[k] = a + 20; a += 32; } else if (code == 0x25) { at[k] = a + 16; a += 28; } else { ok = 0; break; }
+            c = r32(at[k]) & 0xFFFFFFu;
+            ok = (r32(at[k]) >> 24) == 0 && (c == SAP_NORMAL || c == SAP_BLUE || c == SAP_GREEN);
+        }
+        if (!ok) { if (!(dit[t] & 2)) journal("sapins : piste 2, sapin du bord %u pas reconnu (épreuve %s)", SAPINS[t].line, ovl == 1 ? "Boarder Cross" : "Free Style"); dit[t] |= 2; continue; }
+        if (r32(at[0]) == col) continue;
+        for (int k = 0; k < 12; k++) *(u32 *)(P->ram + (at[k] & 0x1ffffc)) = col;
+        if (!(dit[t] & 1)) journal("sapins : piste 2, sapin du bord %u coloré dans le niveau (%s)", SAPINS[t].line, ovl == 1 ? "Boarder Cross" : "Free Style");
+        dit[t] |= 1;
+    }
+}
+
 static void build(int ovl, u32 segs) {
     memset(&T.s, 0, sizeof T.s); T.ntri = 0; T.nrail = 0; T.icons = 0; T.ok = 0;
     int n = (int)r32(segs - 4);

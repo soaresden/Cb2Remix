@@ -303,7 +303,10 @@ La « machine » PS1 en C, et le code du jeu recompilé en C par-dessus.
   `visages.c` ; Jicchi, Nick, Kelly : disque du Remix, sinon leur couleur de la barre S ... F) ; en orange les
   raccourcis, avec un rond au départ (rampe : saut, anneau : rail / tuyau à prendre en slide) ; sur Bear in the Forest
   (Free Style et Compétition), les 5 sapins du secret : bleus à couper, vert fluo une fois passés dans la descente ou
-  le secret débloqué (mode SECRET TREES du Remix suivi : toujours bleus, ou rien en NORMAL). Tout est recalculé à
+  le secret débloqué (mode SECRET TREES du Remix suivi : toujours bleus, ou rien en NORMAL) ; les mêmes sapins sont
+  colorés dans le niveau, arbres redessinés compris : le Remix le fait lui-même en Free Style, l'exe le fait dans le
+  Boarder Cross de la Compétition et avec un disque sans ce mod (mot de couleur de leurs 12 polygones, comme
+  `remix/bearsecret.py` ; seule écriture du GPS dans la RAM du jeu, sur cette piste seulement). Tout est recalculé à
   chaque course depuis la RAM et le disque (`src/gps.c`) : sol des segments gardé entre les barrières (le sol
   déborde derrière elles dans les virages et sous les ponts : chaque triangle est coupé au bord exact ; types de bords
   9 et 17, les autres sont des lignes que l'on franchit), rails, trajectoires des riders de l'ordinateur (`/DATA/CHR/AI/*.NPC`, 144

@@ -167,6 +167,7 @@ static int sapins_present(void) {
 }
 /* GPS (gps.c) : sapins du secret sur la carte : mode du Remix (0 bleus puis verts, 1 bleus, 2 rien) ; disque sans le
  * mod : 0. Secret débloqué : bit 11 de 0x80057440 avec le Remix (remix/bearsecret.py), sinon le jeu (0xFFFF en 0x80057438). */
+int sapins_mod_free(void) { return remix && sapins_present(); }
 int sapins_gps_mode(void) { if (!remix || !sapins_present()) return 0; int v = *(u16 *)(P->ram + SAPINS_W) >> 13 & 3; return v > 2 ? 2 : v; }
 int sapins_secret_ok(void) {
     if (remix) return *(u16 *)(P->ram + 0x57440) >> 11 & 1;

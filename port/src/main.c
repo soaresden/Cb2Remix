@@ -219,6 +219,7 @@ static int race_ovl(void) {                   /* overlay de course chargé (OVL_
 }
 static int race_now(void) { return race_ovl() >= 0; }
 void gps_tick(int ovl, int wide);             /* gps.c : GPS du parcours, relevé à chaque VBlank */
+void sapins_niveau(int ovl);                  /* gps.c : sapins du secret colorés dans le niveau (Boarder Cross…) */
 void gps_post(u32 *img, int w, int h, int S);  /* gps.c : dessin par-dessus l'image affichée */
 #ifdef _WIN32
 static void notice(const char *t);           /* bandeau en haut à gauche (plus bas) */
@@ -1175,7 +1176,7 @@ static void win_vblank(void) {
     apercu_parcours_tick(race_now());
     LARGE_INTEGER now;
     if (perf_on) { double t = now_ms(); if (!pf_t0) pf_t0 = t; if (pf_out) pf[0] += t - pf_out; pf_n++; if (pf_n >= 250) perf_report(); }
-    wl_note(); scene_tick(); jauge_tick(); { int ro = race_ovl(); gps_tick(ro, want_wide()); assistant_hp_tick(ro); } etat_pending_tick(etat_req || menu_action); journal_vblank();
+    wl_note(); scene_tick(); jauge_tick(); { int ro = race_ovl(); sapins_niveau(ro); gps_tick(ro, want_wide()); assistant_hp_tick(ro); } etat_pending_tick(etat_req || menu_action); journal_vblank();
     etat_now = etat_req == 1 || menu_action == 1;   /* sauvegarde : prise au prochain tour de run_frame (etat_top) */
     audio_feed();
     w_frame++;
@@ -1406,7 +1407,7 @@ static void hl_vblank(void) {
 #ifdef _WIN32
     if (cfg.aspect == 2) scene_tick();                        /* --16-9 : course (image 3D) ou écran 2D */
 #endif
-    { int ro = race_ovl(); gps_tick(ro, gps_wide()); assistant_hp_tick(ro); }   /* GPS du parcours (gps.c), assistant du Half-pipe */
+    { int ro = race_ovl(); sapins_niveau(ro); gps_tick(ro, gps_wide()); assistant_hp_tick(ro); }   /* GPS du parcours (gps.c), assistant du Half-pipe */
     for (int i = 0; i < nshots; i++) if (shots[i].frame == f) { grab(); save_png(shots[i].path); }
     {   /* aperçu des parcours : --fabrique-apercu (processus enfant), --apercu-sortie (essais) : vue du parcours
          * (images agrandies, neige, éclairage) ajoutée au cache */

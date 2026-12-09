@@ -39,6 +39,7 @@ int  menu_input(int key);
 int  remix_widescreen(void);
 int  sapins_gps_mode(void);       /* GPS : sapins du secret (0 bleus puis verts, 1 bleus, 2 rien) */
 int  sapins_secret_ok(void);      /* secret de Bear in the Forest débloqué */
+int  sapins_mod_free(void);       /* FREE.BIN du disque colore lui-même les sapins (mod du Remix, remix/bearsecret.py) */
 void remix_wide_tick(void);       /* à chaque VBlank : matrice 16:9 du Remix remise si l'option est allumée */
 void remix_hide_tick(void);       /* à chaque VBlank : l'entrée REMIX du menu des modes cachée (si cfg.remix_menu == 0) */
 void settings_load(const char *dir);
